@@ -37,7 +37,9 @@ bool StatsManager::connect()
     const int port = serverSettings->m_gameSpyPort;
     std::strcpy(gcd_gamename, gamespy::g_gameName);
     std::strcpy(gcd_secret_key, gamespy::getSecretKey());
-    std::strcpy(StatsServerHostname, "gamestats.bf2hub.p.bf2.org"); // gamespy.com|openspy.net
+    // Retail copies "gamestats.gamespy.com" (ELF 0x82F8F50, bf2_w32ded.exe 0x5C7E50, BF2.exe the
+    // reference at 0x46C7CE).
+    std::strcpy(StatsServerHostname, "gamestats.gamespy.com");
     return InitStatsConnection(port) == 0;
 }
 void StatsManager::disconnect()

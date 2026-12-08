@@ -1,8 +1,9 @@
 // Refreshes browser query fields from live server, mod, and player state.
 
-#include "ServerQueryCache.h"
-
 #include <cstring>
+#include <list>
+
+#include "ServerQueryCache.h"
 
 #include "../../IGame.h"                      // game, getCurrentMapName / GameMode / Size
 #include "../../IGameLogic.h"                 // gameLogic
@@ -18,8 +19,7 @@
 #include "../../IModInfo.h"
 #include "../../MapList.h"
 #include "../../Main/BF2Engine.h"
-
-#include <list>
+#include "../../Main/Game.h"
 
 namespace dice {
 namespace hfe {
@@ -93,7 +93,10 @@ void ServerQueryCache::update()
     IGameServer* const gs = game ? static_cast<IGameServer*>(game->queryInterface(IID_IGameServer)) : 0;
     if (gs)
         allClients = gs->getNumberOfConnectedClients() + gs->getNumberOfConnectingClients();
-    world::playerManager->getLocalHumanPlayer(); // return ignored, both ports
+    // BF2.exe 0x66BDAF..0x66BDC7 counts the host in addition to network connections.
+    // isDedicated() is constant true in the dedicated image (ELF 0x80C038A discards the lookup).
+    if (world::playerManager->getLocalHumanPlayer() && !isDedicated())
+        ++allClients;
     m_serverKeys[SQK_numberOfAllClients]= formatString("%d", allClients);
 
     m_serverKeys[SQK_maxPlayers]        = formatString("%d", sv->getMaxPlayers());
@@ -104,7 +107,8 @@ void ServerQueryCache::update()
     m_serverKeys[SQK_timeUntilRestartMap] = formatString("%f", gameLogic->getTimeUntilRestartMap());
     m_serverKeys[SQK_hasPassword]       = sv->getPassword().length() ? "1" : "0";
     m_serverKeys[SQK_isRanked]          = (sv->getRanked() == true) ? "1" : "0";
-    m_serverKeys[SQK_hardcoded1]        = "1";
+    // BF2.exe 0x66BF59..0x66BF73; dedicated ELF retains "1".
+    m_serverKeys[SQK_hardcoded1]        = (isDedicated() == true) ? "1" : "0";
     m_serverKeys[SQK_hasPunkbuster]     = (sv->getSvPunkBuster() == true) ? "1" : "0";
     m_serverKeys[SQK_autoRecording]     = (sv->m_autoRecord == true) ? "1" : "0";
     m_serverKeys[SQK_demoIndexURL]      = sv->m_demoIndexURL;
@@ -135,6 +139,11 @@ void ServerQueryCache::update()
     m_serverKeys[SQK_ticketRatio]       = formatString("%d", sv->getTicketRatio());
     m_serverKeys[SQK_teamRatioPercent]  = formatString("%f", sv->getTeamRatioPercent());
     m_serverKeys[SQK_numReservedSlots]  = formatString("%d", sv->getNumReservedSlots());
+    // [CHOSEN, not recovered] Owner-approved R-main-1 improvement: retail leaves
+    // these registered bot keys empty.
+    m_serverKeys[SQK_coopBotRatio]      = formatString("%f", sv->getCoopBotRatio());
+    m_serverKeys[SQK_coopBotCount]      = formatString("%d", sv->getCoopBotCount());
+    m_serverKeys[SQK_coopBotDifficulty] = formatString("%f", sv->getCoopBotDifficulty());
     m_serverKeys[SQK_noVehicles]        = (sv->getNoVehicles() == true) ? "1" : "0";
 
     // the player rows, sorted by score, capped at 64

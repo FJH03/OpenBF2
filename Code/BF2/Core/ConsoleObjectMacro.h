@@ -8,6 +8,7 @@
 #include "ConsoleObjects.h"
 #include <string>
 #include <sstream>
+#include <type_traits>
 #include <utility>
 #include <list>
 
@@ -27,6 +28,60 @@ const char*   consoleDefaultName();
 unsigned int  consoleDefaultAccess();
 unsigned char consoleDefaultCategory();
 
+#if defined(BF2_IMAGE_RENDDX9)
+// The defaults' object name as passed, before the first character is lowercased (RendDX9 PE
+// 0x10247C20; ELF ConsoleObject::mDefaultStaticObjectName). Four RendDX9 binding constructors
+// read it. Defined by the RendDX9 image's copy in Code/RendDX9Abi/NativeConsoleObjects.cpp.
+const char*   consoleDefaultStaticName();
+#endif
+
+// Where BF2_CC_CONVERT extracts one console argument: its persistent per-type static. Every image extracts straight
+// into the static with no stream-state test: RendDX9.dll PE 0x10054B20 (bool), BF2.exe PE 0x00411DD1
+// (bool) and PE 0x00411CEC (float), Linux bf2 ELF 0x08822DE0 (std::string) and ELF 0x087609E0 (int).
+// Their libraries (MSVCP71, GCC 3.x libstdc++) leave a scalar target unchanged when the read fails or
+// is out of range; C++11 libraries store 0 or the range limit there instead. [PLATFORM] Scalars are
+// therefore read through a local that starts as the stored value and stored only when the read
+// succeeds, which gives the retail result on every library. Every other type (std::string, the Vec
+// types, the template proxies) is extracted in place, partial component writes included, as retail.
+template<class T, bool IsScalar = std::is_scalar<T>::value>
+struct ConsoleArgumentSlot
+{
+    explicit ConsoleArgumentSlot(T& stored) : m_target(stored) {}
+    T&   target() { return m_target; }
+    void commit(bool) {}
+
+    T& m_target;
+};
+
+template<class T>
+struct ConsoleArgumentSlot<T, true>
+{
+    explicit ConsoleArgumentSlot(T& stored) : m_stored(stored), m_value(stored) {}
+    T&   target() { return m_value; }
+    void commit(bool succeeded) { if (succeeded) m_stored = m_value; }
+
+    T& m_stored;
+    T  m_value;
+};
+
+#if defined(_WIN32) && !DEDICATED && defined(_MSC_VER) && _MSC_VER > 1310
+// [PLATFORM] [CHOSEN, not recovered] The shipped client calls MSVCP71's operator>>(float&)
+// (BF2.exe imports ...QAEAAV01@AAM@Z, not the double overload), which parses through a double
+// before narrowing. A modern CRT's direct float extraction can change near-midpoint values and
+// reject values that only exceed the float range, so newer toolchains read a double here. The
+// VC7.1 matching build keeps the retail float extraction. Preserve failed reads.
+template<>
+struct ConsoleArgumentSlot<float, true>
+{
+    explicit ConsoleArgumentSlot(float& stored) : m_stored(stored), m_value(stored) {}
+    double& target() { return m_value; }
+    void    commit(bool succeeded) { if (succeeded) m_stored = static_cast<float>(m_value); }
+
+    float& m_stored;
+    double m_value;
+};
+#endif
+
 // Token paste with __LINE__ needs two levels, or you paste the literal text
 #define BF2_CC_CAT2(a, b)  a##b
 #define BF2_CC_CAT(a, b)   BF2_CC_CAT2(a, b)
@@ -38,18 +93,17 @@ unsigned char consoleDefaultCategory();
     static ::dice::hfe::SetConsoleClassDefaults                                                    \
         BF2_CC_CAT(s_consoleDefaults, __LINE__)((objectName), (accessLevel), (categoryId));
 
-// Converts one-based arguments into persistent per-type storage.
-// Extract into a temporary and commit only on success so malformed input preserves the previous value.
-// String extraction takes one token; normal string arguments bypass this through execute's raw branch.
+// Converts one-based arguments into persistent per-type storage, extracting straight into it (see
+// ConsoleArgumentSlot). String extraction takes one token; normal string arguments bypass
+// this through execute's raw branch.
 #define BF2_CC_CONVERT(T, oneBasedIndex)                                                           \
         if (index == (oneBasedIndex))                                                              \
         {                                                                                          \
             static T s;                                                                            \
-            T tmp = s;                                                                             \
             std::istringstream in(value);                                                          \
-            in >> tmp;                                                                             \
-            if (!in.fail())                                                                        \
-                s = tmp;                                                                           \
+            ::dice::hfe::ConsoleArgumentSlot<T> slot(s);                                           \
+            in >> slot.target();                                                                   \
+            slot.commit(!in.fail());                                                               \
             m_args[(oneBasedIndex) - 1] = reinterpret_cast<std::string*>(&s);                      \
         }
 
@@ -280,6 +334,25 @@ private:                                                                        
     RET m_returnValue;                                                                             \
 };                                                                                                 \
 static BF2_CC_NAME BF2_CC_INSTANCE;                                                                \
+}
+
+// A file-static zero-argument command returning a value through an existing receiver.
+#define BF2_CONSOLE_METHOD_0_RET_STATIC_ACTIVE(fnName, target, RET, activeExpr, listTag) \
+namespace { \
+class BF2_CC_NAME : public ::dice::hfe::ConsoleObjectBaseImpl { \
+    BF2_CC_HEAD(fnName, 0, 0, 0, #RET, false) \
+    BF2_CC_TAIL(0, listTag) \
+    bool isObjectActive() const { return (activeExpr); } \
+    void executeObjectMethod() { \
+        if (m_argCount != 0) return; \
+        m_hasReturnValue = true; m_returnValue = target(); \
+    } \
+    void setArgFromString(int, const std::string&) {} \
+    BF2_CC_RETURN_AS_STRING \
+    BF2_CC_COMMON_HOOKS \
+private: RET m_returnValue; \
+}; \
+static BF2_CC_NAME BF2_CC_INSTANCE; \
 }
 
 // Binds a two-argument command with an availability check.
@@ -1083,14 +1156,20 @@ static BF2_CC_NAME BF2_CC_INSTANCE;                                             
 }
 
 // Publishes bounds in the property's own type, preserving fractional limits.
-// Bounds clamp only when requested. Per-binding delta strings are not modeled here.
-#define BF2_CC_RANGED_HOOKS_T(T, minValue, maxValue)                                               \
+// Bounds clamp only when requested; delta is formatted in the property's own type.
+#define BF2_CC_RANGED_HOOKS_T(T, minValue, maxValue, deltaValue)                                   \
     virtual bool objectHasRange() const { return true; }                                           \
     virtual std::pair<const void*, const void*> getObjectRange() const                             \
     {                                                                                              \
         m_rangeMin = (minValue);                                                                   \
         m_rangeMax = (maxValue);                                                                   \
         return std::pair<const void*, const void*>(&m_rangeMin, &m_rangeMax);                      \
+    }                                                                                              \
+    virtual std::string getObjectDeltaAsString() const                                            \
+    {                                                                                              \
+        std::ostringstream text;                                                                  \
+        text << static_cast<T>(deltaValue);                                                       \
+        return text.str();                                                                        \
     }                                                                                              \
     virtual std::pair<std::string, std::string> getObjectRangeAsString() const                     \
     {                                                                                              \
@@ -1118,7 +1197,7 @@ static BF2_CC_NAME BF2_CC_INSTANCE;                                             
             value = m_rangeMin;                                                                    \
     }
 
-#define BF2_CONSOLE_PROPERTY_FN_RANGED_T(fnName, T, activeExpr, getExpr, setCall, minValue, maxValue, listTag) \
+#define BF2_CONSOLE_PROPERTY_FN_RANGED_T(fnName, T, activeExpr, getExpr, setCall, minValue, maxValue, deltaValue, listTag) \
 namespace {                                                                                        \
 class BF2_CC_NAME : public ::dice::hfe::ConsoleObjectBaseImpl                                      \
 {                                                                                                  \
@@ -1144,7 +1223,7 @@ class BF2_CC_NAME : public ::dice::hfe::ConsoleObjectBaseImpl                   
         BF2_CC_CONVERT(T, 1)                                                                       \
     }                                                                                              \
     BF2_CC_RETURN_AS_STRING                                                                        \
-    BF2_CC_RANGED_HOOKS_T(T, minValue, maxValue)                                                   \
+    BF2_CC_RANGED_HOOKS_T(T, minValue, maxValue, deltaValue)                                       \
 private:                                                                                           \
     T m_returnValue;                                                                               \
     mutable T m_rangeMin;                                                                          \

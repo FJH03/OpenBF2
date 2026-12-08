@@ -5,6 +5,7 @@
 #include "../Console/Console.h"              // io::mainConsole - console.allowMultipleFileLoad's receiver
 #include "../../Core/SettingsRepostitory.h"
 #include "../../Core/EventManager.h"
+#include "../../Core/Types.h"
 #include "../../Core/StringUtil.h"           // compareIgnoreCase - the Console reflection rows
 #include <cstdio>                           // sprintf - Console_getEnumName
 #include <string>
@@ -290,8 +291,134 @@ std::string Console_getActiveMethods(const std::string& name)
     return result;
 }
 
-// The twelve rows
+// Console state, scripts and registry reflection.
 BF2_CONSOLE_OBJECT("Console", 2, 0)
+
+// BF2.exe 0x6914F3, 0x691F00, 0x69200F, 0x693C28..0x693F34. These
+// file-static properties dispatch to mainConsole, without a singleton null guard.
+#define CONSOLE_STATE(name, T, setter, getter) \
+namespace { \
+class BF2_CC_NAME : public ConsoleObjectBaseImpl { \
+    BF2_CC_HEAD(name, 1, 0, 1, #T, false) \
+        m_argTypes[0] = #T; \
+    BF2_CC_TAIL(1, kFileConsoleTag) \
+    bool isObjectActive() const { return true; } \
+    void executeObjectMethod() { \
+        if (m_argCount == 0) { m_hasReturnValue = true; m_returnValue = mainConsole->getter(); } \
+        else if (m_argCount == 1) { m_hasReturnValue = false; mainConsole->setter(BF2_CC_ARG(T, 0)); } \
+    } \
+    void setArgFromString(int index, const std::string& value) { BF2_CC_CONVERT(T, 1) } \
+    BF2_CC_RETURN_AS_STRING \
+    BF2_CC_COMMON_HOOKS \
+    T m_returnValue; \
+}; \
+static BF2_CC_NAME BF2_CC_INSTANCE; \
+}
+CONSOLE_STATE(workingPath, std::string, setWorkingPath, getWorkingPath)
+CONSOLE_STATE(echo, bool, setEcho, getEcho)
+CONSOLE_STATE(echoErrors, bool, setEchoErrors, getEchoErrors)
+CONSOLE_STATE(maxLineSize, int, setMaxLineSize, getMaxLineSize)
+CONSOLE_STATE(maxHistorySize, int, setMaxHistorySize, getMaxHistorySize)
+CONSOLE_STATE(maxCommandHistorySize, int, setMaxCommandHistorySize, getMaxCommandHistorySize)
+CONSOLE_STATE(useRelativePaths, bool, setUseRelativePaths, getUseRelativePaths)
+#undef CONSOLE_STATE
+
+namespace {
+std::string consoleListVariables(const std::string& prefix) { return mainConsole->listVariables(prefix); }
+std::string consoleListConstants(const std::string& prefix) { return mainConsole->listConstants(prefix); }
+bool consoleBindKey(int key, const std::string& script) { return mainConsole->bindKeyToConsoleScript(key, script); }
+}
+// BF2.exe 0x69211E/0x6922C7 default the prefix to v_/c_; 0x692470 binds key and script.
+#define CONSOLE_LIST(name, target, prefix) \
+namespace { \
+class BF2_CC_NAME : public ConsoleObjectBaseImpl { \
+    BF2_CC_HEAD(name, 0, 0, 1, "std::string", false) \
+        m_argTypes[0] = "std::string"; \
+    BF2_CC_TAIL(1, kFileConsoleTag) \
+    bool isObjectActive() const { return true; } \
+    void executeObjectMethod() { \
+        if (m_argCount == 0) { m_hasReturnValue = true; m_returnValue = target(prefix); } \
+        else if (m_argCount == 1) { m_hasReturnValue = true; m_returnValue = target(BF2_CC_ARG(std::string, 0)); } \
+    } \
+    void setArgFromString(int index, const std::string& value) { BF2_CC_CONVERT(std::string, 1) } \
+    BF2_CC_RETURN_AS_STRING \
+    BF2_CC_COMMON_HOOKS \
+    std::string m_returnValue; \
+}; \
+static BF2_CC_NAME BF2_CC_INSTANCE; \
+}
+CONSOLE_LIST(listVariables, consoleListVariables, "v_")
+CONSOLE_LIST(listConstants, consoleListConstants, "c_")
+#undef CONSOLE_LIST
+// The returning two-argument generator is dynamic; this retail row is file-static.
+namespace {
+class ConsoleBindKey : public ConsoleObjectBaseImpl
+{
+public:
+    ConsoleBindKey()
+    {
+        m_objectName = consoleDefaultName(); m_access = consoleDefaultAccess();
+        m_category = consoleDefaultCategory(); m_functionName = "bindKeyToConsoleScript";
+        m_type = 0; m_minNoArgs = m_maxNoArgs = 2; m_returnType = "bool";
+        m_hasReturnValue = false; m_isDynamic = false;
+        m_argTypes[0] = "int"; m_argTypes[1] = "std::string";
+        m_argNeedsConversion[0] = -1; m_argNeedsConversion[1] = 0;
+        consoleBindingList(kFileConsoleTag).push_back(this);
+    }
+    bool isObjectActive() const { return true; }
+    void executeObjectMethod()
+    {
+        if (m_argCount != 2) return;
+        m_hasReturnValue = true;
+        m_returnValue = consoleBindKey(BF2_CC_ARG(int, 0), BF2_CC_ARG(std::string, 1));
+    }
+    void setArgFromString(int index, const std::string& value)
+    { BF2_CC_CONVERT(int, 1) BF2_CC_CONVERT(std::string, 2) }
+    BF2_CC_RETURN_AS_STRING
+    BF2_CC_COMMON_HOOKS
+private:
+    bool m_returnValue;
+};
+static ConsoleBindKey s_consoleBindKey;
+
+// BF2.exe 0x691655/0x691744: one to five strings; omitted arguments are empty.
+// The bool returned by run is streamed into a string, and the script output is discarded.
+class ConsoleRun : public ConsoleObjectBaseImpl
+{
+public:
+    ConsoleRun()
+    {
+        m_objectName = consoleDefaultName(); m_access = consoleDefaultAccess();
+        m_category = consoleDefaultCategory(); m_functionName = "run";
+        m_type = 0; m_minNoArgs = 1; m_maxNoArgs = 5; m_returnType = "std::string";
+        m_hasReturnValue = false; m_isDynamic = false;
+        for (int i = 0; i < 5; ++i) { m_argTypes[i] = "std::string"; m_argNeedsConversion[i] = 0; }
+        consoleBindingList(kFileConsoleTag).push_back(this);
+    }
+    bool isObjectActive() const { return true; }
+    void executeObjectMethod()
+    {
+        if (m_argCount < 1 || m_argCount > 5) return;
+        std::string args[5];
+        for (int i = 0; i < m_argCount; ++i) args[i] = BF2_CC_ARG(std::string, i);
+        m_hasReturnValue = true;
+        std::ostringstream result;
+        result << mainConsole->run(args[0], args[1], args[2], args[3], args[4],
+                                  "", "", "", "", Console::ignoredString_);
+        m_returnValue = result.str();
+    }
+    void setArgFromString(int index, const std::string& value)
+    {
+        BF2_CC_CONVERT(std::string, 1) BF2_CC_CONVERT(std::string, 2)
+        BF2_CC_CONVERT(std::string, 3) BF2_CC_CONVERT(std::string, 4) BF2_CC_CONVERT(std::string, 5)
+    }
+    BF2_CC_RETURN_AS_STRING
+    BF2_CC_COMMON_HOOKS
+private:
+    std::string m_returnValue;
+};
+static ConsoleRun s_consoleRun;
+}
 
 // Shared two-string reflection binding. Explicit class-name suffixes avoid collisions with line-generated names.
 #define BF2_IO_CONSOLE_REFLECTION_ROW_2(ClassName, fnLiteral, target)                              \
@@ -533,6 +660,7 @@ private:
 static ConsoleClass503 s_settingsStringSet;
 }
 
+#if DEDICATED
 // SettingsManager.boolSet / SettingsManager.floatGet - dedicated PE defaults 0x770E66
 // ("SettingsManager", access 1, category 0); ctors 0x646FB9 / 0x647DFC (vtable off_7F1930 /
 // off_7F1D20, both file-static, m_isDynamic = 0). isObjectActive 0x70FC1B is unconditionally true.
@@ -637,7 +765,123 @@ private:
 };
 static ConsoleClass_floatGet s_settingsFloatGet;
 } // namespace
+#endif
+
+#if !DEDICATED
+namespace {
+// Typed settings commands only expose names registered by SettingsManager. Setters still
+// store equal values but publish the setting-change event only when the value changes.
+template<class T>
+bool consoleSettingsSet(std::string& name, const T& value, const T& fallback,
+                        const T& (SettingsRepostitory::*get)(const std::string&, const T&),
+                        void (SettingsRepostitory::*set)(const std::string&, const T&))
+{
+    if (settingsManager->m_registeredVars.find(name) == settingsManager->m_registeredVars.end())
+        return false;
+    const bool changed = (settings->*get)(name, fallback) != value;
+    (settings->*set)(name, value);
+    if (changed && eventManager)
+        eventManager->postEvent(EventCategory(5), 1, &name, 0.0f);
+    return true;
+}
+
+template<class T>
+T consoleSettingsGet(const std::string& name, const T& fallback,
+                     const T& (SettingsRepostitory::*get)(const std::string&, const T&))
+{
+    if (settingsManager->m_registeredVars.find(name) == settingsManager->m_registeredVars.end())
+        return fallback;
+    return (settings->*get)(name, fallback);
+}
+
+// These fixed-arity methods return values, unlike the void-command generator macros.
+#define SETTINGS_SET_BINDING(method, T, getter, setter, fallback) \
+class Settings_##method : public ConsoleObjectBaseImpl { \
+public: \
+    Settings_##method() { \
+        m_objectName = "SettingsManager"; m_functionName = #method; \
+        m_access = 1; m_category = 0; m_type = 0; m_minNoArgs = m_maxNoArgs = 2; \
+        m_returnType = "bool"; m_hasReturnValue = false; m_isDynamic = false; \
+        m_argTypes[0] = "std::string"; m_argTypes[1] = #T; \
+        m_argNeedsConversion[0] = 0; m_argNeedsConversion[1] = -1; \
+        consoleBindingList(kFileConsoleTag).push_back(this); \
+    } \
+    bool isObjectActive() const override { return true; } \
+    void executeObjectMethod() override { \
+        if (m_argCount != 2) return; \
+        std::string name = BF2_CC_ARG(std::string, 0); \
+        const T value = BF2_CC_ARG(T, 1); \
+        m_hasReturnValue = true; \
+        m_returnValue = consoleSettingsSet<T>(name, value, fallback, \
+            &SettingsRepostitory::getter, &SettingsRepostitory::setter); \
+    } \
+    void setArgFromString(int index, const std::string& value) override { \
+        BF2_CC_CONVERT(std::string, 1) BF2_CC_CONVERT(T, 2) \
+    } \
+    BF2_CC_RETURN_AS_STRING \
+    BF2_CC_COMMON_HOOKS \
+private: bool m_returnValue; \
+}; \
+static Settings_##method s_settings_##method;
+
+#define SETTINGS_GET_BINDING(method, T, getter, fallback) \
+class Settings_##method : public ConsoleObjectBaseImpl { \
+public: \
+    Settings_##method() { \
+        m_objectName = "SettingsManager"; m_functionName = #method; \
+        m_access = 1; m_category = 0; m_type = 0; m_minNoArgs = m_maxNoArgs = 1; \
+        m_returnType = #T; m_hasReturnValue = false; m_isDynamic = false; \
+        m_argTypes[0] = "std::string"; m_argNeedsConversion[0] = 0; \
+        consoleBindingList(kFileConsoleTag).push_back(this); \
+    } \
+    bool isObjectActive() const override { return true; } \
+    void executeObjectMethod() override { \
+        if (m_argCount != 1) return; \
+        const std::string name = BF2_CC_ARG(std::string, 0); \
+        m_hasReturnValue = true; \
+        m_returnValue = consoleSettingsGet<T>(name, fallback, &SettingsRepostitory::getter); \
+    } \
+    void setArgFromString(int index, const std::string& value) override { \
+        BF2_CC_CONVERT(std::string, 1) \
+    } \
+    BF2_CC_RETURN_AS_STRING \
+    BF2_CC_COMMON_HOOKS \
+private: T m_returnValue; \
+}; \
+static Settings_##method s_settings_##method;
+
+SETTINGS_SET_BINDING(boolSet, bool, boolGet, boolSet, false)
+SETTINGS_SET_BINDING(intSet, int, intGet, intSet, -1)
+SETTINGS_SET_BINDING(floatSet, float, floatGet, floatSet, -1.0f)
+SETTINGS_SET_BINDING(U32Set, U32, U32Get, U32Set, 0u)
+SETTINGS_GET_BINDING(stringGet, std::string, stringGet, std::string("UnSet"))
+SETTINGS_GET_BINDING(boolGet, bool, boolGet, false)
+SETTINGS_GET_BINDING(intGet, int, intGet, -1)
+SETTINGS_GET_BINDING(floatGet, float, floatGet, -1.0f)
+SETTINGS_GET_BINDING(U32Get, U32, U32Get, 0u)
+
+#undef SETTINGS_SET_BINDING
+#undef SETTINGS_GET_BINDING
+} // namespace
+#endif
+
 BF2_CONSOLE_OBJECT("FileManager", 2, 0)
+
+namespace {
+void consoleAddPath(const std::string& path) { fileManager->addPath(path); }
+bool consoleDeleteFile(const std::string& path) { return fileManager->deleteFile(path); }
+bool consoleMoveFile(const std::string& from, const std::string& to) { return fileManager->moveFile(from, to); }
+bool consoleCopyFile(const std::string& from, const std::string& to) { return fileManager->copyFile(from, to, true); }
+}
+// BF2.exe 0x6979C7: file-static addPath. 0x697E91/0x697FC4/0x69818A:
+// dynamic file operations, active only with fileManager; copyFile passes a literal true flag.
+BF2_CONSOLE_METHOD_1_STATIC_ACTIVE(addPath, consoleAddPath, fileManager != 0, std::string, kFileConsoleTag)
+BF2_CONSOLE_METHOD_1_RET_ACTIVE(deleteFile, consoleDeleteFile, bool, fileManager != 0,
+                                std::string, kFileConsoleTag)
+BF2_CONSOLE_METHOD_2_RET_ACTIVE(moveFile, consoleMoveFile, bool, fileManager != 0,
+                                std::string, std::string, kFileConsoleTag)
+BF2_CONSOLE_METHOD_2_RET_ACTIVE(copyFile, consoleCopyFile, bool, fileManager != 0,
+                                std::string, std::string, kFileConsoleTag)
 
 // mountArchive accepts an optional contentCheck argument.
 BF2_CONSOLE_METHOD_2_3(mountArchive, consoleMountArchive, std::string, std::string, bool, kFileConsoleTag)

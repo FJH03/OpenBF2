@@ -69,29 +69,24 @@ gpiStartConnect(
 
 	if (!gsUdpEngineIsInitialized())
 	{
-		unsigned short peerPort = GPI_PEER_PORT;
-		gsDebugFormat(GSIDebugCat_GP, GSIDebugType_Network, GSIDebugLevel_Notice, 
+		// [CHOSEN, not recovered] OpenBF2 local change (LOCAL_CHANGES.md, issue #56): bind the UDP
+		// layer to an ephemeral port instead of GPI_PEER_PORT (6500, then up to 6599). An explicit
+		// bind to a fixed port on all interfaces raises the Windows Firewall prompt; a port-0 bind
+		// does not. Battlefield 2 uses no peer messaging, and its own GP revision listened on an
+		// ephemeral port as well. The port the system chose is reported as before.
+		gsDebugFormat(GSIDebugCat_GP, GSIDebugType_Network, GSIDebugLevel_Notice,
 			"Initializing UDP Layer\n");
-		anError = gsUdpEngineInitialize(peerPort, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
+		anError = gsUdpEngineInitialize(0, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
 		if (anError != GS_UDP_NO_ERROR)
 		{
-			while (anError != GS_UDP_NO_ERROR && peerPort < GPI_PEER_PORT + 100)
-			{
-				gsDebugFormat(GSIDebugCat_GP, GSIDebugType_Network, GSIDebugLevel_Comment, 
-					"Port %d failed, trying next port\n", peerPort);
-				anError = gsUdpEngineInitialize(++peerPort, 0, 0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL);
-			}
-			if (anError != GS_UDP_NO_ERROR)
-			{
-				gsDebugFormat(GSIDebugCat_GP, GSIDebugType_Network, GSIDebugLevel_HotError, 
-					"Tryed all 100 ports after default port, giving up.\n");
-				CallbackFatalError(connection, GP_NETWORK_ERROR, GP_UDP_LAYER, 
-					"There was error starting the UDP layer.");
-			}
-		}	
+			gsDebugFormat(GSIDebugCat_GP, GSIDebugType_Network, GSIDebugLevel_HotError,
+				"Could not bind the UDP layer to an ephemeral port.\n");
+			CallbackFatalError(connection, GP_NETWORK_ERROR, GP_UDP_LAYER,
+				"There was error starting the UDP layer.");
+		}
 		if (!iconnection->firewall)
 		{
-			iconnection->peerPort = peerPort;
+			iconnection->peerPort = gsUdpEngineGetLocalPort();
 		}
 	}
 	else
@@ -190,9 +185,11 @@ gpiStartConnect(
 	///////////////////////
 	if (inet_addr(GPConnectionManagerHostname) == INADDR_NONE)
 	{
-		host = gethostbyname(GPConnectionManagerHostname);
+		host = gsiGetHostByName(GPConnectionManagerHostname); // [CHOSEN, not recovered] OpenBF2 resolver seam
 		if(host == NULL)
-			CallbackFatalError(connection, GP_NETWORK_ERROR, GP_NETWORK, "Could not resolve connection mananger host name.");
+			// [CHOSEN, not recovered] OpenBF2 local change (LOCAL_CHANGES.md): "manager", as in the SDK
+			// revision BF2 shipped with; ProfileManager::reportError compares this text.
+			CallbackFatalError(connection, GP_NETWORK_ERROR, GP_NETWORK, "Could not resolve connection manager host name.");
 		address.sin_addr.s_addr = *(unsigned int *)host->h_addr_list[0];
 		//printf("Resolved Hostname and copied address:  %s\n", inet_ntoa(address.sin_addr));
 	}
@@ -220,6 +217,7 @@ gpiStartConnect(
 	/////////////////////////////////////////////
 	operation->state = GPI_CONNECTING;
 	iconnection->connectState = GPI_CONNECTING;
+	iconnection->connectStartTime = current_time(); // [CHOSEN, not recovered] GPI_CONNECT_TIMEOUT
 
 	return GP_NO_ERROR;
 }
@@ -831,7 +829,13 @@ gpiCheckConnect(
 	// Check if not finished connecting.
 	////////////////////////////////////
 	if(state == GPI_NOT_CONNECTED)
+	{
+		// [CHOSEN, not recovered] OpenBF2 local change (LOCAL_CHANGES.md): give up after
+		// GPI_CONNECT_TIMEOUT, reported like a refused connection.
+		if((current_time() - iconnection->connectStartTime) > GPI_CONNECT_TIMEOUT)
+			CallbackFatalError(connection, GP_SERVER_ERROR, GP_LOGIN_CONNECTION_FAILED, "The server has not answered the connection.");
 		return GP_NO_ERROR;
+	}
 	
 	// We're now negotiating the connection.
 	////////////////////////////////////////

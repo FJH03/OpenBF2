@@ -28,7 +28,7 @@ public:
     bool         beginFrame() override;
     void         display() override;
     void         endFrame() override;
-    bool         handleInput(io::GameInput& input) override;
+    void         handleInput(io::GameInput& input) override;
     void         setConsole(BF2Console* console) override;
     BF2Console*  getConsole() const override;
     void         onResize(unsigned int width, unsigned int height) override;
@@ -44,6 +44,7 @@ public:
     virtual void nullsub60();                                     // +0x60  nullsub_2
 
 private:
+    void scaleMovie(unsigned int width, unsigned int height);
     friend struct MainMenuLogicFixture;                           // [TEMP] the fixtures' member view
     bool handleClipboardShortcut(char character);                 // Ctrl-V / Ctrl-C / Ctrl-X
 

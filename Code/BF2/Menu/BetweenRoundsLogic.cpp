@@ -1,8 +1,13 @@
 // Handles input and presentation for the between-rounds menu.
 #include "../Core/BuildConfig.h"
 #if !DEDICATED
+#if defined(_WIN32)
 #include <windows.h>
+#elif (defined(__APPLE__) || defined(BF2_LINUX_CLIENT))
+#include "../Platform/Host/ClientHost.h"   // [CHOSEN, not recovered] cursor and key characters
+#endif
 #include "BetweenRoundsLogic.h"
+#include "MenuViewport.h"
 #include "IMenuTeamManager.h"
 #include "ISwiffHost.h"
 #include "ISwiffPlayer.h"
@@ -18,7 +23,6 @@
 #include "../Game/Main/BF2Console.h"
 #include "../Game/Main/BF2ClientSeams.h"    // g_controlSettings
 #include "../IO/Input/Input.h"
-#include "../IO/Input/FalconDevice.h"       // io::g_falconMouseMode
 
 namespace dice { namespace hfe {
 
@@ -28,6 +32,21 @@ namespace io { extern IBase* inputDeviceManager; }    // Core/Globals.cpp; PE 0x
 
 // Translates a DirectInput scan code using the keyboard layout cached on first use.
 // Returns the number of characters written, or zero when keyboard-state retrieval fails.
+#if (defined(__APPLE__) || defined(BF2_LINUX_CLIENT))
+// [CHOSEN, not recovered] Native host scan code translated with the current
+// layout and the Shift/Caps Lock state, as ToAsciiEx translates with GetKeyboardState. Writes one
+// character and returns 1, or returns 0 when the key produces none or one outside the 8-bit range
+// the ANSI call answers in.
+int menuScanCodeToChar(unsigned int scanCode, unsigned short* character)
+{
+    host::ClientHost& host = host::ClientHost::instance();
+    const std::u16string text = host.keyCharacter(static_cast<unsigned char>(scanCode), host.modifierFlags());
+    if (text.size() != 1 || text[0] > 0xFF)
+        return 0;
+    character[0] = static_cast<unsigned short>(text[0]);
+    return 1;
+}
+#else
 int menuScanCodeToChar(unsigned int scanCode, unsigned short* character)
 {
     static const HKL layout = GetKeyboardLayout(0);
@@ -37,6 +56,7 @@ int menuScanCodeToChar(unsigned int scanCode, unsigned short* character)
     return ToAsciiEx(MapVirtualKeyExA(scanCode, MAPVK_VSC_TO_VK, layout),
                      scanCode, keyState, character, 0, layout);
 }
+#endif
 
 // The string is constructed between the console pointer and the mouse state, which is
 // where the member sits; the four tail stores follow it.
@@ -114,18 +134,21 @@ bool BetweenRoundsLogic::init()
     unsigned int width = 800;
     unsigned int height = 600;
     m_host->getViewportSize(&width, &height);                                 // +0x1DC
-    const float movieWidth  = static_cast<float>(static_cast<unsigned int>(m_player->getMovieWidth()));    // +0x68
-    const float movieHeight = static_cast<float>(static_cast<unsigned int>(m_player->getMovieHeight()));   // +0x6C
-    m_player->setScale(static_cast<float>(width) / movieWidth,
-                       static_cast<float>(height) / movieHeight);             // +0x10
+    onResize(width, height);
     // 0x4A3995 dispatches this through the object's OWN vtable slot +0x3C rather than calling the
     // body directly; a plain virtual call from source is that.
     setConsole(bf2Engine->bf2Console);                                        // BF2Engine +0x14
     io::IInputDevice* mouse = static_cast<io::IInputDeviceManager*>(io::inputDeviceManager)->getInputDevice(io::IDFMouse);
     mouse->deActivate();                                                      // +0x20, unguarded in the binary
+#if (defined(__APPLE__) || defined(BF2_LINUX_CLIENT))
+    host::ClientHost::instance().showCursor(true);                            // [CHOSEN] ShowCursor(TRUE)
+    host::ClientHost::instance().setCursor(m_host->getCursor(0));             // +0x6C, SetCursor
+#else
     ShowCursor(TRUE);
     SetCursor(static_cast<HCURSOR>(m_host->getCursor(0)));                    // +0x6C
-    io::g_falconMouseMode = 1;                                                // ds:0x978FC4
+#endif
+    // Retail also sets the Falcon's mouse mode here (ds:0x978FC4); it is archived with the device
+    // (Code/Archive/NovintFalcon).
     return true;
 }
 
@@ -146,8 +169,13 @@ void BetweenRoundsLogic::deactivate()
     }
     m_swiffActive = false;
     m_frameActive = false;
+#if (defined(__APPLE__) || defined(BF2_LINUX_CLIENT))
+    host::ClientHost::instance().setCursor(0);                                // [CHOSEN] SetCursor(0)
+    host::ClientHost::instance().showCursor(false);                           //   ShowCursor(FALSE)
+#else
     SetCursor(0);
     ShowCursor(FALSE);
+#endif
 }
 
 ui::ISwiffPlayer* BetweenRoundsLogic::getSwiffPlayer() const { return m_player; }
@@ -170,9 +198,15 @@ bool BetweenRoundsLogic::beginFrame()
 {
     const bool pending = m_player->getSwiffHost()->getFlag7B8();              // +0x5C then +0xCC
     if (m_player->getSwiffHost()->getFlagEA8() || pending)                    // +0x5C then +0x2A8
+#if (defined(__APPLE__) || defined(BF2_LINUX_CLIENT))
+        host::ClientHost::instance().setCursor(m_host->getCursor(1));         // +0x6C, the busy cursor
+    else
+        host::ClientHost::instance().setCursor(m_host->getCursor(m_host->getBusy()));// +0x2B8 then +0x6C
+#else
         SetCursor(static_cast<HCURSOR>(m_host->getCursor(1)));                // +0x6C, the busy cursor
     else
         SetCursor(static_cast<HCURSOR>(m_host->getCursor(m_host->getBusy())));// +0x2B8 then +0x6C
+#endif
     if (!m_render->beginFrame())                                              // +0xCC
         return false;
     m_frameActive = true;
@@ -187,13 +221,13 @@ void BetweenRoundsLogic::endFrame()
 }
 
 // Queries menu input without clipboard handling.
-bool BetweenRoundsLogic::handleInput(io::GameInput&)
+void BetweenRoundsLogic::handleInput(io::GameInput&)
 {
     m_player->queueMouseState(m_mouseX, m_mouseY, m_mouseDown);               // +0x30
     io::IKeyboardDevice* keyboard = static_cast<io::IKeyboardDevice*>(
         static_cast<io::IInputDeviceManager*>(io::inputDeviceManager)->getInputDevice(io::IDFKeyboard));
     if (!keyboard)
-        return false;
+        return;
     for (unsigned int key = 1; key < 0xFF; ++key)
     {
         if (keyboard->keyPressed(static_cast<io::InputDeviceKeys>(key)))      // +0x34
@@ -216,7 +250,6 @@ bool BetweenRoundsLogic::handleInput(io::GameInput&)
             m_player->notifyKeyState(static_cast<int>(key), 0);
         }
     }
-    return true;
 }
 
 void BetweenRoundsLogic::setConsole(BF2Console* console) { m_console = console; }   // +0x18
@@ -224,9 +257,17 @@ void BetweenRoundsLogic::setConsole(BF2Console* console) { m_console = console; 
 // Returns null even when a console has been assigned.
 BF2Console* BetweenRoundsLogic::getConsole() const { return 0; }
 
-// 0x5A59F0 is nullsub_1. This screen does not rescale with the window; the scale init computed
-// stands for the whole load. MainMenuLogic's slot rescales the player and caches the inverses.
-void BetweenRoundsLogic::onResize(unsigned int, unsigned int) {}
+// [CHOSEN, not recovered] Keep the loading movie and its Join button in the menu viewport (#45).
+void BetweenRoundsLogic::onResize(unsigned int width, unsigned int height)
+{
+    const auto viewport = ui::MenuViewport::fit(width, height);
+    if (!m_player || !viewport.width || !viewport.height)
+        return;
+    const int movieWidth = m_player->getMovieWidth();
+    const int movieHeight = m_player->getMovieHeight();
+    if (movieWidth > 0 && movieHeight > 0)
+        m_player->setScale(float(viewport.width) / movieWidth, float(viewport.height) / movieHeight);
+}
 
 // Handles Escape once for this menu instance; subsequent presses have no effect.
 void BetweenRoundsLogic::onEscape()

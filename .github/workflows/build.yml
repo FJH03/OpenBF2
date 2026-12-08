@@ -2,15 +2,30 @@ name: Build packages
 
 on:
   workflow_call:
+    inputs:
+      linux_only:
+        description: Skip Windows and macOS for a focused manual Linux validation
+        type: boolean
+        default: false
+      windows_only:
+        description: Skip Linux and macOS for a focused manual Windows validation
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
+env:
+  LINUX_SETUP_REPOSITORY: kr4uzi/openbf2-setup
+  LINUX_SETUP_REVISION: 3045c93ddc2c90c8547490f7f0e1f1120c7720e8 # carries the OpenBF2 release as its version on every platform; existing installation in place
+
 jobs:
   windows:
+    if: ${{ !inputs.linux_only }}
     name: Windows ${{ matrix.arch }}
     runs-on: windows-2022
     timeout-minutes: 120
+    # The per-role ZIPs are unsigned here; release runs sign them in the windows-app job (one signing session).
     strategy:
       fail-fast: false
       matrix:
@@ -22,6 +37,7 @@ jobs:
     env:
       BF2_PYTHON_OUT: ${{ github.workspace }}/out/ci-python/${{ matrix.arch }}
       CMAKE_BUILD_PARALLEL_LEVEL: 2
+      BF2_RELEASE_RUN: ${{ (github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')) && 'true' || 'false' }}
     defaults:
       run:
         shell: cmd
@@ -39,7 +55,7 @@ jobs:
         run: |
           call Code\Build\vsdevcmd.cmd ${{ matrix.arch }}
           if errorlevel 1 exit /b 1
-          cmake --preset msvc-${{ matrix.arch }} -B out/build/ci-${{ matrix.arch }} -DBF2_GAME_DIR:PATH="%GITHUB_WORKSPACE%/out/no-game-content" -DBF2_DICE_PY_LIB:FILEPATH="%BF2_PYTHON_OUT%/dice_py.lib" -DBF2_DICE_PY_DLL:FILEPATH="%BF2_PYTHON_OUT%/dice_py.dll"
+          cmake --preset msvc-${{ matrix.arch }} -B out/build/ci-${{ matrix.arch }} -DBF2_FRONTIER_DEFAULT_CONTINUE=ON -DBF2_GAME_DIR:PATH="%GITHUB_WORKSPACE%/out/no-game-content" -DBF2_DICE_PY_LIB:FILEPATH="%BF2_PYTHON_OUT%/dice_py.lib" -DBF2_DICE_PY_DLL:FILEPATH="%BF2_PYTHON_OUT%/dice_py.dll"
 
       - name: Run x86 engine and editor framework checks
         if: matrix.arch == 'x86'
@@ -54,26 +70,127 @@ jobs:
           if errorlevel 1 exit /b 1
           cmake --build out/build/ci-${{ matrix.arch }} --target ${{ matrix.server }}
 
-      # Keep the client/plugin and editor builds sequential within this checkout.
-      - name: Build the x86 AI library and client with plugins
+      - name: Build the x86 AI library
         if: matrix.arch == 'x86'
         run: |
           call Code\Build\vsdevcmd.cmd x86
           if errorlevel 1 exit /b 1
-          cmake --build out/build/ci-x86 --target bf2_aidll bf2_client
+          cmake --build out/build/ci-x86 --target bf2_aidll
+
+      # [CHOSEN, not recovered] The x64 server depends on and stages the native AI library.
+      - name: Check the Windows x64 AI exports
+        if: matrix.arch == 'x64'
+        run: |
+          call Code\Build\vsdevcmd.cmd x64
+          if errorlevel 1 exit /b 1
+          dumpbin /exports out\build\ci-x64\bin_client\aidll.dll > out\build\ci-x64\aidll-exports.txt
+          if errorlevel 1 exit /b 1
+          type out\build\ci-x64\aidll-exports.txt
+          python -c "import re; from pathlib import Path; text=Path('out/build/ci-x64/aidll-exports.txt').read_text(); names=re.findall(r'^\s+\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(\w+)(?:\s*=\s*\S+)?\s*$', text, re.M); assert sorted(names)==['deinitDll', 'initDll'], names"
+          if errorlevel 1 exit /b 1
+          fc /b out\build\ci-x64\bin_client\aidll.dll out\build\ci-x64\bin_w64ded\aidll.dll
+
+      # RendDX9.dll and TextureAtlasBuilder.dll, and so the client and the editor, build against the
+      # April 2005 DirectX SDK or, on hosted runners without it, the D3DX fallback (Code/Build/dxsdk.cmd).
+      # When neither is usable, other runs skip the client (and on x86 the editor) with a notice and leave
+      # them out of the packages. Release runs fail here instead: the Windows release package carries
+      # both clients and the editor, and a package without them is no release (docs/ci-releases.md).
+      - name: Locate the D3DX headers and import library
+        id: dxsdk
+        run: |
+          rem The same call renddx9.cmd and textureatlasbuilder.cmd make: the April 2005 SDK, or
+          rem without it the D3DX fallback (BF2_D3DX=auto, Code/Build/dxsdk.cmd).
+          call Code\Build\dxsdk.cmd ${{ matrix.arch }} fallback
+          if errorlevel 1 (
+            if "%BF2_RELEASE_RUN%"=="true" (
+              echo ::error title=No D3DX source::Neither the April 2005 DirectX SDK nor the D3DX fallback is usable; the Windows release package needs the ${{ matrix.arch == 'x86' && 'x86 client and editor' || 'x64 client' }}; see docs/ci-releases.md.
+              exit /b 1
+            )
+            echo ::notice title=No D3DX source::Neither the April 2005 DirectX SDK nor the D3DX fallback is usable; the ${{ matrix.arch == 'x86' && 'x86 client and editor are' || 'x64 client is' }} not built on this runner.
+            echo found=false>> "%GITHUB_OUTPUT%"
+          ) else (
+            echo found=true>> "%GITHUB_OUTPUT%"
+          )
+          exit /b 0
+
+      # Windows ships both clients: x86 (retail's PunkBuster, D3DX and OpenAL from the game folder) and
+      # x64 (no PunkBuster). Keep the client/plugin and editor builds sequential within this checkout.
+      - name: Build the ${{ matrix.arch }} client with plugins
+        if: steps.dxsdk.outputs.found == 'true'
+        run: |
+          call Code\Build\vsdevcmd.cmd ${{ matrix.arch }}
+          if errorlevel 1 exit /b 1
+          cmake --build out/build/ci-${{ matrix.arch }} --target bf2_client
+
+      # [CHOSEN, not recovered] OpenAL Soft as both clients' BF2OpenAL.dll, built from the release
+      # tarball pinned by URL and SHA-256 in Code/Build/build_openal_soft.py (docs/ci-releases.md).
+      # The cache key is the architecture and that script, so a new pin rebuilds.
+      - name: Restore the ${{ matrix.arch }} OpenAL Soft build
+        if: steps.dxsdk.outputs.found == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: out/build/ci-${{ matrix.arch }}/openal-soft
+          key: openal-soft-${{ matrix.arch }}-${{ hashFiles('Code/Build/build_openal_soft.py') }}
+
+      - name: Build OpenAL Soft for the ${{ matrix.arch }} client
+        if: steps.dxsdk.outputs.found == 'true'
+        run: |
+          call Code\Build\vsdevcmd.cmd ${{ matrix.arch }}
+          if errorlevel 1 exit /b 1
+          python Code/Build/build_openal_soft.py --arch ${{ matrix.arch }} --stage-dir out/build/ci-${{ matrix.arch }}/openal-soft --work-dir out/openal-soft-work --client-dir out/build/ci-${{ matrix.arch }}/bin_client
 
       - name: Build the x86 editor with its plugins
-        if: matrix.arch == 'x86'
+        if: matrix.arch == 'x86' && steps.dxsdk.outputs.found == 'true'
         run: |
           call Code\Build\vsdevcmd.cmd x86
           if errorlevel 1 exit /b 1
           cmake --build out/build/ci-x86 --target bf2_editor
 
-      # Future Windows signing belongs here, before packaging and checksums.
-      # No signing credentials or signing step are configured yet.
-      - name: Package Windows binaries
-        run: python Code/Build/package_release.py --platform windows-${{ matrix.arch }} --build-dir out/build/ci-${{ matrix.arch }} --output-dir out/packages --revision "%GITHUB_SHA%" --repository "%GITHUB_REPOSITORY%"
+      # The real import lists of the packaged client images (both architectures) and of the x86 editor,
+      # for the job log; no image may import NovintHFX.dll (the Falcon is archived,
+      # Code/Archive/NovintFalcon). Also the executables' embedded manifests: any requestedExecutionLevel
+      # disables UAC file virtualization (retail's BF2.exe has no manifest). Printed only, not changed.
+      - name: List the ${{ matrix.arch }} image imports and manifests
+        if: steps.dxsdk.outputs.found == 'true'
+        run: |
+          call Code\Build\vsdevcmd.cmd ${{ matrix.arch }}
+          if errorlevel 1 exit /b 1
+          set "OUT=out\build\ci-${{ matrix.arch }}"
+          set "IMAGES="%OUT%\bin_client\BF2.exe" "%OUT%\bin_client\RendDX9.dll" "%OUT%\bin_client\TextureAtlasBuilder.dll" "%OUT%\bin_client\BF2OpenAL.dll""
+          set "EXES="%OUT%\bin_client\BF2.exe""
+          if "${{ matrix.arch }}"=="x86" set IMAGES=%IMAGES% "%OUT%\bin_editor\BF2Editor.exe" "%OUT%\bin_editor\RendDX9.dll" "%OUT%\bin_editor\TextureAtlasBuilder.dll"
+          if "${{ matrix.arch }}"=="x86" set EXES=%EXES% "%OUT%\bin_editor\BF2Editor.exe"
+          for %%I in (%IMAGES%) do (
+            echo ===== imports: %%I
+            dumpbin /nologo /dependents /imports %%I > "%%~dpnxI.imports.txt"
+            if errorlevel 1 exit /b 1
+            type "%%~dpnxI.imports.txt"
+            findstr /i /c:"NovintHFX" "%%~dpnxI.imports.txt" >nul && (echo ::error title=NovintHFX import::%%~nxI imports NovintHFX.dll& exit /b 1)
+            if /i "%%~nxI"=="BF2OpenAL.dll" findstr /i /c:"VCRUNTIME" /c:"MSVCP" /c:"api-ms-win-crt-" /c:"ucrtbase" "%%~dpnxI.imports.txt" >nul && (echo ::error title=OpenAL runtime::BF2OpenAL.dll imports the shared MSVC runtime& exit /b 1)
+          )
+          for %%E in (%EXES%) do (
+            echo ===== manifest: %%E
+            mt.exe -nologo "-inputresource:%%~fE;#1" -out:con
+            if errorlevel 1 echo   no embedded manifest resource 1, or mt.exe could not read it
+          )
+          exit /b 0
 
+      - name: Check packaging fixtures
+        run: python Code/Tests/test_package_release.py
+
+      # [CHOSEN, not recovered] Every package carries the Visual C++ runtime DLLs (vcruntime140*,
+      # msvcp140*) of its architecture beside its EXE, from the redist folder VsDevCmd names in
+      # VCToolsRedistDir (the one matching the toolset that built the images); see docs/ci-releases.md.
+      # package_release.py reads VCToolsRedistDir itself: passed as "%VCToolsRedistDir%" its trailing
+      # backslash escapes the closing quote, and the path arrives with a stray quote.
+      - name: Package Windows binaries
+        run: |
+          call Code\Build\vsdevcmd.cmd ${{ matrix.arch }}
+          if errorlevel 1 exit /b 1
+          python Code/Build/package_release.py --platform windows-${{ matrix.arch }} --build-dir out/build/ci-${{ matrix.arch }} --output-dir out/packages --revision "%GITHUB_SHA%" --repository "%GITHUB_REPOSITORY%" ${{ steps.dxsdk.outputs.found != 'true' && (matrix.arch == 'x86' && '--omit client --omit editor' || '--omit client') || '' }}
+
+      # The per-role ZIPs (and, with a client, the pinned OpenAL Soft tarball) are CI artifacts; the
+      # windows-package job assembles the release package from both legs' artifacts.
       - name: Upload Windows packages
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -81,6 +198,7 @@ jobs:
           path: |
             out/packages/*.zip
             out/packages/*.sha256
+            out/packages/*.tar.bz2
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
@@ -99,10 +217,275 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  linux:
-    name: Linux x64
+  # [CHOSEN, not recovered] The Windows release package, openbf2-windows.zip: both clients (x64\, x86\),
+  # the x86 dedicated server (server\) and the x86 editor (editor\), assembled from the two legs'
+  # per-role ZIPs after checking their checksums and build-info hashes (Code/Build/package_release.py
+  # --release windows). Release runs need every component and, when signing is configured, take the ZIPs the
+  # windows-app job signed; other runs package what the legs built, unsigned, so CI stays green without D3DX (and
+  # without the installer), and the README and build-info.json name what is missing.
+  windows-package:
+    name: Windows package
+    needs: [windows, windows-app]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (needs.windows-app.result == 'success' || !(github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v'))) }}
     runs-on: ubuntu-22.04
-    timeout-minutes: 90
+    timeout-minutes: 15
+    env:
+      BF2_RELEASE_RUN: ${{ (github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')) && 'true' || 'false' }}
+    steps:
+      - name: Check out the event commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check packaging fixtures
+        run: python3 Code/Tests/test_package_release.py
+
+      # One folder per artifact: both legs carry the same pinned OpenAL Soft tarball, and the
+      # packager checks that the copies are identical. Signed release runs: the signed ZIPs only.
+      - name: Download the Windows per-role packages
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: ${{ needs.windows-app.outputs.signed == 'true' && 'signed-packages-windows' || 'packages-windows-*' }}
+          path: out/packages
+
+      - name: Assemble the Windows package
+        run: |
+          allow_missing=--allow-missing
+          if [ "$BF2_RELEASE_RUN" = true ]; then allow_missing=; fi
+          python3 Code/Build/package_release.py --release windows --packages-dir out/packages --output-dir out/release --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY" $allow_missing
+
+      - name: Upload the Windows release package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-windows
+          path: |
+            out/release/*.zip
+            out/release/*.sha256
+            out/release/*.tar.bz2
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  # [CHOSEN, not recovered] The Windows installer, openbf2-windows-setup.exe: the separate MIT setup app
+  # (kr4uzi/openbf2-setup, pinned below) with both client packages embedded, installed for the current user without
+  # administrator rights. The setup's release script builds, tests and packs it with Inno Setup
+  # (windows/build-release.ps1; contract in its docs/windows-distribution.md); its toolchain (Boost, zlib, SDL3, the
+  # official Qt for MSVC, DXSETUP's files from Microsoft's DirectX June 2010 redist, Inno Setup) comes from the
+  # setup's ci/fetch-dependencies.sh at pinned versions and hashes. Release runs need both clients; other runs
+  # without a client (no D3DX source on the runner) skip the installer.
+  # Release runs sign here, in the protected `release` environment and one Certum SimplySign session
+  # (tools/windows/ci/simplysign.ps1): first both legs' per-role ZIPs (package_release.py --sign-windows, uploaded
+  # for the windows-package job), then the app's programs and DLLs, the installer and its uninstaller
+  # (build-release.ps1 -Sign; the clients come from the signed ZIPs). Without the environment's Certum secret a
+  # prerelease stays unsigned and a regular release fails. Other runs have no environment and stay unsigned
+  # (docs/ci-releases.md).
+  windows-app:
+    if: ${{ !inputs.linux_only }}
+    name: Windows installer
+    needs: windows
+    runs-on: windows-2022
+    timeout-minutes: 120
+    environment: ${{ (github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')) && 'release' || '' }}
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
+    env:
+      SETUP_REPOSITORY: kr4uzi/openbf2-setup
+      SETUP_REVISION: 3045c93ddc2c90c8547490f7f0e1f1120c7720e8 # carries the OpenBF2 release as its version on every platform; existing installation in place
+      BF2_RELEASE_RUN: ${{ (github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')) && 'true' || 'false' }}
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      # Release runs sign when the `release` environment has the CERTUM_OTPAUTH_URI secret. Without it a prerelease
+      # (or a manual run on a v* tag) stays unsigned with a warning, and a regular release fails before building.
+      - name: Decide on Windows signing
+        id: signing
+        if: env.BF2_RELEASE_RUN == 'true'
+        shell: pwsh
+        env:
+          HAS_CERTUM_SECRET: ${{ secrets.CERTUM_OTPAUTH_URI != '' }}
+          REGULAR_RELEASE: ${{ github.event_name == 'release' && !github.event.release.prerelease }}
+        run: |
+          if ($env:HAS_CERTUM_SECRET -eq 'true') {
+            'signed=true' >> $env:GITHUB_OUTPUT
+            'BF2_WINDOWS_SIGN=true' >> $env:GITHUB_ENV
+            exit 0
+          }
+          if ($env:REGULAR_RELEASE -eq 'true') { throw 'a release needs the release environment''s secret CERTUM_OTPAUTH_URI (docs/ci-releases.md, Windows signing); only a prerelease may ship unsigned' }
+          '::warning title=Unsigned Windows release::the release environment has no CERTUM_OTPAUTH_URI secret, so openbf2-windows.zip and the installer stay unsigned'
+          'signed=false' >> $env:GITHUB_OUTPUT
+
+      # vsdevcmd.cmd: the MSVC x64 developer environment for the setup's build; package_release.py and
+      # tools/windows/ci: signing
+      - name: Check out the build helpers
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: out/openbf2
+          persist-credentials: false
+          sparse-checkout: |
+            Code/Build
+            tools/windows/ci
+          sparse-checkout-cone-mode: true
+
+      - name: Download the Windows client packages
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: packages-windows-*
+          path: out/packages
+          merge-multiple: true
+
+      - name: Unpack the client packages
+        id: clients
+        shell: pwsh
+        run: |
+          $missing = @()
+          foreach ($arch in 'x64', 'x86') {
+            $name = "openbf2-windows-$arch-client"
+            $zip = "out/packages/$name.zip"
+            if (-not (Test-Path $zip)) { $missing += $name; continue }
+            $expected = ((Get-Content "$zip.sha256") -split ' ')[0]
+            if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne $expected) { throw "checksum mismatch: $zip" }
+            Expand-Archive $zip -DestinationPath out/clients
+          }
+          if ($missing.Count -gt 0) {
+            if ($env:BF2_RELEASE_RUN -eq 'true') { throw "the installer needs both clients; missing: $($missing -join ', ')" }
+            Write-Output "::notice title=No Windows installer::missing client packages: $($missing -join ', ')"
+            "complete=false" >> $env:GITHUB_OUTPUT
+          } else { "complete=true" >> $env:GITHUB_OUTPUT }
+
+      - name: Check out the setup app
+        if: steps.clients.outputs.complete == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.SETUP_REPOSITORY }}
+          ref: ${{ env.SETUP_REVISION }}
+          path: out/openbf2-setup
+          persist-credentials: false
+
+      - name: Prepare the Rust toolchain
+        if: steps.clients.outputs.complete == 'true'
+        run: cargo fetch --locked --manifest-path out/openbf2-setup/core/rtp-bridge/Cargo.toml
+
+      # Git Bash inside the developer environment, so CMake builds zlib and SDL3 with MSVC; the printed options
+      # become the environment of build-release.ps1
+      - name: Fetch the setup toolchain
+        if: steps.clients.outputs.complete == 'true'
+        run: |
+          call out\openbf2\Code\Build\vsdevcmd.cmd x64
+          if errorlevel 1 exit /b 1
+          set "DEPS=%RUNNER_TEMP:\=/%/setup-deps"
+          "C:\Program Files\Git\bin\bash.exe" out/openbf2-setup/ci/fetch-dependencies.sh "%DEPS%" > "%RUNNER_TEMP%\setup-options.txt"
+
+      - name: Pass the toolchain to the build
+        if: steps.clients.outputs.complete == 'true'
+        shell: pwsh
+        run: |
+          foreach ($option in (Get-Content "$env:RUNNER_TEMP\setup-options.txt" -Raw).Trim() -split ' ') {
+            if ($option -notmatch '^-D[A-Z0-9_]+=\S+$') { throw "unexpected toolchain option: $option" }
+            $option.Substring(2) >> $env:GITHUB_ENV
+          }
+
+      # Signed release runs: one SimplySign login (the `release` environment's CERTUM_OTPAUTH_URI secret, optionally
+      # the CERTUM_LOGIN and CERTUM_CERT_SHA1 variables) for every signature of the run. The client folders are
+      # unpacked again from the signed ZIPs, so the installer carries the same files as openbf2-windows.zip.
+      - name: Log in to SimplySign
+        if: steps.clients.outputs.complete == 'true' && env.BF2_WINDOWS_SIGN == 'true'
+        shell: pwsh
+        env:
+          CERTUM_OTPAUTH_URI: ${{ secrets.CERTUM_OTPAUTH_URI }}
+          CERTUM_LOGIN: ${{ vars.CERTUM_LOGIN }}
+          CERTUM_CERT_SHA1: ${{ vars.CERTUM_CERT_SHA1 }}
+        run: |
+          out/openbf2/tools/windows/ci/simplysign.ps1 login
+          "SETUP_SIGN_OPTION=-Sign" >> $env:GITHUB_ENV
+
+      - name: Sign the Windows per-role packages
+        if: steps.clients.outputs.complete == 'true' && env.BF2_WINDOWS_SIGN == 'true'
+        shell: pwsh
+        run: |
+          python out/openbf2/Code/Build/package_release.py --sign-windows certum --packages-dir out/packages --output-dir out/packages-signed --revision $env:GITHUB_SHA --repository $env:GITHUB_REPOSITORY --windows-sign-script out/openbf2/tools/windows/ci/sign.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Remove-Item -Recurse -Force out/clients
+          foreach ($arch in 'x64', 'x86') { Expand-Archive "out/packages-signed/openbf2-windows-$arch-client.zip" -DestinationPath out/clients }
+
+      - name: Upload the signed Windows per-role packages
+        if: steps.clients.outputs.complete == 'true' && env.BF2_WINDOWS_SIGN == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: signed-packages-windows
+          path: |
+            out/packages-signed/*.zip
+            out/packages-signed/*.sha256
+            out/packages-signed/*.tar.bz2
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      # The OpenBF2 release that Windows shows for the installed app (Settings > Apps, the installer, the product
+      # version of OpenBF2.exe): the tag without its "v" on a tag or release run, so v0.3.0-rc2 gives 0.3.0-rc2.
+      # Other runs pass nothing, and the setup uses its fallback version.
+      - name: Take the installer's version from the tag
+        if: steps.clients.outputs.complete == 'true' && env.BF2_RELEASE_RUN == 'true'
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?)$') { throw "the tag '$tag' is not v<N.N.N> or v<N.N.N>-<suffix>" }
+          "SETUP_VERSION=$($Matches[1])" >> $env:GITHUB_ENV
+          "SETUP_VERSION_OPTION=-Version $($Matches[1])" >> $env:GITHUB_ENV
+
+      # with -Sign (signed release runs), the setup's sign.ps1 takes the signtool, the certificate and Certum's
+      # timestamp server from the login's SETUP_* variables
+      - name: Build, test and package the installer
+        if: steps.clients.outputs.complete == 'true'
+        run: |
+          call out\openbf2\Code\Build\vsdevcmd.cmd x64
+          if errorlevel 1 exit /b 1
+          powershell -NoProfile -ExecutionPolicy Bypass -File out\openbf2-setup\windows\build-release.ps1 out\clients\openbf2-windows-x64-client out\clients\openbf2-windows-x86-client "%GITHUB_WORKSPACE%\out\packages-app\openbf2-windows-setup.exe" "%GITHUB_WORKSPACE%\out\setup-build" %SETUP_VERSION_OPTION% %SETUP_SIGN_OPTION%
+
+      - name: Log out of SimplySign
+        if: always() && env.BF2_WINDOWS_SIGN == 'true'
+        shell: pwsh
+        run: |
+          if (Test-Path out/openbf2/tools/windows/ci/simplysign.ps1) { out/openbf2/tools/windows/ci/simplysign.ps1 logout }
+
+      - name: Upload the Windows installer
+        if: steps.clients.outputs.complete == 'true'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-windows-setup
+          path: |
+            out/packages-app/openbf2-windows-setup.exe
+            out/packages-app/openbf2-windows-setup.exe.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload Windows installer diagnostics
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: diagnostics-windows-setup
+          path: |
+            out/setup-build/CMakeFiles/CMakeConfigureLog.yaml
+            out/setup-build/Testing/Temporary/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  linux:
+    if: ${{ !inputs.windows_only }}
+    name: Linux x64 ${{ matrix.role }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: ${{ matrix.timeout }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - role: server
+            timeout: 90
+          - role: client
+            timeout: 360
     env:
       CMAKE_BUILD_PARALLEL_LEVEL: 2
     steps:
@@ -112,21 +495,26 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Install build dependencies
+      - name: Install server build dependencies
+        if: matrix.role == 'server'
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y cmake ninja-build g++ libncurses-dev
 
-      - name: Configure
+      - name: Configure the server
+        if: matrix.role == 'server'
         run: cmake --preset linux-x64 -B out/build/ci-linux-x64 -DBF2_GAME_DIR:PATH="$GITHUB_WORKSPACE/out/no-game-content"
 
-      - name: Build the dedicated server and check the Python runtime
-        run: cmake --build out/build/ci-linux-x64 --target bf2 dice_py_check_run
+      - name: Build the dedicated server and AI library and check the Python runtime
+        if: matrix.role == 'server'
+        run: cmake --build out/build/ci-linux-x64 --target bf2 bf2_aidll dice_py_check_run
 
       - name: Package Linux binaries
+        if: matrix.role == 'server'
         run: python3 Code/Build/package_release.py --platform linux-x64 --build-dir out/build/ci-linux-x64 --output-dir out/packages --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY"
 
-      - name: Upload Linux packages
+      - name: Upload the Linux server build
+        if: matrix.role == 'server'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: packages-linux-x64
@@ -137,8 +525,8 @@ jobs:
           compression-level: 0
           retention-days: 14
 
-      - name: Upload Linux build diagnostics
-        if: failure()
+      - name: Upload Linux server build diagnostics
+        if: failure() && matrix.role == 'server'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: diagnostics-linux-x64
@@ -147,3 +535,475 @@ jobs:
             out/build/ci-linux-x64/CMakeFiles/CMake*.log
           if-no-files-found: ignore
           retention-days: 7
+
+      # [CHOSEN, not recovered] Issue #36: the client leg embeds the Vulkan
+      # engine in the separately maintained graphical installer/launcher.
+      - name: Check out the Linux setup application
+        if: matrix.role == 'client'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.LINUX_SETUP_REPOSITORY }}
+          ref: ${{ env.LINUX_SETUP_REVISION }}
+          path: out/linux-setup
+          persist-credentials: false
+
+      - name: Install OCI and ELF inspection tools
+        if: matrix.role == 'client'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y podman binutils patchelf gcc
+
+      - name: Check Linux packaging fixtures
+        if: matrix.role == 'client'
+        run: |
+          python3 Code/Tests/test_linux_release_sdk_image.py
+          python3 Code/Tests/test_linux_release_artifacts.py --setup-package out/linux-setup/linux/package.py
+
+      - name: Restore the pinned SDK image
+        if: matrix.role == 'client'
+        id: sdk-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/openbf2-linux-sdk.oci
+          key: linux-sdk-x64-v1-${{ hashFiles('tools/linux/release/Containerfile', 'tools/linux/release/sdk*', 'tools/linux/release/build-sdk.py') }}
+
+      - name: Build and export the baseline SDK
+        if: matrix.role == 'client' && steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          podman build --format oci --layers \
+            --build-arg "SDK_SOURCE_REVISION=$GITHUB_SHA" \
+            --tag localhost/openbf2-linux-sdk:ci \
+            --file tools/linux/release/Containerfile tools/linux/release
+          podman save --format oci-archive \
+            --output "$RUNNER_TEMP/openbf2-linux-sdk.oci" localhost/openbf2-linux-sdk:ci
+
+      - name: Load the cached SDK
+        if: matrix.role == 'client' && steps.sdk-cache.outputs.cache-hit == 'true'
+        run: podman load --input "$RUNNER_TEMP/openbf2-linux-sdk.oci"
+
+      - name: Verify the SDK manifest identity
+        if: matrix.role == 'client'
+        id: sdk
+        run: python3 tools/linux/release/sdk-image.py "$RUNNER_TEMP/openbf2-linux-sdk.oci" --github-output "$GITHUB_OUTPUT"
+
+      - name: Cache the completed SDK before building the client
+        if: matrix.role == 'client' && steps.sdk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/openbf2-linux-sdk.oci
+          key: ${{ steps.sdk-cache.outputs.cache-primary-key }}
+
+      # The OpenBF2 release that the application carries as its version: the tag without its "v" on a tag or
+      # release run, so v0.3.0-rc2 gives 0.3.0-rc2. Other runs set nothing, and the setup uses its fallback.
+      - name: Take the application's version from the tag
+        if: matrix.role == 'client' && (github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v'))
+        run: |
+          tag=$GITHUB_REF_NAME
+          if [[ ! $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+            echo "::error::the tag '$tag' is not v<N.N.N> or v<N.N.N>-<suffix>"; exit 1
+          fi
+          echo "SETUP_VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+
+      # `--env SETUP_VERSION` hands the variable on only when the step above set it.
+      - name: Build, audit and package the Linux application
+        if: matrix.role == 'client'
+        env:
+          SDK_IMAGE: ${{ steps.sdk.outputs.image_id }}
+          SDK_REFERENCE: ${{ steps.sdk.outputs.reference }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/linux-release"
+          podman run --rm \
+            --volume "$GITHUB_WORKSPACE:/work/engine:rw" \
+            --volume "$RUNNER_TEMP/linux-release:/work/release:rw" \
+            --env BF2_RELEASE_JOBS=2 \
+            --env SETUP_VERSION \
+            "$SDK_IMAGE" bash /work/engine/tools/linux/release/build-client.sh \
+            /work/engine /work/engine/out/linux-setup /work/release/result "$SDK_REFERENCE"
+
+      - name: Upload the Linux client application
+        if: matrix.role == 'client'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: packages-linux-client
+          path: |
+            ${{ runner.temp }}/linux-release/result/packages/openbf2-linux-x86_64-client.tar.gz
+            ${{ runner.temp }}/linux-release/result/packages/openbf2-linux-x86_64-client.tar.gz.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload Linux client build diagnostics
+        if: failure() && matrix.role == 'client'
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: diagnostics-linux-client-x64
+          path: |
+            ${{ runner.temp }}/linux-release/result/nativefx/logs/*.log
+            ${{ runner.temp }}/linux-release/result/engine-build/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ runner.temp }}/linux-release/result/engine-build/Testing/Temporary/*.log
+            ${{ runner.temp }}/linux-release/result/setup-build/compile/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ runner.temp }}/linux-release/result/setup-build/compile/Testing/Temporary/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  linux-package:
+    name: Linux package
+    needs: linux
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the event commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Download the Linux server build
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: packages-linux-x64
+          path: out/packages/server
+
+      - name: Download the Linux client application
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: packages-linux-client
+          path: out/packages/client
+
+      - name: Assemble the Linux server package
+        run: python3 Code/Build/package_release.py --release linux --packages-dir out/packages/server --output-dir out/release --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY"
+
+      - name: Verify the Linux client application
+        working-directory: out/packages/client
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import tarfile
+          from pathlib import Path
+
+          name = "openbf2-linux-x86_64-client.tar.gz"
+          assert {path.name for path in Path.cwd().iterdir()} == {name, name + ".sha256"}, "Unexpected client artifact files"
+          digest = hashlib.sha256()
+          with open(name, "rb") as source:
+              for block in iter(lambda: source.read(1024 * 1024), b""):
+                  digest.update(block)
+          assert Path(name + ".sha256").read_text() == f"{digest.hexdigest()}  {name}\n", "Wrong client checksum"
+          with tarfile.open(name, "r:gz") as archive:
+              names = archive.getnames()
+              assert len(names) == len(set(names)), "Duplicate Linux client archive members"
+              for entry in ("bin/OpenBF2", "bin/bf2_client", "lib/libdice_py.so", "lib/libaidll.so", "lib/libdxvk_d3d9.so.0"):
+                  assert archive.getmember("OpenBF2/" + entry).isfile(), "Linux client archive lacks regular file " + entry
+              info = json.load(archive.extractfile("OpenBF2/share/openbf2/release.json"))
+              assert info["engine_revision"] == os.environ["GITHUB_SHA"], "Wrong Linux client revision"
+              assert info["setup_revision"] == os.environ["LINUX_SETUP_REVISION"], "Wrong Linux setup revision"
+              assert info["architecture"] == "x86_64" and info["glibc"] == "2.35", "Wrong Linux client baseline"
+          PY
+
+      - name: Upload the Linux server release package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-linux
+          path: |
+            out/release/openbf2-linux.zip
+            out/release/openbf2-linux.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload the Linux client release package
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-linux-client
+          path: |
+            out/packages/client/openbf2-linux-x86_64-client.tar.gz
+            out/packages/client/openbf2-linux-x86_64-client.tar.gz.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  # [CHOSEN, not recovered] The macOS port: the renderer-on Metal client, the dedicated server and the
+  # AI library, one leg per architecture on the Apple-silicon runner, macos-15 (x86_64 is cross-compiled, as the
+  # local Intel builds cross-compile arm64). The client needs the native effect compiler, built here
+  # from pinned vkd3d-shader 2.1 and MojoShader sources with the repository's patches
+  # (tools/macos/nativefx/build.sh, tools/macos/vkd3d-patches).
+  # Release runs (a published release, or a v* tag) sign the binaries with the Developer ID from
+  # the protected `release` environment; every other run (pull requests, branch pushes, forks)
+  # stays ad-hoc and uses no secrets (docs/ci-releases.md). The per-architecture ZIPs are CI
+  # artifacts only and not notarized: releases ship the notarized disk image (macos-app).
+  macos:
+    if: ${{ !inputs.linux_only && !inputs.windows_only }}
+    name: macOS ${{ matrix.arch }}
+    runs-on: macos-15
+    timeout-minutes: 150
+    environment: ${{ (github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')) && 'release' || '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64]
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 3
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+      BF2_RELEASE_SIGNING: ${{ (github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')) && 'true' || 'false' }}
+    steps:
+      - name: Check out the event commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          brew install flex bison mingw-w64 autoconf automake libtool pkgconf cpanminus vulkan-headers spirv-headers
+          # vkd3d's configure needs the Vulkan and SPIR-V headers; /opt/homebrew/include is not on the
+          # compiler's default search path on Apple silicon.
+          echo "CPPFLAGS=-I$(brew --prefix vulkan-headers)/include -I$(brew --prefix spirv-headers)/include" >> "$GITHUB_ENV"
+          # vkd3d's configure needs Perl's JSON module.
+          cpanm --notest --local-lib "$HOME/perl5" JSON
+          echo "PERL5LIB=$HOME/perl5/lib/perl5" >> "$GITHUB_ENV"
+          echo "$(brew --prefix flex)/bin" >> "$GITHUB_PATH"
+          echo "$(brew --prefix bison)/bin" >> "$GITHUB_PATH"
+          echo "WIDL=$(brew --prefix mingw-w64)/toolchain-x86_64/bin/x86_64-w64-mingw32-widl" >> "$GITHUB_ENV"
+
+      - name: Fetch the native effect sources
+        run: |
+          git clone --depth 1 --branch vkd3d-2.1 https://gitlab.winehq.org/wine/vkd3d.git out/third_party/vkd3d
+          test "$(git -C out/third_party/vkd3d rev-parse HEAD)" = fb7f9ff3c1f8d972ee6f1b8c6a92caf6c8ba1e10
+          (cd out/third_party/vkd3d && ./autogen.sh)
+          git clone https://github.com/icculus/mojoshader.git out/third_party/mojoshader
+          git -C out/third_party/mojoshader checkout --detach ad5dff84830c2863c841f4b1f4e3df78c705b383
+
+      - name: Build the native effect libraries
+        run: sh tools/macos/nativefx/build.sh ${{ matrix.arch }}
+
+      - name: Configure
+        run: |
+          deps=nativefx
+          if [ "${{ matrix.arch }}" = arm64 ]; then deps=nativefx-arm64; fi
+          cmake --preset macos-x64 -B out/build/ci-macos-${{ matrix.arch }} \
+            -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} \
+            -DBF2_FRONTIER_DEFAULT_CONTINUE=ON \
+            -DBF2_FX_NATIVE_DEPS="$GITHUB_WORKSPACE/out/build/$deps" \
+            -DBF2_GAME_DIR:PATH="$GITHUB_WORKSPACE/out/no-game-content"
+
+      - name: Build the client, the dedicated server and the AI library
+        run: cmake --build out/build/ci-macos-${{ matrix.arch }} --target bf2_client bf2 bf2_aidll
+
+      - name: Check the architecture and the Python runtime
+        run: |
+          for image in bf2_client bf2 libdice_py.dylib libaidll.dylib; do
+            lipo out/build/ci-macos-${{ matrix.arch }}/bin_macos/$image -verify_arch ${{ matrix.arch }}
+          done
+          # The runner is arm64; the cross-compiled x86_64 images are not executed here.
+          if [ "${{ matrix.arch }}" = arm64 ]; then
+            cmake --build out/build/ci-macos-arm64 --target dice_py_check_run
+          fi
+
+      # Release only, after every build step, so the keychain exists only for signing and packaging.
+      # No notary key here: this job notarizes nothing.
+      - name: Import the Developer ID certificate (release)
+        if: env.BF2_RELEASE_SIGNING == 'true'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: bash tools/macos/ci/release-signing.sh import
+
+      - name: Sign the macOS binaries (release)
+        if: env.BF2_RELEASE_SIGNING == 'true'
+        run: bash tools/macos/ci/release-signing.sh sign-standalone out/build/ci-macos-${{ matrix.arch }}/bin_macos
+
+      - name: Package macOS binaries
+        run: |
+          signing=adhoc
+          if [ "$BF2_RELEASE_SIGNING" = true ]; then signing=developer-id; fi
+          python3 Code/Build/package_release.py --platform macos-${{ matrix.arch }} --build-dir out/build/ci-macos-${{ matrix.arch }} --output-dir out/packages --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY" --macos-signing "$signing"
+
+      - name: Remove the signing keychain and key (release)
+        if: always() && env.BF2_RELEASE_SIGNING == 'true'
+        run: bash tools/macos/ci/release-signing.sh cleanup
+
+      - name: Upload macOS packages
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: packages-macos-${{ matrix.arch }}
+          path: |
+            out/packages/*.zip
+            out/packages/*.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload macOS build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: diagnostics-macos-${{ matrix.arch }}
+          path: |
+            out/build/ci-macos-${{ matrix.arch }}/CMakeFiles/CMakeConfigureLog.yaml
+            out/build/nativefx*/logs/*.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # [CHOSEN, not recovered] The macOS app: the separate MIT setup app (kr4uzi/openbf2-setup, pinned
+  # below) with the universal client embedded, as a drag-and-drop disk image, openbf2-macos.dmg: the
+  # macOS release package. The two macOS legs are
+  # merged with lipo; the setup app's own release script builds, tests and verifies the image. Its
+  # contract for the client directory is docs/client-artifact.md in that repository.
+  # Release runs sign the app with the Developer ID (hardened runtime, timestamp, entitlements),
+  # sign, notarize and staple the disk image; other runs keep the setup script's ad-hoc signature.
+  macos-app:
+    name: macOS app (universal)
+    needs: macos
+    runs-on: macos-15
+    timeout-minutes: 120
+    environment: ${{ (github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')) && 'release' || '' }}
+    env:
+      SETUP_REPOSITORY: kr4uzi/openbf2-setup
+      SETUP_REVISION: 3045c93ddc2c90c8547490f7f0e1f1120c7720e8 # carries the OpenBF2 release as its version on every platform; existing installation in place
+      BF2_RELEASE_SIGNING: ${{ (github.event_name == 'release' || startsWith(github.ref, 'refs/tags/v')) && 'true' || 'false' }}
+    steps:
+      # The client entitlements, the signing helper and the packager (for the build-info); the app
+      # is built from the setup repository.
+      - name: Check out the signing files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: out/openbf2
+          persist-credentials: false
+          sparse-checkout: |
+            Code/Build
+            tools/macos/ci
+          sparse-checkout-cone-mode: true
+
+      - name: Download the macOS client packages
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: packages-macos-*
+          path: out/packages
+          merge-multiple: true
+
+      - name: Merge the client legs into a universal client
+        working-directory: out
+        run: |
+          for arch in arm64 x86_64; do
+            (cd packages && shasum -a 256 -c "openbf2-macos-$arch-client.zip.sha256")
+            ditto -x -k "packages/openbf2-macos-$arch-client.zip" "legs/$arch"
+          done
+          mkdir client-universal
+          for item in bf2_client libdice_py.dylib libaidll.dylib; do
+            lipo -create "legs/arm64/openbf2-macos-arm64-client/$item" \
+                         "legs/x86_64/openbf2-macos-x86_64-client/$item" \
+                 -output "client-universal/$item"
+            lipo "client-universal/$item" -verify_arch arm64 x86_64
+          done
+          chmod +x client-universal/bf2_client
+
+      - name: Check out the setup app
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.SETUP_REPOSITORY }}
+          ref: ${{ env.SETUP_REVISION }}
+          path: out/openbf2-setup
+          persist-credentials: false
+
+      # The setup app's toolchain, pinned in its ci/versions.env and checked against those hashes: the
+      # Boost headers (header-only Asio), a universal static SDL3 (audio only) and the official universal
+      # Qt (Widgets, Network). build-release.sh takes SETUP_BOOST_ROOT, SETUP_SDL3_ROOT and SETUP_QT_ROOT
+      # from the environment; macdeployqt puts the Qt frameworks and plugins into the bundle, and the
+      # setup's sign-bundle.sh signs them with the app.
+      - name: Fetch the setup toolchain
+        run: |
+          options=$(bash out/openbf2-setup/ci/fetch-dependencies.sh "$RUNNER_TEMP/setup-deps")
+          for option in $options; do
+            echo "${option#-D}" >> "$GITHUB_ENV"
+          done
+
+      - name: Prepare the Rust toolchain
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo fetch --locked --manifest-path out/openbf2-setup/core/rtp-bridge/Cargo.toml
+
+      - name: Import the Developer ID certificate (release)
+        if: env.BF2_RELEASE_SIGNING == 'true'
+        env:
+          MACOS_CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+        run: |
+          bash out/openbf2/tools/macos/ci/release-signing.sh import
+          bash out/openbf2/tools/macos/ci/release-signing.sh notary-key
+
+      # The OpenBF2 release that the app carries as its version (see the Windows installer job): the tag
+      # without its "v" on a tag or release run. Other runs set nothing, and the setup uses its fallback.
+      - name: Take the app's version from the tag
+        if: env.BF2_RELEASE_SIGNING == 'true'
+        run: |
+          tag=$GITHUB_REF_NAME
+          if [[ ! $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$ ]]; then
+            echo "::error::the tag '$tag' is not v<N.N.N> or v<N.N.N>-<suffix>"; exit 1
+          fi
+          echo "SETUP_VERSION=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+
+      # SETUP_SIGN_IDENTITY unset means ad-hoc. In release runs the setup scripts sign with the
+      # imported identity, the hardened runtime, a timestamp and the two entitlements files.
+      - name: Build, test and package the app
+        run: |
+          if [ "$BF2_RELEASE_SIGNING" = true ]; then
+            export SETUP_SIGN_IDENTITY="$BF2_SIGN_IDENTITY"
+            export SETUP_ENTITLEMENTS_CLIENT="$GITHUB_WORKSPACE/out/openbf2/Code/Build/macos/bf2_client.entitlements"
+            export SETUP_ENTITLEMENTS_APP="$GITHUB_WORKSPACE/out/openbf2-setup/macos/OpenBF2.entitlements"
+          fi
+          bash out/openbf2-setup/macos/build-release.sh "$GITHUB_WORKSPACE/out/client-universal" "$GITHUB_WORKSPACE/out/packages-app/openbf2-macos.dmg" "$GITHUB_WORKSPACE/out/setup-build"
+
+      - name: Sign, check and notarize the disk image (release)
+        if: env.BF2_RELEASE_SIGNING == 'true'
+        env:
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          dmg=out/packages-app/openbf2-macos.dmg
+          bash out/openbf2/tools/macos/ci/release-signing.sh verify-dmg "$dmg"
+          bash out/openbf2/tools/macos/ci/release-signing.sh sign-dmg "$dmg"
+          bash out/openbf2/tools/macos/ci/release-signing.sh notarize "$dmg"
+          bash out/openbf2/tools/macos/ci/release-signing.sh staple "$dmg"
+
+      - name: Remove the signing keychain and key (release)
+        if: always() && env.BF2_RELEASE_SIGNING == 'true'
+        run: bash out/openbf2/tools/macos/ci/release-signing.sh cleanup
+
+      # After stapling: the ticket changes the image, so the checksum is written last.
+      - name: Write the disk image checksum
+        working-directory: out/packages-app
+        run: |
+          rm -f openbf2-macos.dmg.sha256
+          shasum -a 256 openbf2-macos.dmg > openbf2-macos.dmg.sha256
+
+      # The disk image cannot hold it (the setup build copies only the client's three files), so the
+      # build-info is a CI artifact beside the image: revision, setup app revision, the client's
+      # SHA-256s, the image's SHA-256 and the signing and notarization state.
+      - name: Write the disk image build-info
+        run: |
+          signing=adhoc
+          if [ "$BF2_RELEASE_SIGNING" = true ]; then signing=developer-id; fi
+          python3 out/openbf2/Code/Build/package_release.py --release macos --client-dir out/client-universal --dmg out/packages-app/openbf2-macos.dmg --setup-repository "$SETUP_REPOSITORY" --setup-revision "$SETUP_REVISION" --macos-signing "$signing" --output-dir out/build-info --revision "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY"
+
+      - name: Upload the macOS app
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-macos
+          path: |
+            out/packages-app/openbf2-macos.dmg
+            out/packages-app/openbf2-macos.dmg.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload the disk image build-info
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: build-info-macos
+          path: out/build-info/openbf2-macos.build-info.json
+          if-no-files-found: error
+          retention-days: 14

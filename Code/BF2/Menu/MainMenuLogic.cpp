@@ -1,8 +1,13 @@
 // Client main-menu lifecycle and input handling. [INFERRED] Source placement.
 #include "../Core/BuildConfig.h"
 #if !DEDICATED
+#if defined(_WIN32)
 #include <windows.h>
+#elif (defined(__APPLE__) || defined(BF2_LINUX_CLIENT))
+#include "../Platform/Host/ClientHost.h"   // [CHOSEN, not recovered] cursor, modifiers, clipboard
+#endif
 #include "MainMenuLogic.h"
+#include "MenuViewport.h"
 #include "IMenuTeamManager.h"
 #include "ISwiffHost.h"
 #include "ISwiffPlayer.h"
@@ -24,7 +29,6 @@
 #include "../IO/File/FileManager.h"
 #include "../IO/Console/Console.h"
 #include "../IO/Input/Input.h"
-#include "../IO/Input/FalconDevice.h"       // io::g_falconMouseMode
 #include <cstring>
 #include <ctime>
 
@@ -160,28 +164,26 @@ bool MainMenuLogic::init()
     unsigned int width = 800;
     unsigned int height = 600;
     m_host->getViewportSize(&width, &height);                                 // +0x1DC
-    const float movieWidth  = static_cast<float>(static_cast<unsigned int>(m_player->getMovieWidth()));    // +0x68
-    const float movieHeight = static_cast<float>(static_cast<unsigned int>(m_player->getMovieHeight()));   // +0x6C
-    m_player->setScale(static_cast<float>(width) / movieWidth, static_cast<float>(height) / movieHeight);   // +0x10
-    m_scaleX = movieWidth / static_cast<float>(width);
-    m_scaleY = movieHeight / static_cast<float>(height);
+    scaleMovie(width, height);
     io::IInputDevice* mouse = static_cast<io::IInputDeviceManager*>(io::inputDeviceManager)->getInputDevice(io::IDFMouse);
     mouse->deActivate();                                                      // +0x20, unguarded in the binary
+#if (defined(__APPLE__) || defined(BF2_LINUX_CLIENT))
+    host::ClientHost::instance().showCursor(true);                            // [CHOSEN] ShowCursor(TRUE)
+    host::ClientHost::instance().setCursor(m_host->getCursor(0));             // +0x6C, SetCursor
+#else
     ShowCursor(TRUE);
     SetCursor(static_cast<HCURSOR>(m_host->getCursor(0)));                    // +0x6C
-    io::g_falconMouseMode = 1;                                                // ds:0x978FC4
+#endif
+    // Retail also sets the Falcon's mouse mode here (ds:0x978FC4); it is archived with the device
+    // (Code/Archive/NovintFalcon).
     if (!s_firstInitDone)
     {
         runMenuScript("menu/external/flashmenu/precache.con");
         s_firstInitDone = true;
     }
     time(&m_activatedAt);
-    // The six haptic force targets (ds:0x9EBEC8, 0x9EBECC, 0x9EBF00..0x9EBF0C) each get a zero
-    // NovintHFX::Vect3 through their slot +0x4C; every one is null-tested first.
-    const double zero[3] = { 0.0, 0.0, 0.0 };
-    for (int i = 0; i < 6; ++i)
-        if (g_hapticForceTargets[i])
-            hapticTarget_vslot0x4C(g_hapticForceTargets[i], zero);
+    // 0x4A3490..0x4A3535 zeroes the Falcon's force effects; none exists without the archived device
+    // (Code/Archive/NovintFalcon).
     return true;
 }
 
@@ -199,8 +201,13 @@ void MainMenuLogic::deactivate()
     }
     m_swiffActive = false;
     m_frameActive = false;
+#if (defined(__APPLE__) || defined(BF2_LINUX_CLIENT))
+    host::ClientHost::instance().setCursor(0);                                // [CHOSEN] SetCursor(0)
+    host::ClientHost::instance().showCursor(false);                           //   ShowCursor(FALSE)
+#else
     SetCursor(0);
     ShowCursor(FALSE);
+#endif
 }
 
 ui::ISwiffPlayer* MainMenuLogic::getSwiffPlayer() const { return m_player; }
@@ -219,7 +226,11 @@ bool MainMenuLogic::beginFrame()
 {
     ui::ISwiffHost* host = m_host;
     const int busy = host->getBusy();                                         // +0x2B8
+#if (defined(__APPLE__) || defined(BF2_LINUX_CLIENT))
+    host::ClientHost::instance().setCursor(host->getCursor(busy));            // +0x6C, [CHOSEN] SetCursor
+#else
     SetCursor(static_cast<HCURSOR>(host->getCursor(busy)));                   // +0x6C
+#endif
     if (!m_render->beginFrame() || !m_player->isMovieLoaded())                // +0xCC / +0x20
         return false;
     m_frameActive = true;
@@ -233,13 +244,13 @@ void MainMenuLogic::endFrame()
 }
 
 // Forwards one queued character or navigation-key state to the menu, then releases inactive keys.
-// The GameInput argument is unused. [CHOSEN] Returns true; the caller ignores the result.
-bool MainMenuLogic::handleInput(io::GameInput&)
+// BF2.exe 0x4A3540: the GameInput argument is unused and no return value is produced.
+void MainMenuLogic::handleInput(io::GameInput&)
 {
     io::IKeyboardDevice* keyboard = static_cast<io::IKeyboardDevice*>(
         static_cast<io::IInputDeviceManager*>(io::inputDeviceManager)->getInputDevice(io::IDFKeyboard));
     if (!keyboard)
-        return false;
+        return;
     const char character = popMenuKey();
     bool releaseSweep = false;
     switch (static_cast<unsigned char>(character))
@@ -266,7 +277,7 @@ bool MainMenuLogic::handleInput(io::GameInput&)
         for (unsigned int key = 1; key < 0xFF; ++key)
             if (keyboard->keyReleased(static_cast<io::InputDeviceKeys>(key)))  // +0x38
                 m_player->notifyKeyState(static_cast<int>(key), 0);           // +0x44
-        return true;
+        return;
     }
     static const int navigationKeys[12] = { 199, 207, 42, 54, 56, 184, 208, 200, 203, 205, 29, 157 };
     for (unsigned int i = 0; i < 12; ++i)
@@ -277,11 +288,42 @@ bool MainMenuLogic::handleInput(io::GameInput&)
         else if (keyboard->keyReleased(static_cast<io::InputDeviceKeys>(key)))
             m_player->notifyKeyState(key, 0);
     }
-    return true;
 }
 
 // 0x4A2E10 (263 B): with Ctrl held (and not Alt), 'v' pastes CF_TEXT into the player's text
 // input, 'c' and 'x' copy the player's text out; any other Ctrl character is swallowed.
+#if (defined(__APPLE__) || defined(BF2_LINUX_CLIENT))
+// [CHOSEN, not recovered] Native host clipboard shortcuts. The backend supplies the Control
+// shortcut policy (Command also counts on macOS); the clipboard text is
+// Windows-1252, the CF_TEXT counterpart. A clipboard the host cannot open or read is skipped, as
+// a failed OpenClipboard or an absent CF_TEXT is.
+bool MainMenuLogic::handleClipboardShortcut(char character)
+{
+    host::ClientHost& host = host::ClientHost::instance();
+    const unsigned int modifiers = host.modifierFlags();
+    const bool control = host.controlShortcutDown();
+    const bool alt = (modifiers & host::HostModAlt) != 0;
+    if (!control || (control && alt))
+        return false;
+    if (character != 'v')
+    {
+        if (character == 'c' || character == 'x')
+        {
+            std::string text;
+            if (character == 'c')
+                m_player->getTextInput0(text);                                // +0x50
+            else
+                m_player->getTextInput1(text);                                // +0x54
+            host.setClipboardText(std::string(text.c_str()));                 // up to the terminator
+        }
+        return true;
+    }
+    std::string text;
+    if (host.getClipboardText(text))
+        m_player->setTextInput(text.c_str());                                 // +0x4C
+    return true;
+}
+#else
 bool MainMenuLogic::handleClipboardShortcut(char character)
 {
     if (!GetAsyncKeyState(VK_CONTROL) || (GetAsyncKeyState(VK_CONTROL) && GetAsyncKeyState(VK_MENU)))
@@ -332,6 +374,7 @@ bool MainMenuLogic::handleClipboardShortcut(char character)
     CloseClipboard();
     return true;
 }
+#endif
 
 // the console pointer, and the console taken inactive when one is given.
 void MainMenuLogic::setConsole(BF2Console* console)
@@ -344,15 +387,21 @@ BF2Console* MainMenuLogic::getConsole() const { return m_console; }
 
 // 0x4A2C80 (176 B): BF2Engine::handleEvent(11, 2)'s packed size - the player rescaled to the new
 // viewport, the scales cached, and the host's +0x2C8 flag raised.
+void MainMenuLogic::scaleMovie(unsigned int width, unsigned int height)
+{
+    const auto viewport = ui::MenuViewport::fit(width, height);
+    const int movieWidth = m_player->getMovieWidth();
+    const int movieHeight = m_player->getMovieHeight();
+    if (!viewport.width || !viewport.height || movieWidth <= 0 || movieHeight <= 0)
+        return;
+    m_player->setScale(float(viewport.width) / movieWidth, float(viewport.height) / movieHeight);
+    m_scaleX = float(movieWidth) / viewport.width;
+    m_scaleY = float(movieHeight) / viewport.height;
+}
+
 void MainMenuLogic::onResize(unsigned int width, unsigned int height)
 {
-    const float w = static_cast<float>(width);
-    const float h = static_cast<float>(height);
-    const float movieWidth  = static_cast<float>(static_cast<unsigned int>(m_player->getMovieWidth()));
-    const float movieHeight = static_cast<float>(static_cast<unsigned int>(m_player->getMovieHeight()));
-    m_player->setScale(w / movieWidth, h / movieHeight);
-    m_scaleX = movieWidth / w;
-    m_scaleY = movieHeight / h;
+    scaleMovie(width, height);
     m_player->getSwiffHost()->setFlagEC4(true);                               // +0x5C, then +0x2C8
 }
 

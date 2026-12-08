@@ -9,6 +9,9 @@
 #include "../Game/Objects/IObjectTemplate.h"
 #include <cstdio>
 #include <cstdlib>
+#if defined(_MSC_VER)
+#include <intrin.h>                 // __debugbreak, retail's int 3 for an id >= 10000
+#endif
 #include <sstream>
 
 namespace dice {
@@ -56,10 +59,11 @@ void* MaterialManager::queryInterface(unsigned int iid) const
 }
 
 // Starts with no selected attacker/defender material (sentinel 10001) and a 10000-bucket cell table.
-// Zeroing m_unknown10 is [CHOSEN]; the original leaves it uninitialized.
+// [CHOSEN, not recovered] Retail fix "The material manager's unwritten word starts at zero".
+// ELF 0x0810E480 / 0x0810E540 leave +0x10 unwritten; no reader is identified.
 MaterialManager::MaterialManager()
     : m_refCount(1)
-    , m_unknown10(0)            // [CHOSEN] - the original leaves it uninitialised
+    , m_unknown10(0)
     , m_attMaterial(10001)
     , m_defMaterial(10001)
     , m_speedDamage(0.1f)
@@ -99,9 +103,12 @@ void MaterialManager::removeMaterial(unsigned int id)
 {
     if (!(id < 10000u))
     {
-        std::fprintf(stderr, "[FRONTIER] dice::hfe::world::MaterialManager::removeMaterial - id %u >= 10000 (the shipped int3)\n", id);
-        std::fflush(stderr);
+        // Retail's own guard, not a frontier: BF2.exe `int 3`, the bf2 ELF `call abort`.
+#if defined(_MSC_VER)
+        __debugbreak();
+#else
         std::abort();
+#endif
     }
     std::map<unsigned int, Material*>::iterator it = m_materials.find(id);
     if (it != m_materials.end())
@@ -309,9 +316,12 @@ void MaterialManager::setAttMaterial(unsigned int id)
 {
     if (!(id < 10000u))
     {
-        std::fprintf(stderr, "[FRONTIER] dice::hfe::world::MaterialManager::setAttMaterial - id %u >= 10000 (the shipped int3)\n", id);
-        std::fflush(stderr);
+        // Retail's own guard, not a frontier: BF2.exe `int 3`, the bf2 ELF `call abort`.
+#if defined(_MSC_VER)
+        __debugbreak();
+#else
         std::abort();
+#endif
     }
     if (m_materials.find(id) == m_materials.end())
     {
@@ -323,15 +333,18 @@ void MaterialManager::setAttMaterial(unsigned int id)
     m_attMaterial = id;
 }
 
-// Material-pair selection and lazy cell creation. Invalid IDs retain the fatal [FRONTIER] diagnostic wrapper.
+// Material-pair selection and lazy cell creation. Invalid IDs hit retail's own trap.
 // Preserve defending-before-attacking stores, the post-allocation bucket lookup and virtual overload dispatch.
 void MaterialManager::setDefMaterial(unsigned int id)
 {
     if (!(id < 10000u))
     {
-        std::fprintf(stderr, "[FRONTIER] dice::hfe::world::MaterialManager::setDefMaterial - id %u >= 10000 (the shipped int3)\n", id);
-        std::fflush(stderr);
+        // Retail's own guard, not a frontier: BF2.exe `int 3`, the bf2 ELF `call abort`.
+#if defined(_MSC_VER)
+        __debugbreak();
+#else
         std::abort();
+#endif
     }
     m_defMaterial = id;
 }

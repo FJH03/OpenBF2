@@ -175,7 +175,7 @@ public:
     bool filterTeamTail(IEventWrapper& wrapper, world::IPlayer* sender, world::IPlayer* receiver);
     bool filterLocalTail(IEventWrapper& wrapper, world::IPlayer* sender, world::IPlayer* receiver);
     void handleRadioMessageReceivedEvent(RadioMessageReceivedEvent*, void*);
-    void sendRadioMessageToAI(IEventWrapper&, int);                                     //  [FRONTIER]
+    void sendRadioMessageToAI(IEventWrapper&, int);                                     // ELF 0x080B5A80
     // : `if (m_isWaitingForClients) ++m_clientAckedEndOfRoundGuard` -
     void clientAckedEndOfRoundGuard(int connectionId);
     virtual bool changePlayerName(int, const std::string&);                            // +0x168
@@ -236,9 +236,8 @@ public:
                                                               //   callees are still declared-only)
     void flushDemoPackets(ServerConnection*, int);
 
-    //  / dedicated PE 0x448840, 292 B. AutoRecorder::update calls it once a hook
-    // has published a demo: it substitutes the file into sv.demoDownloadURL's "{file}" token and
-    // broadcasts data block 9. [FRONTIER] until DemoAvailableInfo is recovered.
+    // Announces a successfully published demo to started connections as data block 9.
+    // Replaces the first "{file}" in sv.demoDownloadURL, or appends the filename if absent.
     void onAutoRecordingAvailable(const std::string& fileName, const std::string& mapName);
     void clientLoadComplete(int);
     void clientSendPlayerDatabase(int);                       // handleClientInfo's tail

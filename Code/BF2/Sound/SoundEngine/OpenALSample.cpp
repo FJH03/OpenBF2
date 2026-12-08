@@ -21,13 +21,38 @@
 #include <cmath>
 #include <climits>
 #include <cstring>
-
-#if defined(BF2AUDIO_WITH_VORBIS)
-#include <vorbis/vorbisfile.h>
+#if !defined(_WIN32)
+#include <cstdio>
+#include <cstdlib>
 #endif
+
+#include <vorbis/vorbisfile.h>
 
 namespace dice {
 namespace hfe {
+
+namespace {
+#if !defined(_WIN32)
+// [TEMP] [CHOSEN, not recovered] [RETIRE-WHEN: macos-weapon-sound-validated]
+// BF2_SOUND_TRACE=1 (or a substring of the sound file name, e.g. "fire"): one stderr line per
+// voice start / stop and a few gain/pitch samples per voice. Read-only: no OpenAL state changes.
+const char* soundTraceFilter()
+{
+    static const char* filter = std::getenv("BF2_SOUND_TRACE");
+    return filter;
+}
+bool soundTraceWants(const SoundFile* file)
+{
+    const char* f = soundTraceFilter();
+    if (!f || !*f)
+        return false;
+    if (!std::strcmp(f, "1"))
+        return true;
+    return file && file->m_name.find(f) != std::string::npos;
+}
+#endif
+} // namespace
+
 
 namespace {
 const char* const kFile = "C:\\dice\\Projects\\BF2Branches\\Patch_1_50\\Code\\BF2\\Sound\\SoundEngine\\OpenALSample.cpp";
@@ -175,7 +200,6 @@ void purgeLoopInfoCache()
 // and a loop is left; upload it to `alBuffer`. False when nothing was decoded or the file failed.
 bool bufferData(OggVorbis_File* vf, SoundFile* file, char* buffer, int* loopsLeft, ALuint alBuffer, bool report)
 {
-#if defined(BF2AUDIO_WITH_VORBIS)
     int chunk = file->m_format.channels != 2 ? 4096 : 0x2000;
     const unsigned int rate = (unsigned int) file->m_format.samplesPerSecond;
     if (rate < 12000)
@@ -217,19 +241,6 @@ bool bufferData(OggVorbis_File* vf, SoundFile* file, char* buffer, int* loopsLef
     if (report)
         return checkOpenALError("StreamingHelper::bufferData");
     return true;
-#else
-    (void) vf; (void) buffer; (void) loopsLeft; (void) alBuffer;
-    // [FRONTIER] [TEMP] [CHOSEN, not recovered] (opt-out build: BF2AUDIO_NO_VORBIS=1; the vendored decoder is linked by default)
-    // The Ogg decoder is not linked into this build (BF2AUDIO_WITH_VORBIS is off until libogg and
-    // libvorbis 1.0 are vendored under Code/BF2/External). Report through the same error slot the
-    // shipped body uses for an unreadable stream and answer its failure value; the only effect is
-    // that this stream stays silent, which is the audible-only case agents.md's sound-seam
-    // exception covers.
-    if (report)
-        g_soundTrace->error(sndFormat("[FRONTIER] dice::hfe::bufferData reached for %s: vorbis decoder not linked",
-                                      file->m_name.c_str()), kFile, 924);
-    return false;
-#endif
 }
 
 // "SoundFileOgg::updateSourceBuffers". Either queue one new buffer (the first
@@ -284,7 +295,6 @@ bool updateSourceBuffers(OggVorbis_File* vf, SoundFile* file, char* buffer, int*
     return queuedNew;
 }
 
-#if defined(BF2AUDIO_WITH_VORBIS)
 namespace {
 // Callbacks for SoundFile::MemoryFile storage.
 size_t memRead(void* dst, size_t size, size_t count, void* source)
@@ -314,14 +324,12 @@ int memSeek(void* source, ogg_int64_t offset, int whence)
 int memClose(void* source) { ((SoundFile::MemoryFile*) source)->position = 0; return 0; }
 long memTell(void* source)  { return ((SoundFile::MemoryFile*) source)->position; }
 }
-#endif
 
 // Open the decoder on the first call (the SoundFile's in-memory copy is the
 // data source), seek on later ones, decode the first chunk into `alBuffer` and queue it.
 bool streamStart(OggVorbis_File** vfHolder, SoundFile* file, char* buffer, int* loopsLeft,
                  int seekSample, ALuint source, ALuint alBuffer, bool report)
 {
-#if defined(BF2AUDIO_WITH_VORBIS)
     bool opened = false;
     if (!*vfHolder)
     {
@@ -348,14 +356,6 @@ bool streamStart(OggVorbis_File** vfHolder, SoundFile* file, char* buffer, int* 
     if (report)
         checkOpenALError("StreamingSample::startBuffers");
     return true;
-#else
-    (void) vfHolder; (void) buffer; (void) loopsLeft; (void) seekSample; (void) source; (void) alBuffer;
-    // [FRONTIER] [TEMP] [CHOSEN, not recovered] (opt-out build: BF2AUDIO_NO_VORBIS=1; the vendored decoder is linked by default) - as bufferData.
-    if (report)
-        g_soundTrace->error(sndFormat("[FRONTIER] dice::hfe::streamStart reached for %s: vorbis decoder not linked",
-                                      file->m_name.c_str()), kFile, 761);
-    return false;
-#endif
 }
 
 // OpenALSample
@@ -466,6 +466,19 @@ bool OpenALSample::stop(bool force)
 done:
     m_stopped = true;
     checkOpenALError("OpenALSample::stop");
+#if !defined(_WIN32)
+    if (soundTraceWants(file))                                         // [TEMP] BF2_SOUND_TRACE
+    {
+        ALint state = 0, queued = 0, processed = 0;
+        al_GetSourcei(m_source, AL_SOURCE_STATE, &state);
+        al_GetSourcei(m_source, AL_BUFFERS_QUEUED, &queued);
+        al_GetSourcei(m_source, AL_BUFFERS_PROCESSED, &processed);
+        std::fprintf(stderr, "[SND] stop %p src=%u file=%s stopType=%d force=%d now=%d state=0x%x queued=%d processed=%d frame=%d\n",
+                     (void*) this, m_source, file->m_name.c_str(), stopType, force ? 1 : 0, stoppedNow ? 1 : 0,
+                     state, queued, processed, g_soundEngineInstance->m_frame);
+        std::fflush(stderr);
+    }
+#endif
     return stoppedNow;
 }
 
@@ -487,9 +500,19 @@ void OpenALSample::setOcclusion(float occlusion)
         m_eax.lOcclusion = linearToMillibel(1.0f - clamp01(occlusion));
 }
 
-// unqueue every processed buffer; answers how many there were.
+// unqueue every processed buffer; answers how many there were. BF2Audio.dll 0x10012B50.
+// Every caller has just stopped the source.
 int OpenALSample::releaseBuffers()
 {
+    // [CHOSEN, not recovered] Retail runs on Creative's OpenAL (BF2OpenAL.dll), which reports the
+    // buffers of a stopped source as processed and unqueues them even while AL_LOOPING is set.
+    // OpenAL Soft, the provider the rebuilt Windows and Linux clients use (docs/ci-releases.md),
+    // reports none processed for a looping source and refuses the unqueue ("Unqueueing from
+    // looping source"). The loop block then stayed queued, and stopType 2 (stop) replayed it
+    // before the outro it queues: a short horn tap, a helicopter engine stop and the M134
+    // wind-down all ran a whole loop block late (B2BF #82, #84). The source is stopped here, so
+    // clearing AL_LOOPING first restores retail's result on every provider.
+    al_Sourcei(m_source, AL_LOOPING, 0);
     ALint processed = 0;
     al_GetSourcei(m_source, AL_BUFFERS_PROCESSED, &processed);
     for (ALint n = processed; n > 0; --n)
@@ -567,7 +590,16 @@ int OpenALSample::start(int startSample, int loops)
     if (!m_source)
         return 1;
     al_Sourcef(m_source, AL_PITCH, 1.0f);
+#if !defined(__APPLE__)
     al_Sourcef(m_source, AL_GAIN, 0.0f);
+#else
+    // [CHOSEN, not recovered] BF2Audio.dll 0x100142A1 zeroes the gain here; update(0) below
+    // writes the real gain before alSourcePlay (0x1001435B..0x1001436F). Apple's OpenAL appears
+    // to ramp a source's gain from the last value it held, so a 0 written right before play
+    // swallowed the 66 ms shot block of a single first-person fire sound (burst and automatic
+    // fire repeat the block and stayed loud). On macOS the first gain the source sees before
+    // play is the real one from update(0), also for a reused pooled source.
+#endif
     al_Sourcei(m_source, AL_LOOPING, 0);
     if (startBuffers(startSample, loops))
     {
@@ -580,6 +612,23 @@ int OpenALSample::start(int startSample, int loops)
         update(0);
         al_SourcePlay(m_source);
         checkOpenALError("OpenALSample::start");
+#if !defined(_WIN32)
+        if (soundTraceWants(getSoundFile()))                           // [TEMP] BF2_SOUND_TRACE
+        {
+            SoundFile* f = getSoundFile();
+            SoundTemplate* t = m_sound->getTemplateImpl();
+            ALint looping = 0;
+            al_GetSourcei(m_source, AL_LOOPING, &looping);
+            std::fprintf(stderr, "[SND] start %p src=%u file=%s ch=%d rate=%d bits=%d samples=%d loop=[%d,%d) "
+                         "buffers intro=%u loop=%u outro=%u startSample=%d loops=%d AL_LOOPING=%d 3d=%d "
+                         "tmplLoopCount=%d stopType=%d frame=%d\n",
+                         (void*) this, m_source, f->m_name.c_str(), f->m_format.channels, f->m_format.samplesPerSecond,
+                         f->m_format.bitsPerSample, f->m_numSamples, f->m_loopStart, f->m_loopEnd,
+                         f->m_bufferIntro, f->m_bufferLoop, f->m_bufferOutro, startSample, loops, looping,
+                         is3D() ? 1 : 0, (int) t->getLoopCount(), t->getStopType(), g_soundEngineInstance->m_frame);
+            std::fflush(stderr);
+        }
+#endif
         return 0;
     }
     releaseSourceToPool(m_source);
@@ -653,6 +702,22 @@ void OpenALSample::update(int steps)
     al_Sourcef(m_source, AL_GAIN, gain);
     const float pitch = m_sound->computePitch(progress, m_pitchSeed);
     al_Sourcef(m_source, AL_PITCH, pitch);
+#if !defined(_WIN32)
+    if (soundTraceWants(file))                                         // [TEMP] BF2_SOUND_TRACE
+    {
+        const int age = g_soundEngineInstance->m_frame - m_startFrame;
+        if (age <= 3 || age % 15 == 0)
+        {
+            ALint state = 0, queued = 0, processed = 0;
+            al_GetSourcei(m_source, AL_SOURCE_STATE, &state);
+            al_GetSourcei(m_source, AL_BUFFERS_QUEUED, &queued);
+            al_GetSourcei(m_source, AL_BUFFERS_PROCESSED, &processed);
+            std::fprintf(stderr, "[SND] update %p src=%u age=%d progress=%.3f volume=%.3f gain=%.3f pitch=%.3f state=0x%x queued=%d processed=%d\n",
+                         (void*) this, m_source, age, progress, volume, gain, pitch, state, queued, processed);
+            std::fflush(stderr);
+        }
+    }
+#endif
     if (g_soundEngineInstance->getInteractiveMode())
         applyDistanceAndCone();
     if (g_eaxAvailable)
@@ -789,9 +854,7 @@ StreamingSample::~StreamingSample()
             s_streamingBufferPool.push_front(m_buffers[i]);    // _Insert(begin()) - the front
     if (m_vorbisFile)
     {
-#if defined(BF2AUDIO_WITH_VORBIS)
         ov_clear(m_vorbisFile);
-#endif
         SoundFile::destroyMemoryFile(m_vorbisFile);
     }
 }

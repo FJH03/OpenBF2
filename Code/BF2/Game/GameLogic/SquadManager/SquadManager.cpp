@@ -8,10 +8,11 @@
 
 #include "../../../Core/EventManager.h"               // local ECHud notifications
 #include "../../../Core/Ids.h"                       // IID_IBase, IID_ISquadManager
+#include "../../../Core/SettingsRepostitory.h"
+#include "../../../Core/StringUtil.h"
 #include "../../../AI/AIInterface/AIInstance.h"
 #include "../../../AI/AIInterface/IAIEventCourier.h"
 #include "../../../AI/AIInterface/SingletonServer.h"
-#include "../../../AI/AIInterface/BFKnowledge/AIFrontier.h"
 #include "../../../Scene/Object/PlayerManager.h"     // getPlayersSortedByScore (+0x4C) - client arm
 #include "../../../Scene/Object/PlayerScoreData.h"   // join eligibility field +0x10
 #include "../../Common/GameEvent.h"                  // PostRemoteEvent
@@ -22,6 +23,9 @@
 #include "../../GameEvents/SetSquadLeaderEvent.h"    // leader-change broadcast
 #include "../../IGame.h"                             // game - sendGameEventToAllConnected (+0x94)
 #include "../../IGameLogic.h"                        // gameLogic - isServer, for getCommander
+#if !DEDICATED
+#include "../../Main/Game.h"
+#endif
 #include "../../Objects/ICameraObject.h"             // commander-to-soldier camera query
 #include "../../Objects/IObject.h"                   // IID_IObject result / handleMessage
 #include "../../Objects/IPlayer.h"                   // getIsCommander (+0x114) / getId (+0x54)
@@ -549,8 +553,10 @@ void SquadManager::issueSquadOrder(int teamId, int squadId, SquadOrder& order,
     }
 }
 
-// Broadcasts the order before commander and member HUD notifications. Preserve
-// repeated ID lookups. [UNRESOLVED] The optional AI courier branch remains omitted.
+// issueCommanderOrder - ELF 0x811D800. Broadcasts the order before commander and member HUD
+// notifications. Preserve repeated ID lookups. The AI singleton (ds:0x8AC37F8) is loaded once
+// before the member loop; while it is non-null and initialized (IAIInstance +0x1C), every member
+// first gets ecai 8 `(playerId, orderId)` (eventManager +0x14) and then its HUD 26, AI or not.
 void SquadManager::issueCommanderOrder(int teamId, int squadId, SquadOrder& order,
                                        bool suppressEvent)
 {
@@ -578,6 +584,7 @@ void SquadManager::issueCommanderOrder(int teamId, int squadId, SquadOrder& orde
             new PostRemoteEvent(ECHud, 27, false, &squadId, 4, 0.0f));
     }
 
+    IBase* const aiSingleton = ai::g_aiInstance;   // 0x811D939: read once, before the loop
     for (std::set<int>::iterator it = squad->m_members.begin();
          it != squad->m_members.end(); ++it)
     {
@@ -585,7 +592,12 @@ void SquadManager::issueCommanderOrder(int teamId, int squadId, SquadOrder& orde
         if (!player)
             continue;
 
-        // [UNRESOLVED] ecai 8 notification behind ds:0x8AC37F8 / PE dword_8B25B0.
+        // 0x811D98E..0x811DAA3: the AI courier's commander-order notification.
+        if (aiSingleton && reinterpret_cast<ai::IAIInstance*>(aiSingleton)->isInitialized())
+        {
+            int aiPayload[2] = { *it, order.orderId };
+            eventManager->postEvent(ECAI, 8, aiPayload, 0.0f);
+        }
         if (player->getId() == 255)
         {
             eventManager->postEvent(ECHud, 26, &squadId, 0.0f);
@@ -598,9 +610,7 @@ void SquadManager::issueCommanderOrder(int teamId, int squadId, SquadOrder& orde
     }
 }
 
-// Broadcasts requests before leader then commander notification.
-// [UNRESOLVED] Bot/coop payload and routing dependencies remain unrecovered;
-// this path currently implements only the AI-singleton-null branch.
+// Broadcasts requests, then notifies active AI, the leader and the commander.
 void SquadManager::issueRequest(int teamId, int squadId, SquadOrder& order,
                                 bool suppressEvent)
 {
@@ -621,7 +631,35 @@ void SquadManager::issueRequest(int teamId, int squadId, SquadOrder& order,
     const int leaderId = squad->m_leaderPlayerId;
     if (leaderId >= 0)
     {
-        if (leaderId == 255)
+        if (ai::g_aiInstance && ai::aiInstance()->isInitialized())
+        {
+            // BF2.exe 0x4E619D..0x4E61E5; dedicated PE 0x45E710;
+            // Linux x86 0x0811DBCF..0x0811DCBB: ECAI/15 carries the whole order
+            // followed by team, squad and the first point, as read by AIEventListener.
+            struct CommanderRequestPayload
+            {
+                SquadOrder order;
+                int team;
+                int squad;
+                Vec3 position;
+            } payload;
+            static_assert(sizeof(CommanderRequestPayload) == 0x44,
+                          "commander request event payload");
+            payload.order = order;
+            payload.team = teamId;
+            payload.squad = squadId;
+            payload.position = order.points[0];
+            eventManager->postEvent(ECAI, 15, &payload, 0.0f);
+
+            // BF2.exe 0x4E61E8..0x4E62BC / Linux x86 0x0811DCBE..0x0811DF5B.
+            const std::string mode = settings->stringGet("GSGameMode", "gpm_cq");
+            if (compareIgnoreCase(mode, std::string("gpm_coop")) == 0 && leaderId != 255)
+                game->sendGameEventIfConnected(leaderId,
+                    new PostRemoteEvent(ECHud, 30, false, &order, 4, 0.0f));
+            else
+                eventManager->postEvent(ECHud, 30, &order, 0.0f);
+        }
+        else if (leaderId == 255)
             eventManager->postEvent(ECHud, 30, &order, 0.0f);
         else
             game->sendGameEventIfConnected(leaderId,
@@ -669,6 +707,15 @@ bool SquadManager::setIsAccepted(int teamId, int squadId, bool accepted,
         game->sendGameEventToAllConnected(                                     // IGame +0x94
             new SetAcceptOrderEvent(teamId, squadId, accepted, orderType, squadOrderType));
     }
+#if !DEDICATED
+    // BF2.exe 0x4E5CA3..0x4E5CE1: refresh the local squad even when the event is suppressed.
+    if (!isDedicated())
+    {
+        world::IPlayer* const player = world::playerManager->getLocalHumanPlayer();
+        if (player && player->getTeam() == teamId && player->getSquadId() == squadId)
+            updateOrderMarkers(player);
+    }
+#endif
     return true;
 }
 

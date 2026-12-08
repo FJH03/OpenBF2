@@ -7,24 +7,53 @@
 #include "../Core/Ids.h"
 #include "../Core/SmartItf.h"         // classManager
 #include "../Sound/BfSound.h"
+#if defined(_WIN32)
 #include <windows.h>
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
+#elif defined(__linux__)
+#include <sys/sysinfo.h>
+#endif
+#include <cstdint>
+#include <limits>
+#include <cstdio>
+#include <cstdlib>
 #include <new>
 #include <ostream>
 #include <sstream>
 
 namespace dice { namespace hfe {
 namespace {
-//: preserve the legacy 32-bit API, unsigned overflow before the shift,
-// rounding to the next four megabytes, and the actual C++ exception fallback.
+// [CHOSEN, not recovered] Retail fix "New profiles get the audio quality the memory check intended".
+// Read the full physical-memory size instead of overflowing the legacy DWORD.
+// Preserve the shipped rounding to four megabytes and exception fallback.
 int physicalMemoryMegabytes()
 {
     try {
-        MEMORYSTATUS status;
-        GlobalMemoryStatus(&status);
-        int megabytes = static_cast<int>((status.dwTotalPhys + 0x7FFFFu) >> 20);
-        const int remainder = megabytes % 4;
+        std::uint64_t physical = 0;
+#if defined(_WIN32)
+        MEMORYSTATUSEX status = {};
+        status.dwLength = sizeof(status);
+        if (GlobalMemoryStatusEx(&status))
+            physical = status.ullTotalPhys;
+#elif defined(__APPLE__)
+        std::size_t length = sizeof(physical);
+        if (sysctlbyname("hw.memsize", &physical, &length, 0, 0) != 0)
+            physical = 0;
+#elif defined(__linux__)
+        // [CHOSEN, not recovered] Native Linux memory query (issue #36).
+        struct sysinfo memory;
+        if (::sysinfo(&memory) == 0)
+            physical = static_cast<std::uint64_t>(memory.totalram) * memory.mem_unit;
+#endif
+        // Bound bytes before adding the rounding bias; round in 64 bits before narrowing.
+        const int maximum = (std::numeric_limits<int>::max)();
+        if (physical >= (static_cast<std::uint64_t>(maximum) << 20))
+            return maximum;
+        std::uint64_t megabytes = (physical + 0x7FFFFu) >> 20;
+        const unsigned int remainder = static_cast<unsigned int>(megabytes % 4);
         if (remainder) megabytes += 4 - remainder;
-        return megabytes;
+        return megabytes > static_cast<std::uint64_t>(maximum) ? maximum : static_cast<int>(megabytes);
     } catch (...) {
         return 256;
     }
@@ -49,8 +78,11 @@ void AudioSettingsData::reset()
     voipCaptureThreshold = 0.1f;
     voipBoostEnabled = false;
     voipUsePushToTalk = true;
-    provider = "software";
-    soundQuality = physicalMemoryMegabytes() < 768 ? "Low" : "Medium";
+    // [CHOSEN, not recovered] All-platform audio defaults (docs/architecture.md,
+    // "Client audio defaults"). Retail BF2.exe 0x4B0C10 selects software and
+    // Low/Medium at 768 MB; keep its low-memory guard, otherwise prefer High.
+    provider = "hardware";
+    soundQuality = physicalMemoryMegabytes() < 768 ? "Low" : "High";
     effectsVolume = 1.0f;
     helpVoiceVolume = 1.0f;
     musicVolume = 0.33f;
@@ -313,6 +345,19 @@ bool AudioSettings::apply(bool reportErrors)
         } else {
             applyRecord(m_current, reportErrors);
             g_bfSound->engine()->playMusic();
+        }
+        // [TEMP] [CHOSEN, not recovered] BF2_AUDIO_TRACE=1: what an apply left in the sound
+        // facade, for unattended option runs. [RETIRE-WHEN: macos-options-validated]
+        const char* trace = std::getenv("BF2_AUDIO_TRACE");
+        if (trace && trace[0] == '1')
+        {
+            std::fprintf(stderr, "[TEMP] [AUDIO] apply result=%d status=%d provider=\"%s\" eax=%d quality=\"%s\" "
+                         "groups effects=%.3f music=%.3f voice=%.3f effects3=%.3f\n",
+                         result ? 1 : 0, m_status, m_current.provider.c_str(), m_current.enableEAX ? 1 : 0,
+                         m_current.soundQuality.c_str(), g_bfSound->getVolumeForGroup(0),
+                         g_bfSound->getVolumeForGroup(1), g_bfSound->getVolumeForGroup(2),
+                         g_bfSound->getVolumeForGroup(3));
+            std::fflush(stderr);
         }
     }
     return result;

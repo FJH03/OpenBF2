@@ -277,7 +277,7 @@ public:
     virtual bool  getIsUnderwater() const;   // +0x2D4 (Player: false)
     virtual float getNormalizedNightVisionPower();   // +0x2D8 (Player: 1.0f)
     virtual void  setNightVision(bool, bool);   // +0x2DC 138 B
-    virtual void  rechargeNightVision();   // +0x2E0 (Player: empty)
+    virtual void  rechargeNightVision();   // +0x2E0 (dedicated: empty; client BF2.exe 0x4FB080)
     virtual void  setVisualNightVision(bool);   // +0x2E4 1,000 B
     virtual bool  getNightVision() const;   // +0x2E8 (byte +0x320)
     virtual void  disableFlashBangEffect();   // +0x2EC 59 B
@@ -321,6 +321,9 @@ public:
     virtual unsigned int getMinimumBitSize() const;   // +0x350   - `return 48`
     virtual std::string  moveTo(const Vec3& position);
 
+    // Adds a named item to the controlled soldier when running as a server.
+    void pickup(std::string templateName);
+
     // Updates explosions, server-side abilities/mines/commander state, VOIP, radio
     // limits, and client team verification once per fixed step. Mine proximity runs
     // on its own 0.2-second cadence while alive.
@@ -360,6 +363,14 @@ public:
     // Applies decoded remote weapon ammunition state to the player's live weapons.
     void          forceSetRemoteClientAmmo(unsigned int firedMask);
 
+    // The position captured when a tear-gas exposure starts (see m_tearGasPosition).
+    // [CHOSEN, not recovered] Neither image has this accessor: the retail AI image reads the three
+    // floats at raw x86 offsets +0x2E8/+0x2EC/+0x2F0 of the world::IPlayer it gets from
+    // IAIPlayer::getPlayer (BBPAvoidCollisionInfantery::createPlan, libaidll 0x22E304..0x22E310,
+    // three `flds`). The inline accessor gives the native AI image the same field without copying
+    // x86 offsets.
+    const Vec3&   getTearGasPosition() const { return m_tearGasPosition; }
+
 private:
     // Non-vtable Player helpers, all attested by their ELF manglings and direct callers. Keeping
     // these private avoids inventing a wider gameplay API for implementation details.
@@ -372,8 +383,10 @@ private:
     void handleGasClouds(float deltaTime);
     void handleBlurryVision(float deltaTime);
     void handleNightVision(float deltaTime);
-    void setNightVisionHudItem(bool enabled);                  // exact empty body
-    void setNightVisionMaskOverlay(bool enabled);              // exact empty body
+    void setNightVisionHudItem(bool enabled);                  // dedicated: empty; client: HUD mask
+    void setNightVisionMaskOverlay(bool enabled);              // dedicated: empty; client: mask overlay
+    // ELF 0x80F7660 / BF2.exe 0x4FAAA0: the occupied vehicle's pco 0 drives a c_ETHelicopter engine.
+    bool playerInHelicopter();
     // Non-virtual statistics reset used by round reset.
     void resetStats();
     // Non-virtual flag combinator; returns the updated word without accessing player state.
@@ -387,6 +400,9 @@ private:
     // Zipline::detachSoldier writes the same raw world-time cooldown in both shipped ports
     // (ELF 0x81D0680 / PE 0x57CF30). Narrow friend, no setter.
     friend class world::Zipline;
+    // GameClient::stepWorld consumes the remote primary-fire press latch (+0x204) inline
+    // (PE 0x5C056A). Narrow friend, no setter.
+    friend class GameClient;
 
 protected:
 
@@ -412,11 +428,14 @@ protected:
     /* +0x71  */ bool   m_overheadCameraEnabled;     // 0
     /* +0x72  */ bool   m_overheadCameraTopDownView; // 0
     /* +0x73  */ bool   m_commanderCamOverhead;      // 0
-    /* +0x74  */ void*  m_field74;                   // 0 was m_freeCameraObject - that is the
-                                                     //   +0x6C block's target, not this
-    /* +0x78  */ int    m_field78;                   // 0
-    /* +0x7C  */ int    m_field7C;                   // 0
-    /* +0x80  */ int    m_field80;                   // 0
+    // Saved by the client top-down transition (BF2.exe 0x4FC630), restored on exit; names inferred.
+    /* +0x74  */ Vec4   m_savedCommanderFog;         // PE +0x90, initially zero
+    /* +0x84  */ float  m_savedCommanderRendererDistance; // PE +0xA0
+    /* +0x88  */ float  m_savedCommanderRoadDistance; // PE +0xA4
+    /* +0x8C  */ float  m_savedCommanderRoadBias;     // PE +0xA8
+    /* +0x90  */ bool   m_savedCommanderDynamicShadows; // PE +0xAC
+    /* +0x91  */ bool   m_savedCommanderTerrainFlag;  // PE +0xAD
+    /* +0x94  */ int    m_savedCommanderViewDistance; // PE +0xB0
     /* +0x98  */ int    m_inputId;                   // 1 sentinel, not 0
     /* +0x9C  */ int    m_playerId;                  // the ctor argument. IPlayer.h: getId +0x9C
     /* +0xA0  */ int    m_updateFrequencyType;       // 0    IPlayer.h: getUpdateFrequencyType +0xA0
@@ -564,9 +583,11 @@ protected:
     /* +0x2D8 */ int    m_profileId;                 // 0
     /* +0x2E0 */ float  m_field2E0;                  // 1.0f NOT 0
     /* +0x2E4 */ float  m_field2E4;                  // 0; gas damage per second [UNRESOLVED name]
-    /* +0x2E8 */ int    m_field2E8;                  // 0
-    /* +0x2EC */ int    m_field2EC;                  // 0
-    /* +0x2F0 */ int    m_field2F0;                  // 0
+    // +0x2E8..+0x2F0: one Vec3, zeroed by the constructor; setBlurryVision (bf2 0x80F6890,
+    // 0x80F691D..0x80F693A) copies the three words of the default vehicle's getAbsolutePosition
+    // (+0x6C) through a base register at +0x2E8 when a gas exposure starts; the AI image reads
+    // them as floats. No other writer in the bf2 image. [INFERRED] name.
+    /* +0x2E8 */ Vec3   m_tearGasPosition;           // (0, 0, 0)
     /* +0x2F4 */ float  m_field2F4;                  // 0; blur fade countdown [UNRESOLVED name]
     /* +0x2F8 */ float  m_field2F8;                  // 1.0f NOT 0
     /* +0x2FC */ float  m_gasDamage;                 // 0

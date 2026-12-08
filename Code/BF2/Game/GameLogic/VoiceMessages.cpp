@@ -11,6 +11,7 @@
 #include <cmath>                        // sqrt - playSoldierVO's range test
 #include <cstdlib>                      // rand - getSpeechId
 #include <cstring>                      // memset - the speech table
+#include "../../Platform/MsvcRand.h"  // [CHOSEN, not recovered] the client CRT's rand (MSVCR71)
 
 namespace dice {
 namespace hfe {
@@ -23,6 +24,12 @@ world::Soldier* iobjectToSoldier(world::IObject* object)
     return static_cast<world::Soldier*>(object);
 }
 } // anonymous namespace
+
+// BF2.exe 0x004F7560; ELF 0x081231B0. Tests the existing sound without changing ownership.
+bool VoiceMessages::isHelpVOPlaying() const
+{
+    return m_helpSound && m_helpSound->isPlaying();
+}
 
 // Normalizes all supplied paths with trailing slashes, clears the speech table to
 // 1, and initializes sound state with a 15 m voice range.
@@ -372,6 +379,23 @@ int VoiceMessages::playRadioMessage(int team, const std::string& message,
     return playRadioMessage(team, messageId, voiceId, filterId);
 }
 
+// BF2.exe 0x4F8110; dedicated PE 0x4701A0; ELF 0x81230B0. Shared help playback:
+// resolve the lower-case key, then stop/start only when the volume exceeds 0.05.
+int VoiceMessages::playHelpMessage(const std::string& key)
+{
+    const auto message = m_helpMessages.find(getLowerCase(key));
+    if (message == m_helpMessages.end())
+        return -1;
+    const int id = message->second;
+    ISoundTemplate* soundTemplate = m_helpSound->getTemplate();
+    if (g_bfSound->getVolumeForGroup(soundTemplate->getVolumeGroup()) > 0.05f)
+    {
+        m_helpSound->stop();
+        m_helpSound->playSample(id, 1);
+    }
+    return id;
+}
+
 // Returns speech text, or an empty string for an out-of-range ID.
 std::string VoiceMessages::getSpeech(int speechId)
 {
@@ -386,7 +410,7 @@ int VoiceMessages::getSpeechId(int message, int voice)
     if (cell.first < 0 || cell.count <= 0)
         return -1;
     if (cell.count > 1)
-        return cell.first + std::rand() % cell.count;
+        return cell.first + bf2crt::rand() % cell.count;
     return cell.first;
 }
 

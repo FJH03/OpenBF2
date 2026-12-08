@@ -15,6 +15,7 @@
 #include "../../../Physics/PhysicsType.h"                 // symbolic Point/Mesh vocabulary
 #include "../../../Core/Ids.h"                            // CID_SimpleObjectTemplate
 #include <string>
+#include <cstdio>
 
 namespace dice {
 namespace hfe {
@@ -26,11 +27,52 @@ namespace world {
 typedef Math::Vec3 Vec3ColorFloatIntensity;
 typedef unsigned int uint;
 
-// [CHOSEN, not recovered] Retail's console metadata spelling. The generated executor stores the
-// parsed value as one unsigned dword and all 201 stock uses are numeric; keeping the alias local
-// preserves that exact content path without inventing a new public engine type or an unread
-// symbolic-token vocabulary.
-typedef unsigned int PhysicsGripFlags;
+// BF2.exe 0x54FC10/0x54FF4E: the console vocabulary names individual bits, not combinations.
+enum PhysicsGripFlags : unsigned int
+{
+    PGFNoGrip = 1, PGFContactGrip = 2, PGFRollGrip = 4, PGFEngineGrip = 8,
+    PGFRollGripWhenOccupied = 16, PGFDummyGrip = 32, PGFStaticFriction = 64,
+    PGFEngineDummyGrip = 128
+};
+
+std::ostream& operator<<(std::ostream& stream, PhysicsGripFlags value)
+{
+    switch (value)
+    {
+    case PGFContactGrip: return stream << "PGFContactGrip";
+    case PGFRollGrip: return stream << "PGFRollGrip";
+    case PGFEngineGrip: return stream << "PGFEngineGrip";
+    case PGFRollGripWhenOccupied: return stream << "PGFRollGripWhenOccupied";
+    case PGFDummyGrip: return stream << "PGFDummyGrip";
+    case PGFStaticFriction: return stream << "PGFStaticFriction";
+    case PGFEngineDummyGrip: return stream << "PGFEngineDummyGrip";
+    default: return stream << "PGFNoGrip";
+    }
+}
+
+std::istream& operator>>(std::istream& stream, PhysicsGripFlags& value)
+{
+    std::string token;
+    stream >> token;
+    std::string numericName;
+    if (token.size() <= 3)
+    {
+        int numeric = -1;
+        if (std::sscanf(token.c_str(), "%d", &numeric) == 1)
+        {
+            std::ostringstream text;
+            text << static_cast<PhysicsGripFlags>(numeric);
+            numericName = text.str();
+        }
+    }
+    static const char* const names[] = {"PGFNoGrip", "PGFContactGrip", "PGFRollGrip", "PGFEngineGrip",
+        "PGFRollGripWhenOccupied", "PGFDummyGrip", "PGFStaticFriction", "PGFEngineDummyGrip"};
+    value = PGFNoGrip;
+    for (unsigned int i = 0; i < 8; ++i)
+        if (token == names[i] || token == std::string("c_") + names[i] || numericName == names[i])
+        { value = static_cast<PhysicsGripFlags>(1u << i); break; }
+    return stream;
+}
 
 // Zero-layout friend bridge for direct-field/template-cursor executors. Keeping this access here
 // avoids inventing public gameplay setters/getters or exposing BundleTemplate's shipped static
@@ -59,7 +101,7 @@ struct BaseTemplateConsoleAccess
     }
     static const Math::Vec3& getInertiaModifier() { return simpleObject()->m_inertiaModifier; }
     static void setInertiaModifier(const Math::Vec3& value) { simpleObject()->m_inertiaModifier = value; }
-    static PhysicsGripFlags getGrip() { return simpleObject()->m_grip; }
+    static PhysicsGripFlags getGrip() { return static_cast<PhysicsGripFlags>(simpleObject()->m_grip); }
     static void setGrip(PhysicsGripFlags value) { simpleObject()->m_grip = value; }
     static U32 getCollisionGroups() { return simpleObject()->m_collisionGroups; }
     static void setCollisionGroups(U32 value) { simpleObject()->m_collisionGroups = value; }
@@ -88,6 +130,52 @@ struct BaseTemplateConsoleAccess
     // `assign`s it straight into +296 (ELF +0x128 / PE +0x18C); the get arm copies the field back.
     static const std::string& getAiTemplate() { return simpleObject()->m_aiTemplate; }   // +296
     static void setAiTemplate(const std::string& value) { simpleObject()->m_aiTemplate = value; }
+
+    // The animated-UV block (offsets ELF / PE). Every executor stores the parsed value straight
+    // into the field; the PE Vec2 setters of Size, Max and RotationScale go through a small
+    // non-inlined helper that copies the two floats (PE 0x553857, 0x5539CB, 0x553F95), which
+    // the ELF executors inline.
+    static bool getAnimatedUVTranslation() { return simpleObject()->m_animatedUVTranslation; }       // 228 / 0x118
+    static void setAnimatedUVTranslation(bool value) { simpleObject()->m_animatedUVTranslation = value; }
+    static const Math::Vec2& getAnimatedUVTranslationSpeed()                                        // 232 / 0x11C
+        { return simpleObject()->m_animatedUVTranslationSpeed; }
+    static void setAnimatedUVTranslationSpeed(const Math::Vec2& value)
+        { simpleObject()->m_animatedUVTranslationSpeed = value; }
+    static const Math::Vec2& getAnimatedUVTranslationSize()                                         // 248 / 0x12C
+        { return simpleObject()->m_animatedUVTranslationSize; }
+    static void setAnimatedUVTranslationSize(const Math::Vec2& value)
+        { simpleObject()->m_animatedUVTranslationSize = value; }
+    static const Math::Vec2& getAnimatedUVTranslationMax()                                          // 240 / 0x124
+        { return simpleObject()->m_animatedUVTranslationMax; }
+    static void setAnimatedUVTranslationMax(const Math::Vec2& value)
+        { simpleObject()->m_animatedUVTranslationMax = value; }
+    static int getAnimatedUVTranslationIndex() { return simpleObject()->m_animatedUVTranslationIndex; }  // 256 / 0x134
+    static void setAnimatedUVTranslationIndex(int value) { simpleObject()->m_animatedUVTranslationIndex = value; }
+    static bool getAnimatedUVTranslationReverse()                                                   // 260 / 0x138
+        { return simpleObject()->m_animatedUVTranslationReverse; }
+    static void setAnimatedUVTranslationReverse(bool value)
+        { simpleObject()->m_animatedUVTranslationReverse = value; }
+    // The one int-typed flag: GET zero-extends the byte, SET stores `value != 0`.
+    static int getAnimatedUVRotation() { return simpleObject()->m_animatedUVRotation ? 1 : 0; }   // 261 / 0x139
+    static void setAnimatedUVRotation(int value) { simpleObject()->m_animatedUVRotation = value != 0; }
+    static int getAnimatedUVRotationIndex() { return simpleObject()->m_animatedUVRotationIndex; }    // 272 / 0x144
+    static void setAnimatedUVRotationIndex(int value) { simpleObject()->m_animatedUVRotationIndex = value; }
+    static const Math::Vec2& getAnimatedUVRotationScale()                                           // 264 / 0x13C
+        { return simpleObject()->m_animatedUVRotationScale; }
+    static void setAnimatedUVRotationScale(const Math::Vec2& value)
+        { simpleObject()->m_animatedUVRotationScale = value; }
+    static float getAnimatedUVRotationRadius() { return simpleObject()->m_animatedUVRotationRadius; }  // 276 / 0x148
+    static void setAnimatedUVRotationRadius(float value) { simpleObject()->m_animatedUVRotationRadius = value; }
+    static bool getAnimatedUVRotationReverse() { return simpleObject()->m_animatedUVRotationReverse; } // 280 / 0x14C
+    static void setAnimatedUVRotationReverse(bool value) { simpleObject()->m_animatedUVRotationReverse = value; }
+    static bool getRotateAsAnimatedUV() { return simpleObject()->m_rotateAsAnimatedUV; }               // 281 / 0x14D
+    static void setRotateAsAnimatedUV(bool value) { simpleObject()->m_rotateAsAnimatedUV = value; }
+    static const std::string& getRotateAsAnimatedUVObject()                                         // 284 / 0x150
+        { return simpleObject()->m_rotateAsAnimatedUVObject; }
+    static void setRotateAsAnimatedUVObject(const std::string& value)
+        { simpleObject()->m_rotateAsAnimatedUVObject = value; }
+    static bool getRotateAsAnimatedUVReverse() { return simpleObject()->m_rotateAsAnimatedUVReverse; } // 288 / 0x16C
+    static void setRotateAsAnimatedUVReverse(bool value) { simpleObject()->m_rotateAsAnimatedUVReverse = value; }
 
     // Console setters update individual physics bits. Physics-type changes recompute the selected type; sleeping does not.
     static bool getIsSleeping() { return (simpleObject()->m_physicsFlags & 0x01) != 0; }
@@ -214,6 +302,7 @@ struct BaseTemplateConsoleAccess
     {
         return static_cast<BundleTemplate*>(getActiveTemplate(CID_BundleTemplate));
     }
+    static int activeMemberId() { return BundleTemplate::mActiveMemberId; }
     static void setPosition(const Math::Vec3& value, int index = BundleTemplate::mActiveMemberId)
     {
         bundle()->setPosition(value, index);
@@ -278,6 +367,10 @@ void objTemplCollisionMeshSet(const std::string& v)
 
 // General ObjectTemplate defaults use category 0. Some later general rows retain category-1 metadata.
 BF2_CONSOLE_OBJECT("ObjectTemplate", 2, 0)
+
+// BF2.exe 0x550DCB: base getter returns empty; assignment dispatches the virtual setter.
+BF2_CONSOLE_PROPERTY(destroyableWindowsTemplate, std::string, BaseTemplateConsoleAccess::simpleObject(),
+                     setDestroyableWindowsTemplate, getDestroyableWindowsTemplate, kObjTemplBaseConsoleTag)
 
 // Reads or sets the active template's cull-radius scale.
 BF2_CONSOLE_PROPERTY(cullRadiusScale, float, getActiveTemplate(CID_ObjectTemplate), setCullRadiusScale, getCullRadiusScale, kObjTemplBaseConsoleTag)
@@ -544,10 +637,50 @@ BF2_CONSOLE_PROPERTY_FN(inertiaModifier, Vec3,
 // bit 8 is present. Stock tanks author grip 8 on their drive wheels and grip 128 on passive road
 // wheels; without this property every wheel kept the constructor default 2 and no track force was
 // ever produced.
-BF2_CONSOLE_PROPERTY_FN(grip, PhysicsGripFlags,
-                        getActiveTemplate(CID_SimpleObjectTemplate) != 0,
-                        BaseTemplateConsoleAccess::getGrip(),
-                        BaseTemplateConsoleAccess::setGrip, kObjTemplBaseConsoleTag)
+// BF2.exe 0x553318/0x553339 publishes numeric range 0..7, despite the bit-valued vocabulary.
+// Its range checker is empty (0x586B53), and its delta text is PGFNoGrip (0x5533F5).
+namespace {
+class ConsoleGrip : public ConsoleObjectBaseImpl
+{
+public:
+    ConsoleGrip()
+    {
+        m_objectName = consoleDefaultName(); m_access = consoleDefaultAccess();
+        m_category = consoleDefaultCategory(); m_functionName = "grip";
+        m_type = 1; m_minNoArgs = 0; m_maxNoArgs = 1; m_returnType = "PhysicsGripFlags";
+        m_hasReturnValue = false; m_isDynamic = true;
+        m_argTypes[0] = "PhysicsGripFlags"; m_argNeedsConversion[0] = -1;
+        consoleBindingList(kObjTemplBaseConsoleTag).push_back(this);
+    }
+    bool isObjectActive() const { return getActiveTemplate(CID_SimpleObjectTemplate) != 0; }
+    void executeObjectMethod()
+    {
+        if (m_argCount == 0) { m_hasReturnValue = true; m_returnValue = BaseTemplateConsoleAccess::getGrip(); }
+        else if (m_argCount == 1) { m_hasReturnValue = false; BaseTemplateConsoleAccess::setGrip(BF2_CC_ARG(PhysicsGripFlags, 0)); }
+    }
+    void setArgFromString(int index, const std::string& value)
+    {
+        if (index != 1) return;
+        static PhysicsGripFlags argument;
+        std::istringstream stream(value);
+        // BF2.exe 0x553438 extracts in place, including the reader's fallback on empty input.
+        stream >> argument;
+        m_args[0] = reinterpret_cast<std::string*>(&argument);
+    }
+    BF2_CC_RETURN_AS_STRING
+    bool objectHasRange() const { return true; }
+    std::pair<const void*, const void*> getObjectRange() const
+    { m_min = 0; m_max = 7; return std::make_pair(&m_min, &m_max); }
+    std::pair<std::string, std::string> getObjectRangeAsString() const
+    { m_min = 0; m_max = 7; return std::make_pair(std::string("0"), std::string("7")); }
+    std::string getObjectDeltaAsString() const { return "PGFNoGrip"; }
+    void checkObjectRange(bool) {}
+private:
+    PhysicsGripFlags m_returnValue;
+    mutable unsigned int m_min, m_max;
+};
+static ConsoleGrip s_consoleGrip;
+}
 
 // Collision, simulation frequency and portal-passing properties.
 BF2_CONSOLE_PROPERTY_FN(centerOfCollisionOffset, Vec3,
@@ -560,6 +693,60 @@ BF2_CONSOLE_PROPERTY_FN(floaterMod, float, getActiveTemplate(CID_SimpleObjectTem
 BF2_CONSOLE_PROPERTY_FN(otherCollisionLod, int, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
                         BaseTemplateConsoleAccess::getOtherCollisionLod(),
                         BaseTemplateConsoleAccess::setOtherCollisionLod, kObjTemplBaseConsoleTag)
+
+// The animated-UV properties, in shipped registration order, all under the physics sub-table's
+// defaults ("ObjectTemplate", 2, 23 - the BF2.exe TU initializer constructs them at 0x84E96C..
+// 0x84EA8F right after that SetConsoleClassDefaults call). PE constructors 0x553485, 0x553599,
+// 0x5536FA, 0x55386E, 0x5539E2, 0x553AF6, 0x553C0A, 0x553D24, 0x553E38, 0x553FAC, 0x5540C9,
+// 0x5541DD, 0x5542F1, 0x55445E; executors 0x553543, 0x553684, 0x5537E5, 0x553959, 0x553AA0,
+// 0x553BB4, 0x553CC8, 0x553DE2, 0x553F23, 0x55406A, 0x554187, 0x55429B, 0x55436E, 0x55451C. The
+// ELF executors are ModuleWorldObjTemplBase.cpp ConsoleClass147..157, 159, 160 and 161
+// (0x8680310..0x8684030). Content authors these on vehicle parts (tank road wheels and tracks):
+// without them SimpleObject never allocates its AnimatedUV, the geometry keeps identity UV
+// matrices, and the BundledMesh _hasuvanimation_ shader samples the wrong texture region.
+BF2_CONSOLE_PROPERTY_FN(animatedUVTranslation, bool, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
+                        BaseTemplateConsoleAccess::getAnimatedUVTranslation(),
+                        BaseTemplateConsoleAccess::setAnimatedUVTranslation, kObjTemplBaseConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(animatedUVTranslationSpeed, Vec2, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
+                        BaseTemplateConsoleAccess::getAnimatedUVTranslationSpeed(),
+                        BaseTemplateConsoleAccess::setAnimatedUVTranslationSpeed, kObjTemplBaseConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(animatedUVTranslationSize, Vec2, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
+                        BaseTemplateConsoleAccess::getAnimatedUVTranslationSize(),
+                        BaseTemplateConsoleAccess::setAnimatedUVTranslationSize, kObjTemplBaseConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(animatedUVTranslationMax, Vec2, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
+                        BaseTemplateConsoleAccess::getAnimatedUVTranslationMax(),
+                        BaseTemplateConsoleAccess::setAnimatedUVTranslationMax, kObjTemplBaseConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(animatedUVTranslationIndex, int, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
+                        BaseTemplateConsoleAccess::getAnimatedUVTranslationIndex(),
+                        BaseTemplateConsoleAccess::setAnimatedUVTranslationIndex, kObjTemplBaseConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(animatedUVTranslationReverse, bool, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
+                        BaseTemplateConsoleAccess::getAnimatedUVTranslationReverse(),
+                        BaseTemplateConsoleAccess::setAnimatedUVTranslationReverse, kObjTemplBaseConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(animatedUVRotation, int, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
+                        BaseTemplateConsoleAccess::getAnimatedUVRotation(),
+                        BaseTemplateConsoleAccess::setAnimatedUVRotation, kObjTemplBaseConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(animatedUVRotationIndex, int, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
+                        BaseTemplateConsoleAccess::getAnimatedUVRotationIndex(),
+                        BaseTemplateConsoleAccess::setAnimatedUVRotationIndex, kObjTemplBaseConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(animatedUVRotationScale, Vec2, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
+                        BaseTemplateConsoleAccess::getAnimatedUVRotationScale(),
+                        BaseTemplateConsoleAccess::setAnimatedUVRotationScale, kObjTemplBaseConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(animatedUVRotationRadius, float, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
+                        BaseTemplateConsoleAccess::getAnimatedUVRotationRadius(),
+                        BaseTemplateConsoleAccess::setAnimatedUVRotationRadius, kObjTemplBaseConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(animatedUVRotationReverse, bool, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
+                        BaseTemplateConsoleAccess::getAnimatedUVRotationReverse(),
+                        BaseTemplateConsoleAccess::setAnimatedUVRotationReverse, kObjTemplBaseConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(rotateAsAnimatedUV, bool, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
+                        BaseTemplateConsoleAccess::getRotateAsAnimatedUV(),
+                        BaseTemplateConsoleAccess::setRotateAsAnimatedUV, kObjTemplBaseConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(rotateAsAnimatedUVObject, std::string, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
+                        BaseTemplateConsoleAccess::getRotateAsAnimatedUVObject(),
+                        BaseTemplateConsoleAccess::setRotateAsAnimatedUVObject, kObjTemplBaseConsoleTag)
+BF2_CONSOLE_PROPERTY_FN(rotateAsAnimatedUVReverse, bool, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
+                        BaseTemplateConsoleAccess::getRotateAsAnimatedUVReverse(),
+                        BaseTemplateConsoleAccess::setRotateAsAnimatedUVReverse, kObjTemplBaseConsoleTag)
+
 BF2_CONSOLE_PROPERTY_FN(physicsFrequency, int, getActiveTemplate(CID_SimpleObjectTemplate) != 0,
                         BaseTemplateConsoleAccess::getPhysicsFrequency(),
                         BaseTemplateConsoleAccess::setPhysicsFrequency, kObjTemplBaseConsoleTag)
@@ -655,8 +842,49 @@ BF2_CONSOLE_METHOD_1_ACTIVE(addTemplate, objTemplBundleAddTemplate, getActiveTem
 BF2_CONSOLE_METHOD_1_2_STATIC_ACTIVE(setPosition, BaseTemplateConsoleAccess::setPosition, getActiveTemplate(CID_BundleTemplate) != 0, Math::Vec3, int, kObjTemplBaseConsoleTag)
 BF2_CONSOLE_METHOD_1_2_STATIC_ACTIVE(setRotation, BaseTemplateConsoleAccess::setRotation, getActiveTemplate(CID_BundleTemplate) != 0, Math::Vec3, int, kObjTemplBaseConsoleTag)
 
+// BF2.exe 0x554A6E/0x554AEF/0x554B3C; dedicated PE 0x4E7090/0x4E7180/0x4E71E0.
+// The omitted index reads the shared child selection.
+namespace {
+class ConsoleClassBundleGetTemplate : public ConsoleObjectBaseImpl
+{
+public:
+    ConsoleClassBundleGetTemplate()
+    {
+        m_objectName = consoleDefaultName();
+        m_access = consoleDefaultAccess();
+        m_category = consoleDefaultCategory();
+        m_functionName = "getTemplate";
+        m_type = 0;
+        m_minNoArgs = 0;
+        m_maxNoArgs = 1;
+        m_returnType = "std::string";
+        m_hasReturnValue = false;
+        m_isDynamic = true;
+        m_argTypes[0] = "int";
+        m_argNeedsConversion[0] = -1;
+        consoleBindingList(kObjTemplBaseConsoleTag).push_back(this);
+    }
+    bool isObjectActive() const { return getActiveTemplate(CID_BundleTemplate) != 0; }
+    void executeObjectMethod()
+    {
+        if (m_argCount == 0 || m_argCount == 1)
+        {
+            const int suppliedIndex = m_argCount == 1 ? BF2_CC_ARG(int, 0) : 0;
+            m_hasReturnValue = true;
+            BundleTemplate* bundle = static_cast<BundleTemplate*>(getActiveTemplate(CID_BundleTemplate));
+            m_returnValue = bundle->getTemplate(m_argCount == 0 ? BaseTemplateConsoleAccess::activeMemberId() : suppliedIndex);
+        }
+    }
+    void setArgFromString(int index, const std::string& value) { BF2_CC_CONVERT(int, 1) }
+    BF2_CC_RETURN_AS_STRING
+    BF2_CC_COMMON_HOOKS
+private:
+    std::string m_returnValue;
+};
+static ConsoleClassBundleGetTemplate s_consoleBundleGetTemplate;
+}
+
 // Bundle member-list and destruction settings.
-// Unimplemented optional-index getters require their original argument and return behavior before binding.
 namespace {
 void objTemplBundleClearTemplateList()
 {
@@ -748,8 +976,9 @@ BF2_CONSOLE_FIELD(regulateRoll,                Vec2,      activeRotBundle(), m_r
 // Class-gated executors re-read the active template; geometry accesses the raw string field.
 // Preserve scale's reversed get/set slots and getConeAngle1 returning coneAngle2.
 // Range/angle setters report fatal errors above their caps (100 / 180); empty arguments are gets.
-// RW-261: the earlier objectManager castsDynamicShadow row remains withheld, so this
-// LightSource-specific row currently receives those calls. Registration order matters.
+// castsDynamicShadow: the objectManager row of the same name (Scene/Object/ObjectManagerConsole.cpp)
+// registers earlier and is active for every template, so console lookup never reaches this row; it
+// is kept because the shipped images register it. Registration order matters.
 
 namespace {
 LightSourceTemplate* activeLightSource()

@@ -3024,7 +3024,13 @@ socket_inet_ntop(PyObject *self, PyObject *args)
 #endif
 	
 	/* Guarantee NUL-termination for PyString_FromString() below */
+#ifdef MS_WINDOWS
 	memset((void *) &ip[0], '\0', sizeof(ip) + 1);
+#else
+	/* [CHOSEN, not recovered] Retail fix "socket.inet_ntop no longer writes one byte past
+	   its buffer" (docs/retail-fixes.md): zero only the actual POSIX buffer. */
+	memset((void *) &ip[0], '\0', sizeof(ip));
+#endif
 
 	if (!PyArg_ParseTuple(args, "is#:inet_ntop", &af, &packed, &len)) {
 		return NULL;

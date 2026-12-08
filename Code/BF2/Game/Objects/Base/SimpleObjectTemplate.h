@@ -14,7 +14,7 @@
 
 namespace dice {
 namespace hfe {
-namespace ai { class AIObjectUnit; class WeaponObject; }   // field readers, friended below
+namespace ai { class AIObjectUnit; class WeaponObject; class BFCollisionHandler; class BFObjectEnvironment; }   // field readers, friended below
 namespace world {
 
 class ArtilleryHandler;
@@ -125,6 +125,7 @@ public:
 
     // Base no-op; destroyable-window templates override it.
     virtual void  setDestroyableWindowsTemplate(const std::string&);     // +0x10C
+    std::string getDestroyableWindowsTemplate() const;
 
     // Creates and returns a sound template marked with flag 0x400.
     virtual ObjectTemplate* addSoundTemplate(const std::string&);        // +0x110
@@ -153,8 +154,12 @@ public:
 protected:
     friend struct BaseTemplateConsoleAccess;      // recovered direct-field console executors
     friend class SimpleObject;
+    friend class DestroyableWindowsBundle;        // secondary geometry uses the authored mesh name
+    friend class ai::BFObjectEnvironment;        // the spawner query reads m_aiTemplate directly
     friend class ai::AIObjectUnit;               // m_aiTemplate (+296) of a soldier's KIT - the
                                                 // AIObjectUnit reads the kit template directly.
+    friend class ai::BFCollisionHandler;         // m_aiTemplate (+296) - handleProjectileDamage's
+                                                // AI weapon template lookup
     friend class ai::WeaponObject;               // a projectile's m_drag (+64), m_mass (+92) and
                                                 // WeaponObject reads gravity configuration directly.
     friend class GenericFireArm;                 // m_aiTemplate (+296) - GenericFireArm::init

@@ -92,8 +92,9 @@ public:
                                                          //   handler table walk)
     void removePlayer(world::IPlayer*);
 
-    // The `pythonHost.sendCommand` console method's target: raises ConsoleSendCommand (33) with
-    // the command and its non-empty-terminated argument tuple. Always returns true.
+    // Dispatches ConsoleSendCommand with the command and an argument tuple, trimming
+    // trailing empty arguments. Requires a running interpreter; returns true
+    // regardless of whether a handler runs.
     bool consoleSendCommand(std::string, std::string, std::string, std::string, std::string,
                             std::string, std::string, std::string, std::string);
 

@@ -2,6 +2,7 @@
 // Contents: recovered Bundle construction and composite child propagation.
 
 #include "Bundle.h"
+#include "../GeometryPartAccess.h"   // named geometry operations (non-MSVC)
 #include "BundleTemplate.h"
 #include "../../../Core/Debug.h"
 #include "../../../Core/Ids.h"
@@ -9,6 +10,9 @@
 #include "../../../Physics/ICollisionMesh.h"
 #include "../../../Physics/IPhysicsNode.h"
 #include "../GameLogicComp/IArmorGLComp.h"
+#if !DEDICATED
+#include "../../Main/Game.h"
+#endif
 
 #include <cfloat>
 #include <cmath>
@@ -25,11 +29,13 @@ namespace {
 #  define BF2_BUNDLE_VCALL
 #endif
 
+#if defined(_MSC_VER)
 template <class Fn>
 inline Fn bundleVslot(void* object, unsigned int byteOffset)
 {
     return reinterpret_cast<Fn>((*reinterpret_cast<void***>(object))[byteOffset / 4]);
 }
+#endif
 
 // The renderer geometry interface is not otherwise present in the server source tree.  Both ports
 // pin this one operation: PE +0x4C / ELF +0x54, taking an absolute transform and a part number.
@@ -38,11 +44,11 @@ void setGeometryPartTransformation(geom::IGeometry* geometry,
 {
 #if defined(_MSC_VER)
     const unsigned int slot = 0x4C;
-#else
-    const unsigned int slot = 0x54;
-#endif
     typedef void (BF2_BUNDLE_VCALL* Fn)(void*, const Mat4&, int);
     bundleVslot<Fn>(geometry, slot)(geometry, transformation, part);
+#else
+    geometry_part::setTransform(geometry, &transformation, part);                // ELF +0x54
+#endif
 }
 
 // Leaves nearly unit vectors unchanged and collapses nearly zero vectors to zero.
@@ -156,6 +162,22 @@ void Bundle::init()
                                     objectTemplate->getCollisionMesh());
 
     turnOffChildFloaters(getChild());
+#if !DEDICATED
+    // BF2.exe 0x62724A..0x627298: only the root registers its own and child driver decals.
+    if (!isDedicated() && !m_parent)
+    {
+        static_cast<const BundleTemplate*>(m_template)->addDriverDecals(this);
+        for (IObject* child = getChild(); child; child = child->getSibling())
+        {
+            BundleTemplate* childTemplate = static_cast<BundleTemplate*>(
+                const_cast<IObjectTemplate*>(child->m_template)->queryImplementation(
+                    CID_BundleTemplate));
+            if (childTemplate)
+                childTemplate->addDriverDecals(child);
+        }
+        return;
+    }
+#endif
     if (m_parent)
     {
         IBundleTemplate* parentTemplate = static_cast<IBundleTemplate*>(

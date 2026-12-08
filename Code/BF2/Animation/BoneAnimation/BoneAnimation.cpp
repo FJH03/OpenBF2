@@ -14,6 +14,7 @@
 #include <cstdlib>                    // rand - getValue's root-bone jitter
 #include "../../Math/Quat.h"          // Quat::slerp
 #include "../../Math/Vec3.h"
+#include "../../Platform/MsvcRand.h"  // [CHOSEN, not recovered] the client CRT's rand (MSVCR71)
 
 
 namespace dice {
@@ -173,7 +174,9 @@ bool BoneAnimation::load(const std::string& path)
         for (int c = 0; c <= 6; ++c)       // seven channels; six boundaries recorded
         {
             unsigned int count = readField<unsigned short>();
-            // this clamp is this tree'S - see the block comment. dice copies unconditionally.
+            // [CHOSEN, not recovered] Retail fix "BoneAnimation::load keeps channel samples inside
+            // the declared sample block" (docs/retail-fixes.md): retail copies the channel's count
+            // unchecked.
             if (offset + count > sampleCount)
                 count = (offset < sampleCount) ? (sampleCount - offset) : 0;
 
@@ -325,12 +328,12 @@ void BoneAnimation::getValue(int bone, float time, hfe::Quat& rotation, hfe::Vec
         position.z = ta.z;
     }
 
-    if (bone == 0 && m_jitterChance != 0 && rand() % 10 < m_jitterChance)
+    if (bone == 0 && m_jitterChance != 0 && bf2crt::rand() % 10 < m_jitterChance)
     {
         const float amplitudeX = jitter * m_jitterAmplitude;
-        position.x = amplitudeX * static_cast<float>(rand() % 256 - 128) * 0.00390625f + position.x;
+        position.x = amplitudeX * static_cast<float>(bf2crt::rand() % 256 - 128) * 0.00390625f + position.x;
         const float amplitudeY = jitter * m_jitterAmplitude;
-        position.y = 0.00390625f * (static_cast<float>(rand() % 256 - 128) * amplitudeY) + position.y;
+        position.y = 0.00390625f * (static_cast<float>(bf2crt::rand() % 256 - 128) * amplitudeY) + position.y;
     }
 }
 

@@ -23,6 +23,7 @@ public:
     virtual unsigned int getClassID() const;              // +0x10
     virtual IObject* createObject() const;                // +0x54
     virtual void* queryImplementation(unsigned int cid);  // +0x50
+    virtual bool makeScript(io::IStream* stream);
 
     // Typed access to fields consumed directly by Camera.
     int  getDefaultPcoId() const     { return m_pcoId; }        // +532
@@ -79,6 +80,9 @@ public:
     // NOT A shipped function. Camera::handleExplosion reads template +704 directly in both
     // ports (ELF +0x2C0 / PE +0x370); this accessor is only the typed C++ home for that proven read.
     float getCameraShakeSensitivity() const { return m_cameraShakeSensitivity; }
+    // Likewise for Camera::updateCameraShake's direct reads of +708 / +712 (ELF 0x81DC291, 0x81DC4BF).
+    float getCameraShakeStartSpeed() const { return m_cameraShakeStartSpeed; }
+    float getCameraShakeMaxSpeed() const { return m_cameraShakeMaxSpeed; }
 
 protected:
     // layout, offsets 532..807. RotationalBundleTemplate occupies 0..531.

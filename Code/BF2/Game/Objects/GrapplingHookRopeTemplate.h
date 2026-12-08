@@ -64,8 +64,8 @@ protected:
     // Runtime state in a template - see the header block.
     /* 368 */ IPlayer* m_player;                     // createGrapplingHookObject's player; ctor 0
 
-    /* 372 */ float m_maxRopeLength;                 // ObjectTemplate.MaxRopeLength; ctor 14.0f
-    /* 376 */ int   m_numberOfLinks;                 // ObjectTemplate.NumberOfLinks; ctor 28
+    /* 372 */ float m_maxRopeLength;                 // MaxRopeLength, ctor 14.0f; PE +0x238, executor 0x52DA76
+    /* 376 */ int   m_numberOfLinks;                 // NumberOfLinks, ctor 28; PE +0x23C, executor 0x52DB93
 
     // 380..463: the rope simulation constants, in shipped order. The names are the retail
     // ObjectTemplate console properties, recovered from the dedicated PE: the template ctor

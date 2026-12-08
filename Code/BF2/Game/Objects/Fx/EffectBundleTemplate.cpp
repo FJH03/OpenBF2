@@ -5,6 +5,7 @@
 
 #include "../../../Core/Ids.h"
 #include "../../../Sound/SoundObjectTemplate.h"    // templateInitialize configures the impl
+#include "../../Main/Game.h"
 #include <sstream>
 
 namespace dice {
@@ -81,18 +82,23 @@ IObject* EffectBundleTemplate::createObject() const
 }
 #endif
 
-// the already-precached bit gates an explicit ObjectTemplate::preCache call - the
-// grandparent's, not Bundle's. As shipped.
+// BF2.exe 0x642250: the precached bit gates the whole body.
+// The client warms child mesh geometries after the ObjectTemplate base call.
 void EffectBundleTemplate::preCache() const
 {
     if ((getFlags() & 0x20) == 0)
+    {
         ObjectTemplate::preCache();
+#if !DEDICATED
+        if (!isDedicated())
+            preCacheGeoms();
+#endif
+    }
 }
 
-#if DEDICATED
-// Dedicated ELF81FC410 / PE5F9250, read in full. The local stream is genuinely empty;
-// its zero-byte write still occurs after a successful base writer and its result is checked.
-// The client effect-specific writer remains a declaration-only frontier.
+// Dedicated ELF81FC410 / PE5F9250 and client BF2.exe 0x6416E0 (table 0x8FF850 +0xF8), read in
+// full and identical. The local stream is genuinely empty; its zero-byte write still occurs after a
+// successful base writer and its result is checked.
 bool EffectBundleTemplate::makeMemberScript(const TemplateInfo* info, io::IStream* stream)
 {
     std::ostringstream out;
@@ -101,7 +107,6 @@ bool EffectBundleTemplate::makeMemberScript(const TemplateInfo* info, io::IStrea
     const std::string text = out.str();
     return stream->write(text.c_str(), static_cast<unsigned int>(text.length())) == text.length();
 }
-#endif
 
 // substitute the effect-aware child info for Bundle's plain TemplateInfo.
 BundleTemplate::TemplateInfo* EffectBundleTemplate::createTemplateInfo(const std::string& name)

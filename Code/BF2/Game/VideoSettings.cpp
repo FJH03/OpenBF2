@@ -7,7 +7,10 @@
 #include "Main/IVideoOptions.h"
 #include "../Core/Ids.h"
 #include "../RendMisc/IRenderer.h"
+#include "../RendMisc/DisplayModePolicy.h"  // [CHOSEN] the new-profile resolution pick
+#include "../RendMisc/AntialiasingPolicy.h" // [CHOSEN] issue #60: the antialiasing push and notice
 #include "../Core/SettingsRepostitory.h"  // settings - "GSLoadLevel" gates the antialiasing push
+#include <cstdio>                       // [CHOSEN] sscanf for the new-profile resolution pick
 #include <new>
 #include <ostream>
 #include <sstream>
@@ -119,10 +122,73 @@ void* VideoSettings::queryInterface(unsigned int iid) const
 
 std::string VideoSettings::getFileName() { return std::string("Video.con"); }
 
-// (77 B): the current record is written, not the pending one.
+namespace {
+
+// [CHOSEN, not recovered] https://github.com/kr4uzi/OpenBF2/issues/4: "the profile keeps its stored
+// value until the player saves new settings". When the renderer runs a profile resolution it does
+// not list as the closest listed entry (VideoOptions::setDynamicOption's fallback), the applied
+// record holds that entry, so the menu shows the mode in use; Video.con keeps the stored value
+// until a resolution that was set (setResolution: Video.con, the options page, the console; or
+// setDefaults for a new profile) is applied. A value picked on the options page and cancelled, or
+// set while a game is loaded, applies nothing and keeps the record. One record: VideoSettings is
+// a singleton.
+struct ResolutionSubstitute
+{
+    std::string stored;        // the profile's value the renderer does not list
+    std::string substitute;    // the entry the renderer selected for it
+};
+ResolutionSubstitute s_resolutionSubstitute;
+bool s_resolutionSet = false;  // a resolution was set since the last apply or revert
+
+// setDynamicOption's own match: a case-insensitive prefix ("800x600" selects "800x600@60Hz").
+bool selectsEntry(const std::string& requested, const std::string& entry)
+{
+    if (requested.empty() || requested.size() > entry.size())
+        return false;
+    for (std::size_t i = 0; i < requested.size(); ++i) {
+        char a = requested[i], b = entry[i];
+        if (a >= 'A' && a <= 'Z') a = static_cast<char>(a - 'A' + 'a');
+        if (b >= 'A' && b <= 'Z') b = static_cast<char>(b - 'A' + 'a');
+        if (a != b)
+            return false;
+    }
+    return true;
+}
+
+// Records the outcome of one resolution push: a stored value replaced by a listed entry, or (an
+// exact or prefix match) no substitute. Applying other settings pushes the substitute itself again,
+// which keeps the record.
+void noteResolutionSubstitute(const std::string& requested, const std::string& selected)
+{
+    if (!s_resolutionSubstitute.stored.empty() && requested == s_resolutionSubstitute.substitute &&
+        selected == requested)
+        return;                // the substitute pushed again (other settings applied) keeps it
+    if (requested.empty() || selectsEntry(requested, selected)) {
+        s_resolutionSubstitute = ResolutionSubstitute();
+        return;
+    }
+    s_resolutionSubstitute.stored = requested;
+    s_resolutionSubstitute.substitute = selected;
+    std::fprintf(stderr, "[CHOSEN, not recovered] VideoSettings: profile resolution %s runs as %s; "
+                         "Video.con keeps %s until a resolution is set (issue #4)\n",
+                 requested.c_str(), selected.c_str(), requested.c_str());
+}
+
+} // namespace
+
+// (77 B): the current record is written, not the pending one. [CHOSEN, not recovered] A resolution
+// substitute (noteResolutionSubstitute) is written as the profile's stored value.
 std::string VideoSettings::getSettingsScript()
 {
     std::stringstream stream;
+    if (!s_resolutionSubstitute.stored.empty() &&
+        m_current.resolution == s_resolutionSubstitute.substitute) {
+        VideoSettingsData record;
+        record = m_current;
+        record.resolution = s_resolutionSubstitute.stored;
+        record.write(stream);
+        return stream.str();
+    }
     m_current.write(stream);
     return stream.str();
 }
@@ -135,6 +201,13 @@ bool VideoSettings::hasChanges() { return m_pending.differsFrom(m_current); }
 bool VideoSettings::apply()
 {
     bool result = true;
+    // [CHOSEN, not recovered] issue #4: applying a resolution that was set ends the substitute
+    // record, also when nothing else changed (a profile whose Video.con names the previous
+    // profile's substitute). Nothing is pushed while a game is loaded, so the record stays then.
+    const bool resolutionSet = s_resolutionSet;
+    s_resolutionSet = false;
+    if (resolutionSet && !game)
+        s_resolutionSubstitute = ResolutionSubstitute();
     if (!hasChanges())
         return result;
     if (needsRestart())
@@ -145,18 +218,74 @@ bool VideoSettings::apply()
         applyToRenderer(m_current);
         return result;
     }
+    const std::string requested = m_pending.resolution;     // [CHOSEN] issue #4, see above
     applyToOptions(options);
     options->apply();
     readOptions(options);
+    if (!game)                 // applyToOptions pushes nothing while a game is loaded
+        noteResolutionSubstitute(requested, m_pending.resolution);
     m_current = m_pending;
     return true;
 }
 
+namespace {
+
+// [CHOSEN, not recovered] The renderer's resolution entry ("%ix%i@%iHz") a new profile starts
+// with, chosen against the renderer's desktop mode (IRenderer +0xDC, the adapter's
+// GetAdapterDisplayMode; the Metal backend answers the main display's point size) by
+// displaymode::preferredMode: the largest entry that fits the desktop, else the Retina backing size
+// (a whole multiple of the desktop; Apple-silicon panels list no mode that fits the point size),
+// else the smallest larger entry. Empty when no entry qualifies or no mode is reported.
+std::string desktopFitResolution(dx9rend::IRenderer* renderer, const std::vector<std::string>& list)
+{
+    unsigned int width = 0, height = 0, hz = 0;
+    if (!renderer->getDesktopMode(width, height, hz))
+        return std::string();
+    std::vector<displaymode::Mode> modes;
+    std::vector<std::size_t> entries;
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        int w = 0, h = 0, r = 0;
+        if (std::sscanf(list[i].c_str(), "%dx%d@%d", &w, &h, &r) != 3 || w <= 0 || h <= 0 || r < 0)
+            continue;
+        const displaymode::Mode mode = { static_cast<unsigned>(w), static_cast<unsigned>(h),
+                                         static_cast<unsigned>(r) };
+        modes.push_back(mode);
+        entries.push_back(i);
+    }
+    const displaymode::Mode desktop = { width, height, hz };
+    const int best = modes.empty() ? -1 : displaymode::preferredMode(&modes[0], modes.size(), desktop, 0);
+    return best < 0 ? std::string() : list[entries[best]];
+}
+
+// [CHOSEN, not recovered] Owner decision 2026-11-14: the High scheme also takes the highest
+// antialiasing the renderer lists for the selected mode ("Off", then "%dSamples"); retail's High
+// preset stages "Off". The list is rebuilt per resolution, so this runs after a resolution change.
+void selectMaxAntialiasing(IVideoOptions* options)
+{
+    const std::vector<std::string>& list = options->getDynamicOptionList(0);
+    std::string best;
+    int bestSamples = 0;
+    for (const std::string& entry : list) {
+        int samples = 0;
+        if (std::sscanf(entry.c_str(), "%dSamples", &samples) == 1 && samples > bestSamples) {
+            best = entry;
+            bestSamples = samples;
+        }
+    }
+    if (!best.empty())
+        options->setDynamicOption(0, best);
+}
+
+} // namespace
+
 // (359 B). The pending record takes the constructor defaults field by field, then, with a
 // renderer, the sixteen range values are read interleaved (+08 then +0C per index), the detected
 // scheme replaces the default one and the scheme is pushed to the renderer with argument 1.
+// Only the two new-profile paths call this (LocalProfileManager::createDefaultProfile 4A8113 and
+// createProfile 4AAAA8); existing profiles keep their Video.con.
 void VideoSettings::setDefaults()
 {
+    s_resolutionSet = true;    // [CHOSEN] issue #4: a new profile ends the previous profile's record
     m_pending.terrainQuality = 2;
     m_pending.geometryQuality = 2;
     m_pending.lightingQuality = 2;
@@ -181,14 +310,27 @@ void VideoSettings::setDefaults()
     }
     m_pending.videoOptionScheme = detectVideoOptionScheme();
     applyVideoOptionScheme(1);
+    // [CHOSEN, not recovered] High stages "1024x768"; a new profile takes the desktop-fitting
+    // resolution instead (desktopFitResolution), when the list has one.
+    const std::string resolution = desktopFitResolution(renderer, getResolutionList());
+    if (!resolution.empty()) {
+        options->setDynamicOption(1, resolution);
+        if (m_pending.videoOptionScheme == 2)
+            selectMaxAntialiasing(options);
+        readOptions(options);
+    }
+    std::fprintf(stderr, "[CHOSEN, not recovered] VideoSettings::setDefaults: new profile at scheme %d, "
+                         "resolution %s, antialiasing %s\n", m_pending.videoOptionScheme,
+                 m_pending.resolution.c_str(), m_pending.antialiasing.c_str());
 }
 
-// (20 B)
-void VideoSettings::revertChanges() { m_pending = m_current; }
+// (20 B) [CHOSEN, not recovered] A reverted resolution choice no longer counts as set (issue #4).
+void VideoSettings::revertChanges() { m_pending = m_current; s_resolutionSet = false; }
 
 // (278 B): nothing is pushed while a game is loaded. Otherwise the eight rows in index order,
-// the resolution (dynamic option 1), the antialiasing (dynamic option 0) only while no level is
-// named in the settings repository, and the view-distance scale.
+// the resolution (dynamic option 1), the antialiasing (dynamic option 0) and the view-distance
+// scale. [CHOSEN] Issue #60: retail pushed the antialiasing only while no level was named in the
+// settings repository.
 void VideoSettings::applyToOptions(IVideoOptions* options)
 {
     if (game)
@@ -202,12 +344,22 @@ void VideoSettings::applyToOptions(IVideoOptions* options)
     options->setQuality(6, m_pending.textureQuality);
     options->setQuality(7, m_pending.textureFilteringQuality);
     options->setDynamicOption(1, m_pending.resolution);
-    if (settings->stringGet(std::string("GSLoadLevel"), std::string("")).size() == 0)
+    // [CHOSEN, not recovered] Issue #60 (https://github.com/kr4uzi/OpenBF2/issues/60): retail also
+    // skipped this push while GSLoadLevel names a level, i.e. after the first match of a session,
+    // and the read-back then dropped the edit. The renderer's switch (device reset, probes, define
+    // rebuild) is the one every start makes, and it marks the effects for a reload at the next
+    // level load (VideoOptions.cpp), so the level is pushed whenever no game is loaded.
+    if (dice::hfe::aapolicy::pushesAntialiasing(game != nullptr))
         options->setDynamicOption(0, m_pending.antialiasing);
     options->setViewDistanceScale(m_pending.viewDistanceScale);
 }
 
-// (34 B)
+// (34 B). Retail answers the renderer's autodetect (RendDX9 0x1000F6E0: CPU benchmark x CPU-vendor
+// multiplier, RAM, pixel-shader major and the 2005 ATI/NVIDIA device whitelist), which caps every
+// GPU it does not list at Medium and a CPU it cannot identify at Low, so no current machine gets
+// High. [CHOSEN, not recovered] Owner decision 2026-11-14: with a renderer the answer is the High
+// scheme (2) on every platform; the renderer's heuristic still runs and is logged. Its callers are
+// setDefaults (new profiles) and the options page's detectVideoScheme (reset to default).
 int VideoSettings::detectVideoOptionScheme()
 {
     if (!g_bf2Render)
@@ -215,10 +367,14 @@ int VideoSettings::detectVideoOptionScheme()
     dx9rend::IRenderer* renderer = g_bf2Render->getRenderer();
     if (!renderer)
         return 1;
-    return renderer->getVideoOptions()->detectQualityLevel();
+    const int detected = renderer->getVideoOptions()->detectQualityLevel();
+    std::fprintf(stderr, "[CHOSEN, not recovered] VideoSettings::detectVideoOptionScheme: renderer "
+                         "autodetect %d, answering High (2)\n", detected);
+    return 2;
 }
 
 // (57 B): the argument is never read; the pending scheme is what reaches the renderer.
+// [CHOSEN, not recovered] For the High scheme the highest listed antialiasing follows the preset.
 void VideoSettings::applyVideoOptionScheme(int /*unused*/)
 {
     if (!g_bf2Render)
@@ -228,6 +384,10 @@ void VideoSettings::applyVideoOptionScheme(int /*unused*/)
         return;
     IVideoOptions* options = renderer->getVideoOptions();
     options->applyQualityPreset(m_pending.videoOptionScheme);
+    // [CHOSEN, not recovered] High (new profiles, reset to default, the High choice) adds the
+    // highest listed antialiasing; see selectMaxAntialiasing.
+    if (m_pending.videoOptionScheme == 2)
+        selectMaxAntialiasing(options);
     readOptions(options);
 }
 
@@ -237,14 +397,21 @@ void VideoSettings::setCustomVideoOptionScheme() { m_pending.videoOptionScheme =
 // (23 B)
 bool VideoSettings::hasChangesInGame() { return game != nullptr && hasChanges(); }
 
-// (283 B): no changes, no restart. An antialiasing change always needs one; a quality row
+// (283 B): no changes, no restart. An antialiasing change needs one only where Apply cannot
+// push it now (issue #60; retail: always); a quality row
 // change needs one when the renderer flags that row. The resolution and the scale never do.
 bool VideoSettings::needsRestart()
 {
     if (!hasChanges())
         return false;
-    if (m_pending.antialiasing != m_current.antialiasing)
-        return true;
+    // [CHOSEN, not recovered] Issue #60 (https://github.com/kr4uzi/OpenBF2/issues/60): retail
+    // answered yes for every antialiasing change. Apply pushes the level and the renderer switches
+    // it with a device reset while no game is loaded, so only then is no restart needed.
+    if (m_pending.antialiasing != m_current.antialiasing) {
+        const bool renderer = g_bf2Render && g_bf2Render->getRenderer();
+        if (dice::hfe::aapolicy::antialiasingNeedsRestart(game != nullptr, renderer))
+            return true;
+    }
     if (m_pending.terrainQuality != m_current.terrainQuality && optionRequiresRestart(0)) return true;
     if (m_pending.geometryQuality != m_current.geometryQuality && optionRequiresRestart(1)) return true;
     if (m_pending.lightingQuality != m_current.lightingQuality && optionRequiresRestart(2)) return true;
@@ -275,7 +442,13 @@ int VideoSettings::getTextureFilteringQuality() { return m_pending.textureFilter
 void VideoSettings::setTextureFilteringQuality(int value) { m_pending.textureFilteringQuality = value; }
 // +80..+94: the two pending strings (copied out, assigned from the by-value argument) and the scale.
 std::string VideoSettings::getResolution() { return m_pending.resolution; }
-void VideoSettings::setResolution(std::string value) { m_pending.resolution = value; }
+// [CHOSEN, not recovered] A resolution set from Video.con, the options page or the console ends a
+// substitute record once it is applied (issue #4, apply).
+void VideoSettings::setResolution(std::string value)
+{
+    m_pending.resolution = value;
+    s_resolutionSet = true;
+}
 std::string VideoSettings::getAntialiasing() { return m_pending.antialiasing; }
 void VideoSettings::setAntialiasing(std::string value) { m_pending.antialiasing = value; }
 float VideoSettings::getViewDistanceScale() { return m_pending.viewDistanceScale; }

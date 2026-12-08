@@ -3,6 +3,9 @@
 // Keep the retail event order and unchecked assumptions at each call site.
 
 #include "ServerGameLogic.h"
+#if (defined(__APPLE__) || defined(BF2_NATIVE_X87))
+#include "../../Platform/X87Compat.h" // [CHOSEN, not recovered]
+#endif
 
 #include <list>
 #include <map>
@@ -11,6 +14,7 @@
 #include <cfloat>
 
 #include "../IGame.h"                             // game - createObjectOnAllClients (+0x78), the event sends
+#include "../Main/Game.h"
 #include "../IGameServer.h"                       // resetConnections (+0x4C) through game->queryInterface
 #include "../../Core/EventManager.h"              // eventManager->postEvent(cat, id, void*, float)
 #include "../../Core/Ids.h"                       // IID_IGameServer
@@ -181,6 +185,36 @@ void ServerGameLogic::suicide()
     }
     if (player)                                     // ELF retains this second test
         killPlayer(player, true, true);
+}
+
+// BF2.exe 0x4DBF80 / dedicated PE 0x455140 / ELF 0x81049E0. The cached physics node is read after
+// moving the vehicle; reset(true) is conditional, and does not query another interface.
+void ServerGameLogic::moveLocalHumanPlayerToPoint(const Vec3& position)
+{
+    world::IPlayer* player = world::playerManager->getLocalHumanPlayer();
+    if (!player)
+        return;
+    world::IObject* vehicle = player->getVehicle();
+    if (!vehicle)
+        return;
+    vehicle->setAbsolutePosition(position);
+    world::IPhysicsNode* physics = static_cast<world::IPhysicsNode*>(
+        world::object_detail::LayoutAccess::physicsNode(vehicle));
+    if (physics)
+        physics->reset(true);
+}
+
+// BF2.exe 0x4DBFD0 / dedicated PE 0x455190 / ELF 0x8104A50. getCamera selects the current view;
+// only the player and camera are guarded, not the IObject query result.
+void ServerGameLogic::moveLocalHumanCameraToPoint(const Vec3& position)
+{
+    world::IPlayer* player = world::playerManager->getLocalHumanPlayer();
+    if (!player)
+        return;
+    world::ICameraObject* camera = player->getCamera();
+    if (camera)
+        static_cast<world::IObject*>(camera->queryInterface(world::IID_IObject))
+            ->setAbsolutePosition(position);
 }
 
 //  / PE 0x4558A0 (helper inlined).
@@ -543,8 +577,40 @@ void ServerGameLogic::uPlaying(float deltaTime)
     world::GameLogicExplosion::serverUpdateExplosionDamage();
     uPlayingInsideGameArea(deltaTime);
 
+#if !DEDICATED
+    // BF2.exe 0x4E0A24..0x4E0A4E: rendering workers skip the entire ticket gate.
+    // The dedicated PE 0x45983C and ELF 0x80FE962 start directly at the state test.
+    if (!isLightmapRenderingNode())
+#endif
     if (getBeginRoundState() == 3 && m_shouldUpdateTicketSystem)                     // +0x28C
         uPlayingTicketSystem(deltaTime);
+
+#if !defined(_WIN32)
+    // [TEMP] [CHOSEN, not recovered] BF2_ROUND_TRACE=1: one stderr line per BeginRoundState
+    // change and every 30 s of play (tickets, alive humans, players), so loopback runs can
+    // confirm the round start from the server log. Off by default; reads only.
+    // [RETIRE-WHEN: the macOS loopback round checks move to a query tool]
+    static const bool roundTrace = std::getenv("BF2_ROUND_TRACE") != 0;
+    if (roundTrace)
+    {
+        static int lastState = -1;
+        static unsigned int lastTick = 0;
+        const int now = static_cast<int>(getBeginRoundState());
+        const unsigned int tick = static_cast<unsigned int>(WorldPref::getTickCount());
+        if (now != lastState || (now == 3 && tick - lastTick >= 900))
+        {
+            std::fprintf(stderr,
+                         "[round] state %d -> %d tick %u aliveHumans %d players %d needed %d "
+                         "tickets %u/%u ai %d\n",
+                         lastState, now, tick, world::playerManager->getNumberOfAliveHumanPlayers(),
+                         world::playerManager->getNumberOfPlayers(),
+                         serverSettings->getNumPlayersNeededToStart(), getNumberOfTickets(1),
+                         getNumberOfTickets(2), ai::g_aiInstance != 0 ? 1 : 0);
+            lastState = now;
+            lastTick = tick;
+        }
+    }
+#endif
 }
 
 
@@ -1324,6 +1390,20 @@ void ServerGameLogic::checkSpecialForcesTriggers(world::IPlayer* player, world::
         soldier->handleMessage(static_cast<TemplateMessage>(26), player, false);
 }
 
+#if !defined(_WIN32)
+// [TEMP] BF2_ENTRY_TRACE=1: which step of the vehicle entry refuses (diagnosis only, no behaviour).
+// [RETIRE-WHEN: vehicle-entry-diagnosed]
+static bool entryTraceArmed()
+{
+    static const bool armed = std::getenv("BF2_ENTRY_TRACE") != 0;
+    return armed;
+}
+#define BF2_ENTRY_TRACE(...) do { if (entryTraceArmed()) { std::fprintf(stderr, "[ENTRY] " __VA_ARGS__); \
+    std::fputc('\n', stderr); std::fflush(stderr); } } while (0)
+#else
+#define BF2_ENTRY_TRACE(...) do { } while (0)
+#endif
+
 // Processes a player's per-tick fire, vehicle, seat, device and camera input.
 // Dead players proceed only while using their free camera. The drop-key path requires a vehicle.
 // Entering or leaving rereads the current vehicle for later actions; repeated queries are intentional.
@@ -1340,6 +1420,8 @@ void ServerGameLogic::checkPlayerTriggers(world::IPlayer* player, world::IObject
     // 2. PIUse - the enter / exit key
     if (inputPressed(input, io::PIUse))
     {
+        BF2_ENTRY_TRACE("PIUse p%d holdsSelectable=%d", player->getId(),
+                        playerHoldsSelectableWeapon(effectiveControlObject(player)) ? 1 : 0);
         if (!playerHoldsSelectableWeapon(effectiveControlObject(player)))
         {
             toggleEntryPoint(player, true);
@@ -1589,9 +1671,13 @@ void ServerGameLogic::toggleEntryPoint(world::IPlayer* playerArg, bool enter)
 
     world::IPlayer* const player = getPlayer(playerArg);        // the identity
 
+    BF2_ENTRY_TRACE("toggle p%d enter=%d", player->getId(), enter ? 1 : 0);
     // gate 1: a spectator toggles nothing
     if (player->getVehicle() == player->getFreeCamera())         // +0x48 / +0xA8
+    {
+        BF2_ENTRY_TRACE("refused: free camera");
         return;
+    }
 
     // gate 2: a dead or wrecked body
     // the template is read raw (+0x14) and dereferenced with NO null check, unlike the enter half.
@@ -1602,18 +1688,28 @@ void ServerGameLogic::toggleEntryPoint(world::IPlayer* playerArg, bool enter)
         world::IArmorGLComp* const armor = static_cast<world::IArmorGLComp*>(
             world::object_detail::LayoutAccess::armorComponent(player->getVehicle()));   // +0x3C
         if (armor && armor->getStatus())                         // +0x5C: 0 alive, 1 wreck, 2 gone
+        {
+            BF2_ENTRY_TRACE("refused: armor status %d", (int) armor->getStatus());
             return;
+        }
     }
 
     // gate 3: the one-second world-time cooldown
     if (WorldPref::getWorldTime() - static_cast<Player*>(player)->m_worldTime < 1.0f)     // +0xE4
+    {
+        BF2_ENTRY_TRACE("refused: cooldown (now %.2f last %.2f)", (double) WorldPref::getWorldTime(),
+                        (double) static_cast<Player*>(player)->m_worldTime);
         return;
+    }
 
     world::IObject* vehicle = player->getVehicle();              // +0x48
     world::IPlayerControlObject* const pco = static_cast<world::IPlayerControlObject*>(
         vehicle->queryInterface(world::IID_IPlayerControlObject));                        // +0x0C
     if (!pco)
+    {
+        BF2_ENTRY_TRACE("refused: vehicle has no PCO");
         return;
+    }
 
     // `proceed` is decided before the exit half runs and is not recomputed afterwards: a player
     // whose seat forbids entering another vehicle still gets to leave it, they just do not get the
@@ -1694,6 +1790,7 @@ void ServerGameLogic::toggleEntryPoint(world::IPlayer* playerArg, bool enter)
         }
     }
 
+    BF2_ENTRY_TRACE("inVehicle=%d proceed=%d", inVehicle ? 1 : 0, proceed ? 1 : 0);
     if (!proceed)
         return;
 
@@ -1704,7 +1801,10 @@ void ServerGameLogic::toggleEntryPoint(world::IPlayer* playerArg, bool enter)
             world::object_detail::LayoutAccess::objectTemplate(vehicle);                  // +0x14
         if (vt && vt->getClassID() == world::CID_SoldierTemplate &&
             !static_cast<world::Soldier*>(vehicle)->isNotFireingOrHaveRecoil())           // +0x298
+        {
+            BF2_ENTRY_TRACE("refused: soldier firing or recoiling");
             return;
+        }
     }
 
     const float radius = enter ? 3.0f : 5.0f;      // cmovnz flt_888E6B8 (3.0) over 0x40A00000 (5.0)
@@ -1736,6 +1836,8 @@ void ServerGameLogic::toggleEntryPoint(world::IPlayer* playerArg, bool enter)
         entry = world::BFfindEntryPoint(position, radius, player->getTeam(),              // +0xE8
                                         player, enter, true, true);
     }
+    BF2_ENTRY_TRACE("search at %.1f/%.1f/%.1f r=%.1f team=%d -> entry=%p", (double) position.x,
+                    (double) position.y, (double) position.z, (double) radius, player->getTeam(), (void*) entry);
 
     if (entry)
     {
@@ -1746,7 +1848,9 @@ void ServerGameLogic::toggleEntryPoint(world::IPlayer* playerArg, bool enter)
 
         world::IObject* const target = static_cast<world::IObject*>(
             entry->queryInterface(world::IID_IObject));                                   // +0x0C
-        if (game->enterVehicle(player, target, false))                                 // +0xA4
+        const bool entered = game->enterVehicle(player, target, false);                // +0xA4
+        BF2_ENTRY_TRACE("enterVehicle -> %d", entered ? 1 : 0);
+        if (entered)
             static_cast<Player*>(player)->m_worldTime = static_cast<float>(WorldPref::getWorldTime());
     }
     else
@@ -1781,6 +1885,8 @@ bool ServerGameLogic::selectKitAndUnlockLevel(world::IPlayer* player, int kit, i
 
     const int team = player->getTeam();
 
+    // [CHOSEN, not recovered] Retail fix "The server refuses a kit the player's team does not
+    // have" (docs/retail-fixes.md).
     if (team < 0 || team > 2 || kit < 0 || kit > 255)
         return false;
     if (m_kits.find((team << 8) + kit) == m_kits.end())
@@ -1791,15 +1897,13 @@ bool ServerGameLogic::selectKitAndUnlockLevel(world::IPlayer* player, int kit, i
     return true;
 }
 
+// Stores the requested spawn group as received, negative and unknown ids included. The readers
+// validate it: the spawning pass clears a vanished positive choice and asks the client to choose
+// again, spawnPlayer clears an id it cannot use, and the player update sends 0 for an id outside
+// 0 to 255. Returns false only for a null player.
 bool ServerGameLogic::selectSpawnGroup(world::IPlayer* player, int group)
 {
     if (!player)
-        return false;
-
-    if (group < 0 || group > 255)
-        return false;
-    if (group != 0 &&
-        (!spawnManager || !static_cast<SpawnManager*>(spawnManager)->getSpawnGroup(group)))
         return false;
 
     player->setSpawnGroup(group);                                   // vt +0x154
@@ -1856,25 +1960,29 @@ void ServerGameLogic::handlePickup(world::IObject* item, world::IPlayer* player,
     }
 }
 
-// Requests a team change, notifies Python, and sends a correction if the player
-// setter refused it. Null players return false. Keep repeated player-id reads on
-// the correction path.
+// Requests a team change, notifies Python, and sends a correction when the player's
+// team afterwards differs from the request. Null players return false. Keep repeated
+// player-id reads on the correction path.
 bool ServerGameLogic::selectTeam(world::IPlayer* player, int team)
 {
     if (!player)
         return false;
 
-    if (team <= 0 || team >= 3)
+    // [CHOSEN, not recovered] Retail fix "The server refuses a team outside 0 to 2"
+    // (docs/retail-fixes.md). Team 0 is accepted as in retail.
+    if (team < 0 || team > 2)
         return false;
 
-    player->setTeam(team, false);                                   // vt - the validating setter
+    // Player::setTeam (ELF 0x80F3410) returns early only when the team is unchanged and
+    // otherwise stores any value; it refuses nothing.
+    player->setTeam(team, false);                                  // vt
 
     {
         python::PyRef args = python::buildArgs(player, m_shouldUpdateTicketSystem);   // +0x28C
         python::pythonHost()->handleEvent(static_cast<ScriptEvent>(7), args.get());
     }
 
-    if (team != player->getTeam())                                  // vt +0xE8 - the change was refused
+    if (team != player->getTeam())                                  // vt +0xE8 - changed after the setter
     {
         int payload[2];
         payload[0] = player->getId();                               // getId, the first of three
@@ -1933,6 +2041,14 @@ void ServerGameLogic::spawnPlayer(world::IPlayer* playerArg, std::pair<Vec3, Vec
     {
         if (settings->boolGet(std::string("UseAI"), false) == 1)
             refuseBecauseAI = (player->getIsAIPlayer() == 1);           // +0x64
+#if !defined(_WIN32)
+        // [TEMP] [CHOSEN, not recovered] AI test aid: BF2_AI_SPAWN_WITHOUT_HUMAN=1 lets bots
+        // take the first spawn wave without a human, so AI runs need no client (server-only
+        // loopback). Off by default; the shipped rule above is unchanged.
+        // [RETIRE-WHEN: AI recovery reaches G6]
+        if (refuseBecauseAI && std::getenv("BF2_AI_SPAWN_WITHOUT_HUMAN"))
+            refuseBecauseAI = false;
+#endif
     }
     if (refuseBecauseAI)
         return;
@@ -2217,7 +2333,7 @@ void ServerGameLogic::setNumberOfTickets(unsigned int team, unsigned int tickets
     }
 }
 
-// getNumberOfTickets - 0x8103760, 57 B: the TeamScore +0x84 field, raw as shipped.
+// ELF 0x8103760 / BF2.exe 0x4DBB60 / dedicated PE 0x454CE0: TeamScore +0x84, raw as shipped.
 unsigned int ServerGameLogic::getNumberOfTickets(unsigned int team) const
 {
     if (team - 1 <= 1)
@@ -2434,7 +2550,12 @@ PyObject* sgl_setParam(PyObject*, PyObject* args)
     // four keys to the game logic, five to the score manager - and each narrows the double
     //    differently. See the note above.
     if (key.compare("tickets") == 0)
+#if (defined(__APPLE__) || defined(BF2_NATIVE_X87))
+        // [CHOSEN, not recovered] Keep the x86 wrap of a negative value (arm64 saturates): docs/macos-c-arm64-client.md.
+        sgl->setNumberOfTickets(team, bf2x87::lowUInt32(value));
+#else
         sgl->setNumberOfTickets(team, static_cast<unsigned int>(value));
+#endif
     else if (key.compare("ticketLimit") == 0)
         // GameLogic.py passes (team, limitId, threshold) here: the generic `value` is
         // the limit ID and the generic `id` argument is its threshold. Keep their order.
@@ -3926,7 +4047,10 @@ bool ServerGameLogic::resurrect(world::IProjectileObject* projectile, world::IOb
     if (player && L::objectTemplate(object)->getClassID() == world::CID_SoldierTemplate)
     {
         char voiceMessage[36];
-        std::strcpy(voiceMessage, "get_up");                           // leaves the stack tail untouched
+        std::strcpy(voiceMessage, "get_up");                           // leaves the padding untouched
+        // BF2.exe 0x4E1269 / ELF 0x08103249: the remote HUD payload ends with its channel.
+        const TargetChannel channel = TCLocal;
+        std::memcpy(voiceMessage + 32, &channel, sizeof channel);
 
         if (player->getIsAIPlayer())
         {

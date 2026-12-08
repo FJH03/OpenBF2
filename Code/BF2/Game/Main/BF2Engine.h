@@ -106,6 +106,9 @@ public:
 
     // [INFERRED] Accessor for a direct field read in the original.
     BF2Window* getWindow() const { return window; }
+    // [INFERRED] Accessor names for direct client reads in loading callbacks.
+    BF2* getApplication() const { return bf2; }
+    MusicPlayer* getMusicPlayer() const { return musicPlayer; }
     // [CHOSEN] Accessors expose fields used directly by client console bindings.
     bool getAllowToggleFullscreen() const { return byte64; }
     void setAllowToggleFullscreen(bool allow) { byte64 = allow; }
@@ -131,6 +134,8 @@ public:
     friend class GameServer;
     friend class MainMenuLogic;
     friend class BetweenRoundsLogic;
+    friend class EndOfRoundLogic;
+    friend class LoadGameLogic;
     friend class SwiffHost;
     friend class AutoRecorder;
     friend class BF2FrameInterpolator;
@@ -188,7 +193,7 @@ private:
     /* 164 */ int                 dwordA4; // [UNRESOLVED] Constructor sets -1; shutdown does not reset it.
 
     /* 168 */ Demo*               demo; // Owned demo controller.
-    /* 172 */ MusicPlayer*        musicPlayer; // Client-only allocation; original shutdown does not delete it.
+    /* 172 */ MusicPlayer*        musicPlayer; // Client-only allocation; the client shutdown arm deletes it.
 #if !DEDICATED
     struct MovieEntry // Client-only movie queue payload.
     {
@@ -217,6 +222,9 @@ struct SingleInstanceGuard
 {
 #if defined(_WIN32) && !DEDICATED
     /* +0x00 */ void* handle; // Win32 handle without including windows.h.
+#elif (defined(__APPLE__) || defined(BF2_LINUX_CLIENT)) && !DEDICATED
+    // [CHOSEN, not recovered] Owned flock descriptor; closed on destruction or exec.
+    int lockFd;
 #endif
     /* +0x04 (client) / +0x00 */ bool isFirstInstance;
     SingleInstanceGuard();

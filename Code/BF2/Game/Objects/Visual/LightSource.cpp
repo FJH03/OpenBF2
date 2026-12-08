@@ -13,6 +13,7 @@
 #include "../../../Core/Debug.h"
 #include "../../../Core/ClassManager.h"
 #include "../../../Geom/XpLightManager.h"
+#include "../../../Platform/MsvcRand.h"  // [CHOSEN, not recovered] the client CRT's rand (MSVCR71)
 
 namespace dice {
 namespace hfe {
@@ -112,8 +113,7 @@ LightSource::LightSource(const LightSourceTemplate* objectTemplate)
     m_lightManager = 0;                                          // +0x384
     m_transformDirty = true;                                     // +0x381
     m_absoluteDirectionDirty = true;                             // +0x382
-    // (the ELF leaves +0x148/+0x14C, +0x168..+0x178, +0x184 to the setters below; the two
-    // radians fields are never written on the server - zeroed here, unobservably)
+    // The setters initialize the light values; dedicated images do not write the radians caches.
     m_attenuationRange1 = m_attenuationRange2 = 0.0f;
     m_hdrIntensity = m_coneAngle1 = m_coneAngleRads1 = m_coneAngle2 = m_coneAngleRads2 = m_fov = 0.0f;
 
@@ -215,8 +215,8 @@ void LightSource::handleFrameUpdate(float)
     const float flicker = m_template->getFlicker();              // template +0x1F8
     if (flicker > 0.0f)
     {
-        // [PLATFORM] Scale by this platform's RAND_MAX to preserve the full [0, 1] flicker range.
-        const float r = static_cast<float>(rand()) * (1.0f / RAND_MAX);
+        // [PLATFORM] Scale by the CRT generator's RAND_MAX (bf2crt) to preserve the full [0, 1] flicker range.
+        const float r = static_cast<float>(bf2crt::rand()) * (1.0f / bf2crt::kRandMax);
         m_attenuationRange1 = m_template->getAttenuationRange1() * ((r - 1.0f) * flicker + 1.0f);   // +0x148
         m_attenuationRange2 = m_template->getAttenuationRange2() * ((r - 1.0f) * flicker + 1.0f);   // +0x14C
     }
@@ -373,6 +373,10 @@ void LightSource::setConeAngle1(float degrees)
         degrees = 180.0f;
     }
     m_coneAngle1 = degrees;                                      // +0x16C
+#if !DEDICATED
+    // BF2.exe 0x67E194..0x67E1A0, multiplier bits 0x3C8EFA35.
+    m_coneAngleRads1 = degrees * 0.01745329238474369f;
+#endif
 }
 float LightSource::getConeAngle1() const     { return m_coneAngle1; }
 float LightSource::getConeAngleRads1() const { return m_coneAngleRads1; }    // +0x170
@@ -387,6 +391,12 @@ void LightSource::setConeAngle2(float degrees)
         degrees = 180.0f;
     }
     m_coneAngle2 = degrees;                                      // +0x174
+    // BF2.exe 0x67E270 / dedicated PE 0x6281C5.
+    m_lightDirty = true;
+#if !DEDICATED
+    // BF2.exe 0x67E264..0x67E277, after the degree and dirty stores.
+    m_coneAngleRads2 = degrees * 0.01745329238474369f;
+#endif
 }
 float LightSource::getConeAngle2() const     { return m_coneAngle2; }
 float LightSource::getConeAngleRads2() const { return m_coneAngleRads2; }    // +0x178

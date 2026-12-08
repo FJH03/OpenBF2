@@ -13,6 +13,7 @@ successful compilation or a diagnostic executable does not establish a playable 
 - [Engine architecture](docs/architecture.md): image boundaries, source layout, and lifecycle.
 - [Development guide](docs/development.md): recovery evidence, code conventions, and validation.
 - [Documentation index](docs/README.md): public engineering guides and contribution workflow.
+- [Reconstruction progress](docs/progress.md): generated function inventories and client review coverage.
 
 ## Contributing
 
@@ -29,6 +30,10 @@ contains discussion of the proposed approach before implementation begins. This 
 editor-only work. AI may assist with these changes. Link the issue in the change description
 or documentation, and in source comments where needed to explain an intentional departure.
 Clearly distinguish the new behavior from recovered code.
+
+Fixes of incorrect retail behavior are the exception. A client fix, or a server fix that stays
+backwards compatible for retail clients, needs no separate issue: list it in
+[docs/retail-fixes.md](docs/retail-fixes.md) in the same PR.
 
 Agents working on recovered engine implementations must have IDA or Ghidra connected and
 accessible with the relevant original Battlefield 2 1.50 binaries loaded. If the tool or

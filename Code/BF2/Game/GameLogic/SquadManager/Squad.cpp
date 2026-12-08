@@ -15,7 +15,6 @@
 #include "../../../AI/AIInterface/AIInstance.h"
 #include "../../../AI/AIInterface/IAIEventCourier.h"
 #include "../../../AI/AIInterface/SingletonServer.h"
-#include "../../../AI/AIInterface/BFKnowledge/AIFrontier.h"
 #include "../../../Core/EventManager.h"              // eventManager->postEvent - removeFromSquad
 #include "../../Common/GameEvent.h"                  // PostRemoteEvent - the ECHud 20/21 sends
 #include "../../IGameLogic.h"                        // gameLogic->isServer
@@ -403,6 +402,11 @@ bool Squad::removeFromSquad(int playerId, bool skipScriptEvent, bool kicked)
         const unsigned int hudId = kicked ? 20u : 21u;
         for (std::set<int>::iterator it = m_members.begin(); it != m_members.end(); ++it)
         {
+            // [CHOSEN, not recovered] Retail fix "Only the squad leader is told that a member left"
+            // (docs/retail-fixes.md). Retail (ELF 0x8119D00) sends HUD 21 to every member. The
+            // leaver still gets it: the client closes its squad view on its own id.
+            if (!kicked && *it != playerId && *it != m_leaderPlayerId)
+                continue;
             if (*it == 255)
                 eventManager->postEvent(ECHud, hudId, &playerId, 0.0f);         // +0x14
             else
@@ -435,12 +439,10 @@ bool Squad::removeFromSquad(int playerId, bool skipScriptEvent, bool kicked)
 
     if (ai::g_aiInstance && ai::aiInstance()->isInitialized())
     {
-        const int teamId = player->getTeam();                                  // player unchecked
-        (void)teamId;
         //  / PE 0x45F844 reads the team before the courier call with
         // (playerId, current m_squadId, teamId), ELF +0x90 / PE +0x8C.
-        // [TEMP] [CHOSEN, not recovered] [RETIRE-WHEN: aidll-02-skeleton]
-        BF2_AI_FRONTIER("dice::hfe::Squad::removeFromSquad (AIEventCourier::event_removedFromSquad)");
+        const int teamId = player->getTeam();                                  // player unchecked
+        ai::BFSingletonServer::m_iaiEventCourier->event_removedFromSquad(playerId, m_squadId, teamId);
     }
 
     if (m_members.empty())                                                      // +0x144

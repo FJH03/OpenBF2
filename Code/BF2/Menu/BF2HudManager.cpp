@@ -1,5 +1,8 @@
 // Owns the HUD modules and their shared menu system.
 #include "BF2HudManager.h"
+#if !defined(_MSC_VER) || !defined(_M_IX86)
+#include "../Math/PortableX87.h"
+#endif
 #if !DEDICATED
 #include "HudBlinker.h"
 #include "Ref2System.h"
@@ -46,6 +49,10 @@
 #include <cmath>
 #include <cfloat>
 #include <new>
+// [CHOSEN, not recovered] SSE2 is used only by the Windows x64 arm; arm64 has no emmintrin.h.
+#if defined(_WIN32) && !defined(_M_IX86)
+#include <emmintrin.h>
+#endif
 
 namespace dice { namespace hfe { extern hud::BF2HudManager* hudManager; } }
 namespace dice { namespace hfe { class IMenuLogic; extern IMenuLogic* menuLogic; } }
@@ -67,9 +74,11 @@ const std::string defaultSquadNames[27] = {
 // values. Only the rejected arm then materializes the double passed to ceil.
 bool commanderWaitRemaining(double last, double cooldown, double now, double& remaining)
 {
+#if defined(_WIN32)
     const double minutesPerSecond = 1.0 / 60.0;
     double value;
     bool denied;
+#if defined(_M_IX86)
     __asm {
         fld now
         fsub last
@@ -86,12 +95,30 @@ bool commanderWaitRemaining(double last, double cooldown, double now, double& re
         fstp st(0)
     wait_done:
     }
+#else
+    // [PLATFORM] x64: SSE2 arithmetic (x87 keeps 80-bit intermediates).
+    // setp after test ah,41h: denied for a positive or unordered wait, not for <= 0.
+    value = cooldown - (now - last) * minutesPerSecond;
+    denied = !(value <= 0.0);
+#endif
     if (denied) remaining = value;
     return denied;
+#else
+// [CHOSEN, not recovered] Preserve the S2.1 POSIX numeric arm (docs/macos-port.md).
+    const double minutesPerSecond = 1.0 / 60.0;
+    double value;
+    bool denied;
+    // [CHOSEN, not recovered] Preserve x87 positive-or-unordered wait and double store.
+    denied = bf2x87::waitRemaining(last, cooldown, now, value);
+    if (denied) remaining = value;
+    return denied;
+#endif
 }
 int commanderWaitInteger(double remaining)
 {
+#if defined(_WIN32)
     const double rounded = std::ceil(remaining);
+#if defined(_M_IX86)
     unsigned short original, truncating;
     int result;
     __asm {
@@ -105,6 +132,19 @@ int commanderWaitInteger(double remaining)
         fldcw original
     }
     return result;
+#else
+    // cvttsd2si truncates like the chopped fistp, including the 0x80000000 indefinite result.
+    return _mm_cvttsd_si32(_mm_set_sd(rounded));
+#endif
+#else
+// [CHOSEN, not recovered] Preserve the S2.1 POSIX numeric arm (docs/macos-port.md).
+    const double rounded = std::ceil(remaining);
+    unsigned short original, truncating;
+    int result;
+    // [CHOSEN, not recovered] Preserve x87 truncating int32 with integer indefinite.
+    result = bf2x87::integer<int>(bf2x87::wideExact(rounded));
+    return result;
+#endif
 }
 }
 
@@ -156,7 +196,9 @@ void BF2HudManager::toggleUAVState()
     if (getMode() == 23) {
         setMode(15, true);
     } else if (getUAVEnabled() && getUAVAvailability() > 0) {
-        if (hudMap && player->getOverheadCameraEnabled() && !hudMap->m_uavReloading) {
+        // BF2.exe 0x7B20DE..0x7B20F9: Player +0x118 is getUAVIsReady
+        // (0x4FA430), independent of the overhead-camera state.
+        if (hudMap && player->getUAVIsReady() && !hudMap->m_uavReloading) {
             setMode(23, true);
         } else {
             const std::string message("uav_in_use");
@@ -287,6 +329,11 @@ void BF2HudManager::setDone(bool done)
         setMode(0, true);
         world::IPlayer* player = world::playerManager->getLocalHumanPlayer();
         if (player && m_field228 && gameLogic) {
+            // [CHOSEN, not recovered] Retail fix "The kit shown on the spawn screen is requested
+            // with the spawn" (docs/retail-fixes.md). Retail (0x74F180) sends only the spawn
+            // group; the remembered kit reaches the server only after a death (onSpawn, 0x751560)
+            // or a click. selectKit sends nothing when the player already has that kit.
+            m_field11c->selectKit(m_field11c->m_selectedKit[m_field11c->m_selectedTeam]);
             gameLogic->selectSpawnGroup(player, m_field11c->m_selectedSpawnGroup[m_field11c->m_selectedTeam]);
             m_field2a8 = m_field2ac;
             hudManager->disableVOHelpMessage(60);
@@ -452,7 +499,7 @@ bool BF2HudManager::isPlayerAlive(world::IPlayer* player)
     return static_cast<world::IArmorGLComp*>(object->m_armorComponent)->getStatus() == 1;
 }
 
-int BF2HudManager::getPlayerKitIcon(world::IPlayer* player, bool mapIcon, bool spotted)
+std::intptr_t BF2HudManager::getPlayerKitIcon(world::IPlayer* player, bool mapIcon, bool spotted)
 {
     if (!player) return 0;
     world::IPlayer* local = world::playerManager->getLocalHumanPlayer();
@@ -463,13 +510,13 @@ int BF2HudManager::getPlayerKitIcon(world::IPlayer* player, bool mapIcon, bool s
                 if (player->getTeam() != team) {
                     if (!m_field184 && ref2System)
                         m_field184 = ref2System->loadTexture("Ingame/Scoreboard/Icons/icon_Faded.tga", true);
-                    return static_cast<int>(m_field184);
+                    return static_cast<std::intptr_t>(m_field184);
                 }
             }
         } else {
             if (!m_field188 && ref2System)
                 m_field188 = ref2System->loadTexture("Ingame/Scoreboard/Icons/icon_Death.tga", true);
-            return static_cast<int>(m_field188);
+            return static_cast<std::intptr_t>(m_field188);
         }
     }
     world::IObject* object = player->getDefaultVehicle();
@@ -880,7 +927,7 @@ bool BF2HudManager::hasActiveMenu()
     return state != 0 && state != 2 && state != 9 && state != 10;
 }
 
-int BF2HudManager::getPlayerVehicleIcon(world::IPlayer* player, bool typeIcon)
+std::intptr_t BF2HudManager::getPlayerVehicleIcon(world::IPlayer* player, bool typeIcon)
 {
     if (!player)
         return 0;
@@ -907,7 +954,7 @@ world::ICameraObject* BF2HudManager::getCameraObject(int team)
     return camera;
 }
 
-int BF2HudManager::getPlayerRankIcon(world::IPlayer* player)
+std::intptr_t BF2HudManager::getPlayerRankIcon(world::IPlayer* player)
 {
     if (player)
     {
@@ -927,7 +974,7 @@ int BF2HudManager::getPlayerRankIcon(world::IPlayer* player)
     return m_field18c[0];
 }
 
-int BF2HudManager::getVehicleTypeIcon(int type)
+std::intptr_t BF2HudManager::getVehicleTypeIcon(int type)
 {
     switch (type)
     {
