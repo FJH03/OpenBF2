@@ -15,6 +15,8 @@
 
 #include "../IGame.h"                             // game - createObjectOnAllClients (+0x78), the event sends
 #include "../Main/Game.h"
+#include "../LocalPracticeSession.h"
+#include "../ModFeatures.h"
 #include "../IGameServer.h"                       // resetConnections (+0x4C) through game->queryInterface
 #include "../../Core/EventManager.h"              // eventManager->postEvent(cat, id, void*, float)
 #include "../../Core/Ids.h"                       // IID_IGameServer
@@ -2513,6 +2515,11 @@ void ServerGameLogic::setUnlocks(world::IPlayer* player, std::map<int, int>* unl
 {
     if (m_unlockAll)
         setAllUnlockLevels(unlocks, 99);
+    else if (isOfflineListenHost(player) && modFeatures::hostKitUnlocks())
+    {
+        // [CHOSEN, not recovered] Open all kit tiers for the host. UnlockEvent stores four bits per tier.
+        setAllUnlockLevels(unlocks, 15);
+    }
 
     player->setUnlocks(unlocks);
     game->sendGameEventIfConnected(static_cast<unsigned int>(player->getId()),

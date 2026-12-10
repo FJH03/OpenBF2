@@ -23,6 +23,8 @@
 #include "../../GameEvents/SetSquadLeaderEvent.h"    // leader-change broadcast
 #include "../../IGame.h"                             // game - sendGameEventToAllConnected (+0x94)
 #include "../../IGameLogic.h"                        // gameLogic - isServer, for getCommander
+#include "../../LocalPracticeSession.h"
+#include "../../ModFeatures.h"
 #if !DEDICATED
 #include "../../Main/Game.h"
 #endif
@@ -284,13 +286,39 @@ bool SquadManager::addToSquad(int /*unused*/, int squadId, int playerId, int tea
     if (!squad)
         return false;
 
-    if ((player->getScoreData()->m_field10 > 0 && !player->getIsAlive())
-        || player->getIsManDown())
+    // [CHOSEN, not recovered] Host squad access permits changing squads before respawning.
+    const bool allowHostJoin = isOfflineListenHost(player) && modFeatures::hostSquadAccess()
+        && squadId > 0 && teamId == player->getTeam();
+    if (allowHostJoin && player->getSquadId() == squadId)
+        return true;
+
+    if (!allowHostJoin && ((player->getScoreData()->m_field10 > 0 && !player->getIsAlive())
+        || player->getIsManDown()))
     {
         return false;
     }
 
-    if (world::playerManager->getNrOfPlayersInSquad(teamId, squadId) > 5)
+    // A full local squad can give the host a bot's seat while keeping the six-member cap.
+    int members = world::playerManager->getNrOfPlayersInSquad(teamId, squadId);
+    if (allowHostJoin && members == 6)
+    {
+        int botId = -1;
+        for (world::IPlayer* member : world::playerManager->getPlayersInSquad(teamId, squadId))
+        {
+            if (member->getIsAIPlayer() && !member->getIsSquadLeader())
+            {
+                botId = member->getId();
+                break;
+            }
+        }
+        if (botId >= 0)
+        {
+            removeFromSquad(teamId, squadId, botId, false);
+            members = world::playerManager->getNrOfPlayersInSquad(teamId, squadId);
+        }
+    }
+
+    if (members > 5)
     {
         if (playerId == 255)
             eventManager->postEvent(ECHud, 11, &squadId, 0.0f);
@@ -300,7 +328,7 @@ bool SquadManager::addToSquad(int /*unused*/, int squadId, int playerId, int tea
         return false;
     }
 
-    if (squad->getIsPrivate())
+    if (!allowHostJoin && squad->getIsPrivate())
     {
         const unsigned int inviteMask = player->getSquadInviteMask();
         if ((inviteMask & (1u << squad->getSquadId())) == 0
@@ -324,9 +352,11 @@ bool SquadManager::addToSquad(int /*unused*/, int squadId, int playerId, int tea
     if (player->getIsCommander())
     {
         const int playerTeam = player->getTeam();
-        // Shipped argument-order defect: team=-1 and playerId=the actual team. getTeam(-1)
-        // therefore makes this a no-op. Both ELF and PE carry it; do not "fix" the call.
-        setCommander(-1, playerTeam);
+        if (allowHostJoin)
+            resignCommander(playerTeam);
+        else
+            // The shipped team=-1 call does not clear the commander's role.
+            setCommander(-1, playerTeam);
     }
     return squad->addToSquad(playerId);
 }

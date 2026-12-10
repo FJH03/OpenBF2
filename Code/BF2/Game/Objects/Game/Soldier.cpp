@@ -869,6 +869,9 @@ void Soldier::exitPlayer()
 {
     typedef object_detail::LayoutAccess L;
 
+#if !DEDICATED
+    retainCorpseKitAppearance();
+#endif
     Kit* const kit = m_kit;                                                  // +0x1C0 captured
     const bool dropped = dropKit();
     if (kit && (L::parent(this) || !dropped))                                // +0x28
@@ -891,6 +894,9 @@ void Soldier::exitPlayer()
     stopTinnitus();
 
     static_cast<IArmorGLComp*>(getArmorComponent())->fullDestroy();          // +0x3C > +0x100, unchecked
+#if !DEDICATED
+    updateCorpseKitAppearanceVisibility();
+#endif
     sendMessageToItem(m_activeItemIndex, static_cast<TemplateMessage>(24), getOccupingPlayer(), false);
     setCharacterMode(1);
 
@@ -1245,7 +1251,12 @@ void Soldier::handlePickupOnItem(IPlayer* player, IObject* item)
 void Soldier::handleDropOnItem(IPlayer*, IObject* item)
 {
     if (!item || item->getTemplate()->getClassID() == CID_KitTemplate)
+    {
+#if !DEDICATED
+        retainCorpseKitAppearance();
+#endif
         dropKit();
+    }
 }
 
 // Temporarily changes pose for the physics validity test, then restores it.
@@ -1700,6 +1711,9 @@ void Soldier::removeFromLadder()                 { }
 // Aborts if this soldier or its parent control object is occupied, then unregisters the reset soldier.
 void Soldier::resetInstance()
 {
+#if !DEDICATED
+    clearCorpseKitAppearance();
+#endif
     m_float274 = -1.0f;
     m_float278 = -1.0f;
     m_dword26C = 0;                              // +0x26C
@@ -1904,6 +1918,9 @@ Soldier::~Soldier()
 // Deletes the ragdoll and both owned skeleton/animation-system pairs, clearing their pointers.
 void Soldier::releaseAnimation()
 {
+#if !DEDICATED
+    clearCorpseKitAppearance();
+#endif
     if (m_ragDoll)
     {
         delete m_ragDoll;                                   // ~RagDoll + operator delete
@@ -2840,6 +2857,9 @@ void Soldier::setActiveWeapon(IObject* weapon, int slot)
 // Falls back to a slot below 3 when necessary. Returns true; invalid kit or active-item state aborts.
 bool Soldier::pickupKit(IPlayer* player, IObject* kit)
 {
+#if !DEDICATED
+    clearCorpseKitAppearance();
+#endif
     if (m_kit)
     {
         dropKit();
@@ -2903,6 +2923,67 @@ bool Soldier::pickupKit(IPlayer* player, IObject* kit)
     m_kit->setGeomIndex(-1);                                    // -1 = the template default
     return true;
 }
+
+#if !DEDICATED
+// Capture the worn subgeometry before the drop changes it. On remote clients the
+// drop event can run before the ghost update that marks the soldier dead.
+void Soldier::retainCorpseKitAppearance()
+{
+    static const int* const enabled = Vars::getInt("corpse-kit-appearance", 0);
+    if (!*enabled || isDedicated() || !m_kit || !m_collisionSkeleton ||
+        m_corpseKitAppearance.get() || isObjectDestroyed())
+        return;
+
+    typedef object_detail::LayoutAccess L;
+    void* const worn = L::geometry(m_kit);
+    if (!worn)
+        return;
+
+    static SimpleObjectTemplate appearanceTemplate;
+    IObject* const appearance = appearanceTemplate.createObject();
+    appearance->init();
+    if (!setGeometry(appearance, static_cast<geom::IGeometryTemplate*>(geometry_part::getTemplate(worn))))
+    {
+        appearance->destroy(true);
+        return;
+    }
+
+    void* const copy = L::geometry(appearance);
+    geometry_part::setSubgeom(copy, geometry_part::getSubgeom(worn));
+    geometry_part::setBoneTransforms(copy, m_collisionSkeleton->m_transforms,
+                                     m_collisionSkeleton->m_boneCount);
+    addChild(appearance);
+    m_corpseKitAppearance = appearance->getWeakPtr();
+    updateCorpseKitAppearanceVisibility();
+}
+
+// Show the captured kit only when the host has applied death and the body uses its third-person rig.
+void Soldier::updateCorpseKitAppearanceVisibility()
+{
+    IObject* const appearance = m_corpseKitAppearance.get();
+    if (!appearance)
+        return;
+
+    const ArmorGLComp* const armor = objectArmorComp(this);
+    if (m_characterMode == 1 && armor && armor->getStatus() != 0)
+        appearance->updateFlags(0, OFIsDisabled);
+    else
+        appearance->updateFlags(OFIsDisabled, 0);
+}
+
+// Remove the visual child and release its borrowed bone palette before the soldier rig goes away.
+void Soldier::clearCorpseKitAppearance()
+{
+    IObject* const appearance = m_corpseKitAppearance.get();
+    if (!appearance)
+        return;
+
+    m_corpseKitAppearance = WeakPtr<IObject>();
+    if (void* const geometry = object_detail::LayoutAccess::geometry(appearance))
+        geometry_part::setBoneTransforms(geometry, nullptr, 0);
+    appearance->destroy(true);
+}
+#endif
 
 // Drops the kit and its items, notifying scripts and placing it on nearby geometry or terrain.
 // Returns false with no kit or unsuitable placement. Requires item callbacks to clear their parents.
@@ -3149,6 +3230,9 @@ void Soldier::setCharacterMode(int mode)
     if (mode == m_characterMode)
         return;
     m_characterMode = mode;
+#if !DEDICATED
+    updateCorpseKitAppearanceVisibility();
+#endif
     applyAnimationsOnSkeleton(0.0f, true);                   // [FRONTIER]
 }
 
@@ -3395,6 +3479,9 @@ void Soldier::handleMessage(TemplateMessage message, IPlayer* player, bool remot
         if (!armor)
             abort();                              // dice's - the component is not optional here
 
+#if !DEDICATED
+        updateCorpseKitAppearanceVisibility();
+#endif
         if (!remote && gameLogic->getGameStatus() == 1)
             m_soldierSound->die(armor->getLastDamageType() == 1);
 
@@ -3449,6 +3536,9 @@ void Soldier::handleMessage(TemplateMessage message, IPlayer* player, bool remot
     }
 
     case 25:                                      // revive
+#if !DEDICATED
+        clearCorpseKitAppearance();
+#endif
         stopManDownEffect();
         if (!remote)
             m_soldierSound->revive();

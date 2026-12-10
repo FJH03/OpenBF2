@@ -10,6 +10,8 @@
 #include "../Core/EventManager.h"
 #include "../Core/StringUtil.h"
 #include "../Game/HudInformationLayer.h"
+#include "../Game/LocalPracticeSession.h"
+#include "../Game/ModFeatures.h"
 #include "../Game/Main/BF2ClientSeams.h"
 #include "../Game/Objects/IPlayer.h"
 #include "../Game/IGameLogic.h"                 // getTeamName (+0x48)
@@ -71,6 +73,15 @@ wchar_t HudSquad::s_emptyWideString;
 void HudSquad::joinSquad(int squad)
 {
     auto* player = world::playerManager->getLocalHumanPlayer();
+    // [CHOSEN, not recovered] Host squad access permits switching directly from the squad list.
+    if (isOfflineListenHost(player) && modFeatures::hostSquadAccess() && squad > 0) {
+        if (player->getSquadId() != squad) {
+            hudManager->disableVOHelpMessage(12);
+            static_cast<ISquadManager*>(squadManager)->addToSquad(
+                player->getTeam(), squad, player->getId());
+        }
+        return;
+    }
     if (!player || player->getIsCommander()) return;
     if (!player->getSquadId()) {
         if (squad <= -1) return;
@@ -547,6 +558,7 @@ void HudSquad::paintSquadRow(int team, int squad, int memberCount)
         static_cast<ISquadManager*>(squadManager)->getSquadInfo(team, squad);
     if (!info)
         return;
+    const bool allowHostJoin = isOfflineListenServer() && modFeatures::hostSquadAccess();
     meme::Color c;
     if (squad == m_field08c)                                                    // +8C, the selection
         c = mapWhiteColors[2];
@@ -555,12 +567,12 @@ void HudSquad::paintSquadRow(int team, int squad, int memberCount)
     else
         c = kColor97DE20;
     meme::Color lockColor = kColor97E2B0;
-    if (info->getIsPrivate())                                                   // ISquadInfo +04
+    if (!allowHostJoin && info->getIsPrivate())                                 // ISquadInfo +04
         lockColor = kColor97DE20;
     std::wstring buttonText = hudManager->getLocalizedString(
         std::string("HUD_TEXT_MENU_SPAWN_SQUAD_JOIN"));
     meme::Color buttonColor = kColor97DE30;
-    if ((m_squadId != squad && m_squadId > 0) || m_isCommander)
+    if (!allowHostJoin && ((m_squadId != squad && m_squadId > 0) || m_isCommander))
         buttonColor = kColor97E2B0;                                             // greyed
     else if (m_squadId == 0)
         hudManager->enableVOHelpMessage(12);                                    // +F8 78FDB2
@@ -1039,7 +1051,7 @@ void HudSquad::singleClickNew()
                 hudManager->setMode(17, true);                                   // +1DC
             if (squad == m_squadId)                                              // +94
                 leaveAndReinvite();
-            else if (!m_isCommander)                                             // +9D
+            else if (!m_isCommander || (isOfflineListenServer() && modFeatures::hostSquadAccess())) // +9D
                 joinSquad(squad);
             return;
         case 12:

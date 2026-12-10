@@ -1033,6 +1033,16 @@ void Soldier::updateThirdPersonAnimations(float dt, bool updateGeometry)
                 if (void* const kitGeometry = L::geometry(m_kit))                 // +0x38
                     geometryGatherUsedBones(kitGeometry, &usedBones);
             }
+#if !DEDICATED
+            else if (IObject* const appearance = m_corpseKitAppearance.get())
+            {
+                if ((appearance->getFlags() & OFIsDisabled) == 0)
+                {
+                    if (void* const kitGeometry = L::geometry(appearance))
+                        geometryGatherUsedBones(kitGeometry, &usedBones);
+                }
+            }
+#endif
 
             // Weapon bones form a contiguous range beginning at 64, capped at eight.
             if (IObject* const weaponObject = getActiveWeapon(0))                 // +0x1CC

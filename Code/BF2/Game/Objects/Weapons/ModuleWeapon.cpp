@@ -522,6 +522,10 @@ BF2_CONSOLE_PROPERTY_FN(isSelectable, bool,
                         activeFireArm()->m_isSelectable,
                         objTemplIsSelectableSet, kWeaponConsoleTag)
 
+// [CHOSEN, not recovered] Opt-in for defensive countermeasure use by bots.
+BF2_CONSOLE_PROPERTY(botCountermeasure, bool, activeFireArm(),
+                     setBotCountermeasure, isBotCountermeasure, kWeaponConsoleTag)
+
 // The .con spelling and the member name differ - see the header's note on this field.
 BF2_CONSOLE_PROPERTY_FN(forceSustainedFire, bool,
                         getActiveTemplate(CID_GenericFireArmTemplate) != 0,
@@ -823,6 +827,9 @@ BF2_CONSOLE_PROPERTY(zoom.mouseSpeedMod, float, activeDefaultZoomCompTemplate(),
                      setMouseSpeedMod, getMouseSpeedMod, kWeaponConsoleTag)
 BF2_CONSOLE_PROPERTY(zoom.disableMuzzleWhenZoomed, bool, activeDefaultZoomCompTemplate(),
                      setDisableMuzzleWhenZoomed, getDisableMuzzleWhenZoomed, kWeaponConsoleTag)
+// [CHOSEN, not recovered] Opt-in for MPR's cockpit sight.
+BF2_CONSOLE_PROPERTY(zoom.onlyZoomInCockpit, bool, activeDefaultZoomCompTemplate(),
+                     setOnlyZoomInCockpit, getOnlyZoomInCockpit, kWeaponConsoleTag)
 
 // ToggleCameraCompTemplate's six camera-switch properties (IID 50440/CID 38118).
 // BF2.exe 0x51688F/0x516C28 binds the two view modes with CameraViewMode metadata.

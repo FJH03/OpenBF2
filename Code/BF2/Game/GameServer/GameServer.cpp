@@ -119,6 +119,8 @@
 #include "../Persistence/PlayerUnlockInfo.h"
 #include "../Objects/IPlayer.h"                 // the real interface (this batch) - the player loops
 #include "../Objects/IWeaponObject.h"           // typed firearm targeting/owner calls
+#include "../Objects/GenericFireArmTemplate.h"
+#include "../Objects/Weapons/FireComponents/FireComp.h"
 #include "../Objects/Game/StickyProjectileManager.h" // ctor/shutdown-owned singleton
 #include "../Objects/ObjectLayoutAccess.h"      // simulatePlayersUpdate reads the vehicle's parent link
 #include "../Utility/Vars.h"                    // coll-dump-all-tests
@@ -1441,6 +1443,7 @@ bool GameServer::load()
 
 bool GameServer::unload()
 {
+    m_botCountermeasures.clear();
     eventManager->postEvent(ECHud, 3, 0, 0.0f);
 
     const std::list<world::IPlayer*> players(world::playerManager->getPlayers());
@@ -3452,6 +3455,138 @@ void GameServer::sendMissileMessageToOccupyingPlayers(
     }
 }
 
+// [CHOSEN, not recovered] Route the AI's countermeasure request to the seat's opted-in launcher.
+bool GameServer::queueBotCountermeasure(world::IPlayer* player, world::IObject* vehicle)
+{
+    if (!vehicle || !player->getIsAlive())
+        return false;
+
+    const auto pending = m_botCountermeasures.find(player->getId());
+    if (pending != m_botCountermeasures.end())
+    {
+        const BotCountermeasure& state = pending->second;
+        if (state.vehicle.get() == vehicle && state.launcher.get())
+            return true;
+
+        restoreBotCountermeasureWeapon(state, player);
+        m_botCountermeasures.erase(pending);
+    }
+
+    const auto seat = static_cast<world::IPlayerControlObject*>(
+        vehicle->queryInterface(world::IID_IPlayerControlObject));
+    if (!seat || seat->isChildSoldierActive())
+        return false;
+
+    const auto weapons = static_cast<const std::vector<world::IObject*>*>(seat->getWeapons(0));
+    for (world::IObject* launcher : *weapons)
+    {
+        const auto firearm = static_cast<const world::GenericFireArmTemplate*>(
+            const_cast<world::IObjectTemplate*>(launcher->getTemplate())
+                ->queryImplementation(world::CID_GenericFireArmTemplate));
+        if (!firearm || !firearm->isBotCountermeasure())
+            continue;
+
+        m_botCountermeasures.emplace(player->getId(), BotCountermeasure{
+            vehicle->getWeakPtr(), launcher->getWeakPtr(), {}
+        });
+        return true;
+    }
+    return false;
+}
+
+// Leave a seat's current selection alone after another player takes control of it.
+void GameServer::restoreBotCountermeasureWeapon(const BotCountermeasure& state, world::IPlayer* player)
+{
+    world::IObject* const vehicle = state.vehicle.get();
+    world::IObject* const launcher = state.launcher.get();
+    world::IObject* const previous = state.previousWeapon.get();
+    if (!vehicle || !launcher || !previous)
+        return;
+
+    const auto seat = static_cast<world::IPlayerControlObject*>(
+        vehicle->queryInterface(world::IID_IPlayerControlObject));
+    world::IPlayer* const occupant = seat->getOccupingPlayer();
+    if ((!occupant || occupant == player) && seat->getActiveWeapon(0) == launcher)
+        seat->setActiveWeapon(previous, 0);
+}
+
+// [CHOSEN, not recovered] Select and trigger the existing weapon through the normal firing path.
+// Hold the selection until the fire component finishes the burst, then give control back to AI.
+bool GameServer::applyBotCountermeasureInput(world::IPlayer* player, world::IObject* vehicle,
+                                             io::PlayerInput& input)
+{
+    const auto pending = m_botCountermeasures.find(player->getId());
+    if (pending == m_botCountermeasures.end())
+        return false;
+
+    BotCountermeasure& state = pending->second;
+    world::IObject* const launcher = state.launcher.get();
+    if (!player->getIsAlive() || !vehicle || state.vehicle.get() != vehicle || !launcher)
+    {
+        restoreBotCountermeasureWeapon(state, player);
+        m_botCountermeasures.erase(pending);
+        return false;
+    }
+
+    const auto seat = static_cast<world::IPlayerControlObject*>(
+        vehicle->queryInterface(world::IID_IPlayerControlObject));
+    const auto weapon = static_cast<world::IWeaponObject*>(launcher->queryInterface(world::IID_IWeaponObject));
+    const auto fire = static_cast<world::IWeaponFireComp*>(
+        launcher->queryComponent(world::IID_IWeaponFireComp, world::IID_IWeaponFireComp));
+    if (!seat || !weapon || !fire)
+    {
+        m_botCountermeasures.erase(pending);
+        return false;
+    }
+
+    const bool justSelected = state.phase == CountermeasurePhase::Queued;
+    if (justSelected)
+    {
+        if (!weapon->isSelectable() || weapon->getAmmoInMag(0) == 0 || !weapon->isReadyToUseFire())
+        {
+            m_botCountermeasures.erase(pending);
+            return false;
+        }
+        if (world::IObject* const previous = seat->getActiveWeapon(0))
+            state.previousWeapon = previous->getWeakPtr();
+        seat->setActiveWeapon(launcher, 0);
+        state.phase = CountermeasurePhase::Selected;
+    }
+
+    if (seat->getActiveWeapon(0) != launcher)
+    {
+        m_botCountermeasures.erase(pending);
+        return false;
+    }
+
+    const bool empty = weapon->getAmmoInMag(0) == 0;
+    const bool finished = state.phase == CountermeasurePhase::Fired &&
+        !weapon->isFiring() && (fire->getSequenceNr() == 0 || empty);
+    if (finished || (state.phase == CountermeasurePhase::Selected && empty))
+    {
+        restoreBotCountermeasureWeapon(state, player);
+        m_botCountermeasures.erase(pending);
+        return false;
+    }
+
+    for (int key = io::PIWeaponSelect1; key <= io::PIWeaponSelect9; ++key)
+        input.setInput(static_cast<io::PlayerInputMap>(key), 0.0f);
+    input.setInput(io::PIToggleWeapon, 0.0f);
+    input.setInput(io::PISelectSecWeapon, 0.0f);
+    input.setInput(io::PIReload, 0.0f);
+    input.setInput(io::PIToggleFireRate, 0.0f);
+    input.setInput(io::PIAltFire, 0.0f);
+    input.setInput(io::PIFlareFire, 0.0f);
+
+    const bool trigger = !justSelected && state.phase == CountermeasurePhase::Selected &&
+        weapon->isReadyToUseFire();
+    input.setInputIsMapped(io::PIFire, true);
+    input.setInput(io::PIFire, trigger ? 1.0f : 0.0f);
+    if (trigger)
+        state.phase = CountermeasurePhase::Fired;
+    return true;
+}
+
 // Consumes one player action or replays the last input for up to 30 empty-queue ticks
 // before using neutral input. Queued actions use their own stamp; replay uses the
 // buffer index plus one. Repeated getVehicle calls must remain separate because
@@ -3514,6 +3649,19 @@ bool GameServer::simulatePlayerUpdate(world::IPlayer* player, float dt)
     if (status == 1 || (status == 3 && player->getIsAIPlayer()))
     {
         world::IObject* vehicle = player->getVehicle();     // first of two - mutates
+        if (player->getIsAIPlayer())
+        {
+            const bool requested = (chosen->mappingFlags & (1ULL << io::PIFlareFire)) &&
+                chosen->inputs[io::PIFlareFire] > 0.5f;
+            if (requested || !m_botCountermeasures.empty())
+            {
+                if (requested && queueBotCountermeasure(player, vehicle))
+                    chosen->setInput(io::PIFlareFire, 0.0f);
+                input = *chosen;
+                if (applyBotCountermeasureInput(player, vehicle, input))
+                    chosen = &input;
+            }
+        }
 
         // PlayerInput is passed by value; trigger checks receive a copy.
         gameLogic->checkPlayerTriggers(player, vehicle, *chosen, false);
@@ -3917,6 +4065,12 @@ void GameServer::destroyPlayer(world::IPlayer* player)
     if (!player)
         return;
 
+    const auto countermeasure = m_botCountermeasures.find(player->getId());
+    if (countermeasure != m_botCountermeasures.end())
+    {
+        restoreBotCountermeasureWeapon(countermeasure->second, player);
+        m_botCountermeasures.erase(countermeasure);
+    }
     if (world::IObject* vehicle = player->getVehicle())                      // +0x48
     {
         if (vehicle != player->getFreeCamera() || player->getIsAlive())      // +0xA8 / +0x6C

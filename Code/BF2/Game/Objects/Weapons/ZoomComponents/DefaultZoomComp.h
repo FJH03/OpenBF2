@@ -46,6 +46,8 @@ public:
     float getMouseSpeedMod() const { return m_mouseSpeedMod; }
     void setDisableMuzzleWhenZoomed(bool value) { m_disableMuzzleWhenZoomed = value; }
     bool getDisableMuzzleWhenZoomed() const { return m_disableMuzzleWhenZoomed; }
+    void setOnlyZoomInCockpit(bool value) { m_onlyZoomInCockpit = value; }
+    bool getOnlyZoomInCockpit() const { return m_onlyZoomInCockpit; }
     const std::vector<float>& getZoomFactors() const { return m_zoomFactors; }
 
 private:
@@ -59,6 +61,7 @@ private:
     /* ELF +0x34 */ int m_changeFovDelayInTicks;
     /* ELF +0x38 */ float m_mouseSpeedMod;
     /* ELF +0x3C */ bool m_disableMuzzleWhenZoomed;
+    bool m_onlyZoomInCockpit;
 };
 
 // Shipped size is 0x34 in both ports.  The leaf owns a second reference count at +0x18; the

@@ -18,6 +18,7 @@ namespace world {
 
 // Leaves _dword1A4, bytes 425..431, and m_weaponClass uninitialized until configured.
 GenericFireArmTemplate::GenericFireArmTemplate()
+    : m_botCountermeasure(false)
 {
     m_refCount4 = 1;                                 // +408
     m_delayToUse = 0.0f;                             // +412
@@ -196,6 +197,8 @@ bool GenericFireArmTemplate::makeScript(io::IStream* stream)
     if (m_setHideFirstPerson) out << "ObjectTemplate.setHideFirstPerson " << m_setHideFirstPerson << std::endl;
     if (!m_blockInputOnRotBundle.empty())
         out << "ObjectTemplate.blockInputOnRotBundle " << m_blockInputOnRotBundle << std::endl;
+    if (m_botCountermeasure)
+        out << "ObjectTemplate.botCountermeasure " << m_botCountermeasure << std::endl;
     const std::string text = out.str();
     const bool result = stream->write(text.c_str(), static_cast<unsigned int>(text.size())) == text.size();
     if (!m_projectileTemplateName.empty())

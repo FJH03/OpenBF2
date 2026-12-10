@@ -19,6 +19,7 @@
 #include "../MapList.h"
 #include "../MapInfo.h"
 #include "../../Core/Debug.h"
+#include "../../Core/WeakPtr.h"
 #include "../../IO/Input/PlayerInput.h"
 namespace dice {
 namespace hfe {
@@ -349,6 +350,23 @@ public:
     unsigned int m_clientAckedEndOfRoundGuard;                // +0x160 = 0
     IPlayerUnlockInfo* m_playerUnlockInfo;                    // +0x164 = 0
     bool    m_pythonValid[2];                                 // +0x168/+0x169 = false
+
+private:
+    // [CHOSEN, not recovered] One smoke burst requested by the stock AI countermeasure action.
+    enum class CountermeasurePhase { Queued, Selected, Fired };
+    struct BotCountermeasure
+    {
+        WeakPtr<world::IObject> vehicle;
+        WeakPtr<world::IObject> launcher;
+        WeakPtr<world::IObject> previousWeapon;
+        CountermeasurePhase phase = CountermeasurePhase::Queued;
+    };
+    std::map<int, BotCountermeasure> m_botCountermeasures;
+
+    bool queueBotCountermeasure(world::IPlayer* player, world::IObject* vehicle);
+    bool applyBotCountermeasureInput(world::IPlayer* player, world::IObject* vehicle,
+                                     io::PlayerInput& input);
+    void restoreBotCountermeasureWeapon(const BotCountermeasure& state, world::IPlayer* player);
 };
 
 } // namespace hfe

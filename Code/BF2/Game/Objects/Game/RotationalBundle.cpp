@@ -1,6 +1,7 @@
 // Rotational-bundle input, motion, and lifecycle.
 
 #include "RotationalBundle.h"
+#include "VehicleWeaponRotation.h"
 #include "../GameLogicComp/IArmorGLComp.h"
 
 #include <cfloat>                                  // FLT_EPSILON - calculateAndClipAngle
@@ -120,16 +121,17 @@ void RotationalBundle::disableCachedObject()
     SimpleObject::disableCachedObject();
 }
 
-// Applies negative Z-X-Y rotation around the configured pivot, then updates the bundle transform.
-void RotationalBundle::applyRotation(const Vec3& rotation)
+namespace {
+Mat4 relativeAtRotation(RotationalBundle& joint, const Vec3& rotation)
 {
-    const RotationalBundleTemplate* t = static_cast<const RotationalBundleTemplate*>(m_template);
+    const RotationalBundleTemplate* t = static_cast<const RotationalBundleTemplate*>(joint.getTemplate());
     const Math::Vec3& pivot = t->m_pivotPosition;                                  // template +404
 
+    Mat4 rotated = Mat4::getIdentity();
+    setRotationZXY(rotated, -rotation.z, -rotation.y, -rotation.x);
+    Mat4 combined;
     if (std::sqrt(pivot.x * pivot.x + pivot.y * pivot.y + pivot.z * pivot.z) > 0.0)
     {
-        Mat4 rotated = Mat4::getIdentity();
-        setRotationZXY(rotated, -rotation.z, -rotation.y, -rotation.x);
         rotated.m[12] = pivot.x;                     // the rotation frame sits AT the pivot
         rotated.m[13] = pivot.y;
         rotated.m[14] = pivot.z;
@@ -141,18 +143,50 @@ void RotationalBundle::applyRotation(const Vec3& rotation)
 
         Mat4 recentred;
         recentred.mult(unpivot, rotated);
-        Mat4 combined;
-        combined.mult(recentred, *getBundleTransformation());
-        setRelativeTransformation(combined);         // slot +0xEC
+        combined.mult(recentred, *joint.getBundleTransformation());
     }
     else
     {
-        Mat4 rotated = Mat4::getIdentity();
-        setRotationZXY(rotated, -rotation.z, -rotation.y, -rotation.x);
-        Mat4 combined;
-        combined.mult(rotated, *getBundleTransformation());
-        setRelativeTransformation(combined);
+        combined.mult(rotated, *joint.getBundleTransformation());
     }
+    return combined;
+}
+
+void commitLimitedAxis(float requested, float accepted, float& rotation, float& speed, float& excess)
+{
+    if (accepted < requested || accepted > requested)
+    {
+        // The applied yaw can include a parent stabilization offset. Keep that offset out of the network state.
+        rotation = accepted + (rotation - requested);
+        speed = 0.0f;
+        excess = 0.0f;
+    }
+}
+}
+
+// Applies negative Z-X-Y rotation around the configured pivot, then updates the bundle transform.
+void RotationalBundle::applyRotation(const Vec3& rotation)
+{
+    // [CHOSEN, not recovered] Keep the simulated angles and the pose used by child objects in sync.
+    auto pressingDown = [](const RotationalBundle& axis) {
+        return axis.m_rotationInput.y * weaponClearance::jointTemplate(axis).m_acceleration.y > 0.f;
+    };
+    auto commitPitch = [](RotationalBundle& axis, float pitch) {
+        Vec3 pose = weaponClearance::appliedAngles(axis);
+        if (pitch < pose.y)
+        {
+            if (axis.m_currentRotationalSpeed.y > 0.f) axis.m_currentRotationalSpeed.y = 0.f;
+            if (axis.m_excessInput.y * weaponClearance::jointTemplate(axis).m_acceleration.y > 0.f) axis.m_excessInput.y = 0.f;
+        }
+        axis.m_currentRotation.y = pitch;
+        pose.y = pitch;
+        axis.setRelativeTransformation(relativeAtRotation(axis, pose));
+    };
+    const Vec3 accepted = constrainVehicleWeaponRotation(*this, rotation, relativeAtRotation, pressingDown, commitPitch);
+    commitLimitedAxis(rotation.x, accepted.x, m_currentRotation.x, m_currentRotationalSpeed.x, m_excessInput.x);
+    commitLimitedAxis(rotation.y, accepted.y, m_currentRotation.y, m_currentRotationalSpeed.y, m_excessInput.y);
+    commitLimitedAxis(rotation.z, accepted.z, m_currentRotation.z, m_currentRotationalSpeed.z, m_excessInput.z);
+    setRelativeTransformation(relativeAtRotation(*this, accepted));
 }
 
 // Compensates yaw for parent rotation relative to the root before applying the local rotation.

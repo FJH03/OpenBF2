@@ -35,6 +35,9 @@ success alone do not establish working gameplay.
 
 ## Intentional fixes and improvements
 
+- Implement source fixes as engine features that any mod can use. Read mod-specific behavior
+  from configuration and assets. For example, derive vehicle weapon limits from the loaded
+  templates and geometry instead of hard-coding a mod path or vehicle name.
 - Fidelity is the default for reconstructed code. A non-retail fix, improvement or feature is
   allowed only when a linked issue already contains discussion of the proposed approach before
   implementation begins. This workflow also applies to editor-only features and fixes.
@@ -227,7 +230,11 @@ Use the repository's evidence vocabulary consistently:
 
 ## Validation
 
-Use MSVC x86, C++14, permissive mode. Validate in proportion to the change:
+**MPR validation is Win64-only.** Use the Windows x64 target for every MPR syntax check, build,
+link and runtime test, including shared-header changes. This overrides the x86 and multi-platform
+validation rules below. Include the Win64-only restriction in every delegated MPR task.
+
+For non-MPR work, use MSVC x86, C++14, permissive mode. Validate in proportion to the change:
 
 ```powershell
 # One real-header translation unit

@@ -13,6 +13,8 @@ contribution workflow and validation requirements.
 | Engine images, source layout and lifecycle | [Engine architecture](architecture.md) |
 | Recovery prerequisites, contribution rules and validation | [Development guide](development.md) |
 | Function inventories and client review coverage | [Reconstruction progress](progress.md) |
+| Mod options for vehicle weapon clearance, offline host practice and cockpit zoom | [模组配置指南](mod-features.md) |
+| MPR equipment integration by country and service branch | [MPR 资产进度](mpr-asset-progress.md) |
 | Fixes of incorrect retail behavior, and the rule for adding one | [Retail fixes](retail-fixes.md) |
 | Editor console commands and script undo | [Editor console guide](editor-console.md) |
 | macOS port status, port rules and the client/Metal frontier | [macOS port](macos-port.md) |

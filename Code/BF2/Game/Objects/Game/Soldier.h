@@ -448,6 +448,14 @@ private:
     // Positive timers are decremented without clamping at zero.
     /* +0x3A0 */ float  m_poseTimers[5];             // ctor 0, +0x3A0..+0x3B0
     /* +0x3B4 */ float  m_float3B4;                  // getCanFireWeapon's second test, ctor 0
+
+#if !DEDICATED
+    // [CHOSEN, not recovered] A client-only child carries the last worn kit geometry after death.
+    WeakPtr<IObject> m_corpseKitAppearance;
+    void retainCorpseKitAppearance();
+    void updateCorpseKitAppearanceVisibility();
+    void clearCorpseKitAppearance();
+#endif
 };
 
 // Sets geometry FOV recursively; once excludes sibling traversal.

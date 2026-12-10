@@ -15,6 +15,7 @@
 
 #include "../GenericFireArm.h"
 #include "../../Game/Soldier.h"
+#include "../../ICameraObject.h"
 #include "../../IObject.h"
 #include "../../IPlayer.h"
 #include "../../IWeaponHudComp.h"
@@ -349,6 +350,14 @@ void DefaultZoomComp::changeZoom(int camera, bool immediate)
     if (!player || camera == m_currentZoom)
         return;
 
+    // [CHOSEN, not recovered] MPR can restrict zoom to the cockpit. Resetting to the base FOV remains available in any view.
+    if (camera != 0 && m_defaultTemplate->getOnlyZoomInCockpit())
+    {
+        const ICameraObject* const activeCamera = player->getCamera();
+        if (!activeCamera || activeCamera->getViewMode() != CVMInside)
+            return;
+    }
+
     m_changeTick = static_cast<unsigned int>(WorldPref::getTickCount());
     const std::vector<float>& factors = m_defaultTemplate->getZoomFactors();
     if (immediate)
@@ -422,6 +431,7 @@ DefaultZoomCompTemplate::DefaultZoomCompTemplate()
     , m_zoomOutAfterFire(false)
     , m_mouseSpeedMod(1.0f)
     , m_disableMuzzleWhenZoomed(false)
+    , m_onlyZoomInCockpit(false)
 {
     setZoomDelay(0.5f);
     setChangeFovDelay(-1.0f);
@@ -520,6 +530,8 @@ bool DefaultZoomCompTemplate::makeScript(io::IStream* stream)
         script << "ObjectTemplate.zoom.zoomOutAfterFire " << m_zoomOutAfterFire << std::endl;
     if (m_mouseSpeedMod != 1.0f)
         script << "ObjectTemplate.zoom.mouseSpeedMod " << m_mouseSpeedMod << std::endl;
+    if (m_onlyZoomInCockpit)
+        script << "ObjectTemplate.zoom.onlyZoomInCockpit 1" << std::endl;
     if (m_disableMuzzleWhenZoomed)
         script << "ObjectTemplate.zoom.disableMuzzleWhenZoomed " << m_disableMuzzleWhenZoomed;
 

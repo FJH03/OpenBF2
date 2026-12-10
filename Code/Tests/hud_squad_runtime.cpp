@@ -27,6 +27,7 @@
 #include "../BF2/Game/MapInfo.h"
 #include "../BF2/Game/IGame.h"
 #include "../BF2/Game/IGameLogic.h"
+#include "../BF2/Game/LocalPracticeSession.h"
 #include "../BF2/Game/Objects/IPlayer.h"
 #include "../BF2/Scene/Object/PlayerManager.h"
 #include "../BF2/Game/GameLogic/SquadManager/ISquadManager.h"
@@ -43,6 +44,9 @@ IBase* squadManager = nullptr;
 IBase* spawnManager = nullptr;
 hud::BF2HudManager* hudManager = nullptr;
 IBfSound* g_bfSound = nullptr;
+SettingsRepostitory* settings = nullptr;
+ServerSettings* serverSettings = nullptr;
+bool isDedicated() { return false; }
 namespace world {
 PlayerManager* playerManager = nullptr;
 class CPersistentExplosionEffectManager;
