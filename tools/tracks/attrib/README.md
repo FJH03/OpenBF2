@@ -1,8 +1,8 @@
-# Renderer functional attribution
+<a id="renderer-functional-attribution"></a>
 
-Run from the repository root with Python 3.9+ and Xcode's `objdump`/`c++filt`.
-All binary analysis is read-only. Keep the private archive, listings, caches and
-scratch outputs under `out/attrib/`; do not analyze a live build archive.
+# 渲染器函数归属分析
+
+从仓库根目录运行，需 Python 3.9+ 及 Xcode 的 `objdump`/`c++filt`。所有二进制分析均为只读操作。将静态库的独立副本、反汇编清单、缓存及临时输出放在 `out/attrib/` 下，不要分析正在构建的库。
 
 ```sh
 export REND_EVIDENCE_ROOT=/path/to/rend-track
@@ -17,16 +17,9 @@ python3 tools/tracks/rend_ledger.py --attribution \
   --ledger out/attrib/ledger.csv --summary out/attrib/ledger-summary.md
 ```
 
-`extract.py --help` documents path overrides. `REND_GAME_DIR` overrides the read-only
-retail installation. The evidence root supplies `out/rend-evidence/RendDX9.s` and
-`out/rend-ghidra/RendDX9/functions.tsv`. The local checkout supplies the ledger,
-debug-build matches and current sources. The archive snapshot must correspond to
-those sources; hashes and the source commit are recorded for review. No downloaded
-packages, live disassembler connection or source edits are needed for classification.
+`extract.py --help` 说明如何覆盖路径。`REND_GAME_DIR` 指定另一份只读的原版安装目录。证据根目录提供 `out/rend-evidence/RendDX9.s` 及 `out/rend-ghidra/RendDX9/functions.tsv`，本地检出的仓库提供函数清单、调试构建匹配结果及当前源码。静态库快照必须与这些源码对应，工具会记录哈希及源码提交以供审核。分类过程无需下载软件包、连接在线反汇编器或修改源码。
 
-For round 10, import the **rebuilt** PE i386 RendDX9.dll and its matching local
-MSVC PDB into a private Ghidra 12.1.4 project. This is same architecture, not the
-same compiler: the supplied build uses MSVC 2022 while retail used VC7.1.
+第 10 轮需将**重建的** PE i386 RendDX9.dll 及其匹配的本地 MSVC PDB 导入独立的 Ghidra 12.1.4 项目。架构与原版相同，编译器不同。提供的构建使用 MSVC 2022，原版使用 VC7.1。
 
 ```sh
 OUR_X86="$REND_EVIDENCE_ROOT/out/rend-evidence/our-x86"
@@ -44,89 +37,26 @@ python3 tools/tracks/attrib/classify.py --x86-features out/attrib/x86-features.j
 python3 tools/tracks/attrib/x86_audit.py
 ```
 
-The export contains function names, prototypes, sizes, body ranges, imported symbol
-aliases and source file/line maps. `x86_extract.py` reads the same strings, imports,
-direct calls, floats, constants and tables as the retail extractor. A unique
-repository definition needs both its PDB name and its PDB file/line evidence;
-basenames and an inlined callee's line alone do not establish ownership. Folded
-aliases and ambiguous overloads remain unresolved. Input hashes bind the x86 cache
-to the baseline features, image, PDB, listing and Ghidra exports.
-Incremental-link thunks are resolved only when Ghidra marks the entry as a thunk
-and its actual instruction is a direct jump. Raw instructions and the resolution
-map are retained; no register-indirect target is invented. Documented source-file
-splits explain original-TU filename differences without supplying identity votes.
-Likewise, a direct call through an exact one-jump IAT thunk records the imported
-API on the caller. The thunk itself is excluded from business-body API uniqueness
-counts on both images. APIs are never propagated through arbitrary helpers.
+导出内容包括函数名、原型、大小、函数体范围、导入符号别名及源码文件与行号的映射。`x86_extract.py` 与原版提取器一样，读取字符串、导入项、直接调用、浮点数、常量及表。要唯一确定仓库中的定义，需要同时具备 PDB 名称和 PDB 文件及行号证据。仅凭文件基本名和被内联函数的行号不能确定归属。折叠的别名及有歧义的重载继续保留为未解析。输入哈希将 x86 缓存绑定到基线特征、映像、PDB、反汇编清单及 Ghidra 导出结果。
+只有当 Ghidra 将入口标为跳板且实际指令是直接跳转时，才解析增量链接的跳板。保留原始指令和解析映射，不猜测寄存器间接寻址的目标。已记录的源码文件拆分可解释与原翻译单元文件名的差异，但不作为判定函数身份的证据。
+同样，若直接调用经过恰好只有一次跳转的 IAT 跳板，则将导入 API 记在调用者名下。两个映像在统计实际函数体所用 API 的唯一性时均排除跳板本身。不会通过任意辅助函数传播 API 信息。
 
-The optional x86 pass keeps the earlier rules and exclusions. It first seeds from
-cited/round-9 source identities, then pairs unique literals/imports and unique
-offset/slot/retn/constant signatures, followed by call-graph and table propagation.
-Uniqueness checks include x86 functions without source associations. Stack offsets,
-scaled indexing and absolute addresses do not become field signatures. Offsets,
-slots and return cleanup count as one evidence family. Graph observations count as
-one family; high confidence needs two independent agreeing families or two distinct
-unique literals/imports. Conflicts and source-file contradictions veto acceptance.
-Explicit return-cleanup contradictions and retail leaves misclaimed as multi-call
-bodies also veto pairings. A single literal needs corroboration that it belongs to
-the full body rather than a wrapper. Weak round-9 pairs remain classified as before
-but are not new graph seeds; cited seeds with these instruction contradictions are
-also withheld. None of this rewrites the input ledger or prior classifications.
-PDB identities whose source body stops or remains partial are reported separately
-without upgrading them to complete matches. This pass makes no ABI/layout claims.
-`x86_audit.py` withholds every fifth sorted source anchor and reports predictions
-against those prior identities in `out/attrib/x86-holdout.json`. An incorrect
-prediction fails this calibration check. Unresolved anchors are allowed; this is
-not a total-coverage test or an independent validation of the original seeds.
-An alias counts separately only when both PDB bodies contain exactly the same
-instructions and operands and contain no direct calls. The two definitions remain
-visible in the audit rather than being silently declared the same C++ identity.
-Use `x86_extract.py --reuse-instructions` to refresh source associations after a
-baseline refresh; image, PDB, listing and all export hashes must still agree.
+可选的 x86 分析保留早先的规则和排除项。先以有源码引用或第 9 轮确认的源码身份作为种子，再配对唯一的字面量或导入项，以及唯一的偏移/槽位/retn/常量签名，最后沿调用图和表传播结果。检查唯一性时也计入未关联源码的 x86 函数。栈偏移、带比例的索引和绝对地址不作为字段签名。偏移、槽位和返回时清理的栈空间算作一类证据，图上的观察结果算作另一类。高置信度需要两类相互独立且结论一致的证据，或两个不同且唯一的字面量或导入项。若有冲突或与源文件矛盾，则拒绝接受匹配。
+返回时的栈清理量明确矛盾，或将原版叶函数误判成多次调用其他函数的函数体，也会否决配对。仅靠单个字面量时，还需要证据表明它属于完整函数体而非包装函数。第 9 轮的弱匹配保留原分类，但不作为新的调用图种子。有明确源码引用但存在上述指令矛盾的种子同样不采用。这些操作都不重写输入清单或以前的分类。
+PDB 已确认身份但源码实现会中止或仍不完整的条目另行报告，不提升为完整匹配。此轮分析不对 ABI 或布局作出结论。
+`x86_audit.py` 将排序后的源码锚点每五个留出一个，与这些已知身份比对预测，报告写入 `out/attrib/x86-holdout.json`。预测错误会使校准检查失败。允许锚点未解析，这项检查既不要求全面覆盖，也无法独立验证原始种子。
+只有两个 PDB 函数体的指令和操作数完全相同且都没有直接调用时，才单独统计别名。审计中仍显示两个定义，避免默认为同一个 C++ 实体。
+基线刷新后可用 `x86_extract.py --reuse-instructions` 更新源码关联，映像、PDB、反汇编清单及所有导出文件的哈希仍须一致。
 
-The feature cache includes both PE i386 and Mach-O x86_64 features: exact strings,
-named imports/API calls, ordered direct calls, float/integer constants, indirect jump
-counts, PE vtables and native pointer tables. Mach-O relocation addends resolve local
-literal references; branch relocations identify callees. All executable sections,
-including `__StaticInit`, participate. Duplicate archive member names keep separate
-identities. The brace-aware source parser associates native symbols with definitions
-and identifies stopping/partial bodies. Generated console classes use the macro
-invocation's closing-line `__LINE__`, checked against the actual source.
+特征缓存同时包含 PE i386 和 Mach-O x86_64 的精确字符串、具名导入及 API 调用、按顺序排列的直接调用、浮点和整数常量、间接跳转次数、PE 虚表和原生指针表。利用 Mach-O 重定位加数解析本地字面量引用，通过分支重定位识别被调用函数。包括 `__StaticInit` 在内的所有可执行节都参与分析。静态库中同名成员仍保留各自独立的身份。识别花括号层次的源码解析器将原生符号关联到定义，并识别主动中止或不完整的函数体。生成的控制台类取宏调用结束行的 `__LINE__`，并与实际源码核对。
 
-Explicit MSVC-order adapter arrays use paired slots. Genuine C++ tables require a
-paired owner's table references, at least three agreeing ordinary-method anchors,
-a measured slot delta and equal full table lengths. Console tables independently
-measure their delta from at least four exact retail metadata getters and the native
-getter names, after tying the class through its unique command literal, CRT caller
-and installed native vtable. No destructor shift is assumed. Undefined renderer
-vtable references to host methods require a unique non-stopping source definition.
+显式按 MSVC 顺序排列的适配器数组使用已配对槽位。真正的 C++ 表要求已配对的所有者引用相应表、至少三个普通方法锚点一致、槽位差经实测且整张表长度相同。控制台类先通过唯一命令字面量、CRT 调用方及已安装的原生虚表确定关联，再利用至少四个精确匹配的原版元数据 getter 和原生 getter 名称独立测量槽位差。不预设析构函数造成了偏移。渲染器虚表引用宿主方法但其中未定义该方法时，须找到唯一且不会主动中止的源码定义。
 
-PE body sizes are Ghidra address counts, not end offsets. Reachable instruction edges
-bound getters and preserve multi-return functions and known switch arms. Entries that
-lost synchronization in the linear listing are decoded again at their exact address.
-An unresolved indirect jump retains the bounded listing and is flagged in evidence.
+PE 函数体大小取 Ghidra 统计的地址数量，不能用结束偏移代替。通过可达指令边界定出 getter 范围，并保留多返回点函数和已知的 switch 分支。线性反汇编清单中失去同步的入口会从准确地址重新解码。遇到未解析的间接跳转时，保留边界内的反汇编清单并在证据中标注。
 
-The CSV contains exactly the input ledger's RendDX9 `todo` addresses. The classifier
-does not rewrite the input ledger, its statuses or engine source. Newly detected
-source citations are `cited`; complete uncited definitions are `matched`.
-Compiler/CRT/STL rules take precedence over apparent function matches, then complete
-definitions, inlining, editor scope and missing. Missing is a conservative, low
-confidence review queue; it does not prove that the source body is unwritten.
+CSV 地址集合与输入清单中 RendDX9 的 `todo` 地址严格相同。分类器不重写输入清单、状态或引擎源码。新检测到的源码引用记为 `cited`，已完整定义但没有引用的记为 `matched`。编译器、CRT、STL 规则优先于表面上的函数匹配，之后依次考虑完整定义、内联、编辑器范围和缺失。缺失项是保守列出的低置信度审查队列，无法证明函数体确实尚未编写。
 
-Each full evidence cell is JSON: anchors, strings, imports, raw direct caller callsites,
-callees/tail calls, indirect calls/jumps, constants, `_r` file evidence, inferred-file
-basis, incomplete-source candidates and CFG limitations. The report gives counts
-and bytes, every missing address grouped by probable file, the 50 largest, named
-source frontiers and denominator gaps. Extra vtable-only, CRT-table and EH entries
-must be reconciled before claiming a total-image recovery percentage.
-The committed CSV keeps only `anchors` and `probable_file`; the complete evidence
-is written to `out/attrib/attribution-evidence.csv`.
+完整证据的每个单元格都是 JSON，包含锚点、字符串、导入项、原始直接调用方的调用位置、被调用方及尾调用、间接调用及跳转、常量、`_r` 文件证据、文件归属的推断依据、不完整的源码候选和控制流图局限。报告给出数量和字节数，按可能归属的文件分组列出所有缺失地址，并列出最大的 50 项、源码中具名的未实现边界和统计分母中的缺口。发布整个映像的还原百分比前，必须核清仅出现在虚表中的额外条目、CRT 表和异常处理条目。
+提交到仓库的 CSV 只保留 `anchors` 和 `probable_file`，完整证据写入 `out/attrib/attribution-evidence.csv`。
 
-Each rerun is deterministic for fixed inputs. Delete `native.s` and its
-`.archive-sha256` sidecar when changing the snapshot; mismatched snapshots are
-rejected. The source parser cache is invalidated by a hash over the scanned sources.
-Binary evidence and source bodies are cached only under `out/`. Classification
-refuses changed source/image/listing/map/ledger inputs. CSV/report publication is
-atomic, using scratch files under `out/attrib/`. The ledger command's output overrides
-above keep its regeneration out of the original documents; without `--attribution`,
-its status logic and columns are unchanged.
+输入固定时，重复运行的结果确定不变。更换快照时删除 `native.s` 和旁边的 `.archive-sha256` 文件，快照不匹配时工具会拒绝继续。源码解析器按全部扫描源码的哈希使缓存失效。二进制证据及源码函数体仅缓存在 `out/` 下。源码、映像、反汇编清单、映射表或函数清单输入发生变化时，分类器拒绝处理。CSV 和报告借助 `out/attrib/` 下的临时文件原子发布。上例的清单命令另行指定输出路径，重新生成时不会改动原文档。省略 `--attribution` 时，状态判断逻辑和列均保持不变。

@@ -1,113 +1,96 @@
-# Client object occlusion
+<a id="client-object-occlusion"></a>
 
-The normal client uses `Geom/ObjectDrawer.cpp` in the native x86 RendDX9 image.
-Its source manifest is `Code/Build/renddx9.cmd`. This recovery restores the
-software occlusion pass between scene visibility collection and visual updates.
-It changes no network messages, asset formats, factory registrations, virtual slots
-or object layouts.
+# 客户端对象遮挡剔除
 
-## Frame flow
+常规客户端使用原生 x86 RendDX9 映像内的 `Geom/ObjectDrawer.cpp`，源码清单为 `Code/Build/renddx9.cmd`。
+此次还原恢复了场景可见性收集与视觉更新之间的软件遮挡剔除阶段。
+未改变网络消息、资源格式、工厂注册、虚函数槽位或对象布局。
 
-1. ObjectManager collects static and dynamic collision objects using the frustum,
-   per-object sphere tests and distance/fade hierarchy.
-2. ObjectDrawer sorts those candidates, then builds occlusion volumes from nearby
-   geometry with world-space occluder records. Each volume contains camera-facing
-   source faces and planes through its silhouette edges.
-3. Objects wholly inside any volume are removed in place. Precise mode lazily tests
-   transformed geometry box corners when a sphere intersects a plane. Without
-   geometry, the conservative sphere test applies.
-4. The noncollision draw set is tested against the same volumes. The existing
-   overgrowth and undergrowth queries also consume that plane list.
-5. Each enabled update clears the preceding frame's volumes before rebuilding.
-   Destruction unregisters the event listener and releases plane lists, object-set
-   storage, the retained occluder and both tree containers.
+<a id="frame-flow"></a>
 
-An object touching a plane can be hidden; one extending outside stays visible.
-The object test uses its absolute position and visual radius, and transforms local
-geometry bounds with the object's absolute transformation. It does not substitute
-the geometry's stored transformation or a recomputed box center. Mode selection
-occurs once per cull pass. Candidate order and the geometry-only rejection counter
-are preserved.
+## 每帧流程
 
-## Original evidence
+1. ObjectManager 通过视锥、逐对象包围球测试以及距离和淡出层级收集静态及动态碰撞对象。
+2. ObjectDrawer 对候选对象排序，再利用附近带有世界空间遮挡物记录的几何体构建遮挡体。
+   每个遮挡体包含朝向相机的源面，以及穿过其轮廓边的平面。
+3. 完全位于任一遮挡体内的对象会被原地移除。精确模式在包围球与平面相交时才检查变换后的几何包围盒角点。
+   无几何体时使用保守的包围球测试。
+4. 对无碰撞绘制集使用同一批遮挡体做测试。已有的高层植被和地表植被查询也会使用这份平面列表。
+5. 启用时，每次更新都先清除前一帧的遮挡体再重建。析构时注销事件监听器，
+   释放平面列表、对象集存储、持有的遮挡物以及两个树容器。
 
-Inspected directly through IDA, using the BF2 1.50 x86 PE
-`RendDX9.dll`, MD5 `aaf43741c3e1504f8d1498d366f9f4fa`.
-The IDB catalog names it `RendDX9.dll (2).i64`; the similarly named entry without
-`(2)` is a different game's renderer and was not used as recovery evidence.
-The original source string at `1021AF98` identifies
-`BF2Branches/Patch_1_50/Code/BF2/Geom/ObjectDrawer.cpp`.
+刚好接触平面的对象可能被隐藏，延伸到外面的对象则保持可见。
+测试使用对象的绝对位置及视觉半径，并用对象的绝对变换转换局部几何边界。
+不会用几何体存储的变换或重算的包围盒中心代替。
+每轮剔除只选择一次模式，保留候选顺序和仅针对几何体的剔除计数器。
 
-| Original location | Contract inspected |
+<a id="original-evidence"></a>
+
+## 原始证据
+
+通过 IDA 直接检查 BF2 1.50 x86 PE `RendDX9.dll`，MD5 为 `aaf43741c3e1504f8d1498d366f9f4fa`。
+IDB 目录中它名为 `RendDX9.dll (2).i64`。名称相似但不带 `(2)` 的条目属于另一款游戏的渲染器，未作为还原证据。
+`1021AF98` 处的原始源码字符串表明路径为 `BF2Branches/Patch_1_50/Code/BF2/Geom/ObjectDrawer.cpp`。
+
+| 原始位置 | 已检查的契约 |
 | --- | --- |
-| `100F9790`, especially `100F9833/100F983B` | Build volumes, then cull the collision set before visual updates |
-| `100F9083` | Reuse volumes to cull the noncollision draw set |
-| `100F9300–100F978C` | Distance and facing gates, shared edge flags, silhouette construction, nested plane-list append |
-| `100777A0` | Normal normalization and near-zero/unit-length handling |
-| `100F8430–100F8745` | Sphere/box rejection, lazy box construction, ordered erasure and counter |
-| `100FAFF0`, `100F9210` | Reference release and destruction order |
-| `100F9A40/100FA230`, `100ED1C0` | Tree-node and nested-vector cleanup |
-| `100FAB70/100FAA10/100FA670` | Copy the temporary plane list before destroying it |
+| `100F9790`，特别是 `100F9833/100F983B` | 构建遮挡体，再于视觉更新前剔除碰撞对象集 |
+| `100F9083` | 复用遮挡体剔除无碰撞绘制集 |
+| `100F9300–100F978C` | 距离和朝向条件、共用边标志、轮廓构建、追加嵌套平面列表 |
+| `100777A0` | 法线归一化以及接近零或单位长度的处理 |
+| `100F8430–100F8745` | 包围球和包围盒剔除、按需构建包围盒、按序移除和计数 |
+| `100FAFF0`、`100F9210` | 引用释放和析构顺序 |
+| `100F9A40/100FA230`、`100ED1C0` | 树节点与嵌套向量清理 |
+| `100FAB70/100FAA10/100FA670` | 销毁临时平面列表前先复制 |
 
-The scene-side checks were also read in the original BF2 client PE, MD5
-`4c843dcee79388341f72c3a7adb1ace6`: ObjectManager wrappers
-`7267E0/726810` call `7255D0`; BinTree and QuadTree frustum entry points
-`72CBD0/72CAB0` and `72B1A0/72AF40` contain real rejection/acceptance walks.
-ObjectDrawer's predicate mask is `2`, so its normal queries do not select the
-`0x01000000` distance-filter bypass.
+还读取了原版 BF2 客户端 PE 中的场景侧检查，其 MD5 为 `4c843dcee79388341f72c3a7adb1ace6`。
+ObjectManager 包装函数 `7267E0/726810` 调用 `7255D0`。
+BinTree 和 QuadTree 的视锥入口 `72CBD0/72CAB0` 与 `72B1A0/72AF40` 包含实际执行剔除和接受判定的遍历过程。
+ObjectDrawer 的谓词掩码为 `2`，因此常规查询不会选中用于绕过距离过滤的 `0x01000000`。
 
-RendDX9 is a Windows client image. The symbolized dedicated Linux image supplies
-no implementation of this renderer pass, so no ELF parity claim is made.
+RendDX9 是 Windows 客户端映像。带符号的 Linux 专用服务器映像没有实现这一渲染阶段，
+因此不声称与 ELF 一致。
 
-## Storage and retained behavior
+<a id="storage-and-retained-behavior"></a>
 
-The existing geometry record contract remains: a 36-byte instance record contains
-two fixed-layout vector headers and an edge-vector pointer. World-space faces are
-20 bytes (plane plus template edge-reference pointer); points are 12 bytes; edges
-are four bytes, and face-to-edge references are two bytes. Existing StaticMesh
-loading/transformation code produces these records.
+## 存储与保留的行为
 
-The original builder takes each face's reference count from the **first face**,
-while reading references from the current face. This observed quirk is retained;
-it is not generalized into a new malformed-asset policy. Distance equality is
-accepted, facing-angle equality is rejected, and the observed unordered-comparison
-behavior is retained. Dot products are not rounded to float before the cull
-comparison; native arithmetic is not claimed bit-identical to x87 in every case.
+保留已有几何记录契约。36 字节的实例记录包含两个固定布局向量头和一个边向量指针。
+世界空间中的面占 20 字节（平面加模板边引用指针），点占 12 字节，边占 4 字节，面到边的引用占 2 字节。
+现有 StaticMesh 加载和变换代码生成这些记录。
 
-The existing `vc71` allocation adapter still owns fixed-layout buffers and retains
-its documented `RW-74` capacity-policy limitation. The temporary plane list is
-copied before destruction, and scoped ownership releases buffers if allocation
-fails. Object sets use native STL operations. No retail-plugin compatibility is
-reintroduced.
+原版构建器从**第一个面**取得各面的引用数量，同时从当前面读取引用。
+保留这项观察到的特殊行为，不将它推广为新的异常资源处理策略。
+距离相等时接受，朝向角相等时拒绝，并保留已观察到的无序比较行为。
+点积在剔除比较前不舍入到 float。不能保证原生算术在所有情况下都与 x87 逐位一致。
 
-## Validation and remaining work
+现有 `vc71` 分配适配器仍拥有固定布局缓冲区，保留已记录的 `RW-74` 容量策略限制。
+销毁临时平面列表前先复制，分配失败时由作用域内的所有权管理释放缓冲区。
+对象集使用原生 STL 操作。未重新引入原版插件兼容性。
 
-The focused regression is `Code/Tests/object_drawer_occlusion_runtime.cmd`.
-It is an MSVC x86, C++14, native-plugin, `DEDICATED=0` executable with a strict link
-(no `/FORCE`). It includes the actual drawer implementation and narrow test-only
-object, geometry, view and event collaborators; unsupported fixture calls abort.
+<a id="validation-and-remaining-work"></a>
 
-- Production drawer fixture: **111/111 checks passed**, strict link. This includes
-  the actual `updateVisible` and `draw` calls, hidden/exposed/tangent/straddling
-  objects, missing geometry, both precision modes, translated cameras, both edge
-  windings, multiple volumes, repeated frames, survivor order, and teardown
-  ordering/allocation balance. A test-only baseline using the previous source
-  fails five public-path checks and emits the old skipped-occlusion diagnostics.
-- Existing stock occluder-loader fixture: **95 files, zero failures and zero edge
-  errors**. That older fixture uses `/FORCE:UNRESOLVED`; it validates the loader's
-  records, not the complete rendering path.
-- Isolated native renderer: **126/126 translation units compiled**, strict DLL link
-  and native ABI/import checks passed. The changed translation units and link
-  produced no warnings. This is renderer build validation, not a full client
-  executable link or gameplay run.
+## 验证与剩余工作
 
-The changed files are `Geom/ObjectDrawer.cpp` (builder, cull and cleanup),
-`Geom/ObjectDrawer.h` (nonvirtual destructor declaration and storage contract),
-`Geom/ModuleGeom.cpp` (retired fallback comment), the two focused test files,
-and this note. The renderer-private header is included by ObjectDrawer.cpp and
-RendDX9/BF2Render.cpp; it does not enter the dedicated or client executable images.
+专项回归检查为 `Code/Tests/object_drawer_occlusion_runtime.cmd`。
+这是 MSVC x86、C++14、原生插件、`DEDICATED=0` 的可执行程序，严格链接（不使用 `/FORCE`）。
+包含真实绘制器实现及范围有限的测试专用对象、几何体、视图和事件协作对象。
+调用夹具不支持的方法会中止。
 
-Reproduce the focused check from the repository root:
+- 正式绘制器夹具严格链接，**111/111 项检查通过**。覆盖真实的 `updateVisible` 和 `draw` 调用，
+  隐藏、露出、相切及跨越平面的对象，缺失几何体，两种精度模式，平移后的相机，
+  两种边绕序，多个遮挡体，连续多帧，保留对象顺序以及析构顺序和分配释放平衡。
+  使用旧版源码的测试专用基准有五项公开路径检查失败，并发出旧版跳过遮挡剔除的诊断。
+- 原有的原版遮挡物加载器夹具检查了 **95 个文件，零失败、零边错误**。
+  该旧夹具使用 `/FORCE:UNRESOLVED`，只能验证加载器记录，未覆盖完整渲染路径。
+- 独立原生渲染器 **126/126 个编译单元编译成功**，严格 DLL 链接及原生 ABI 和导入检查通过。
+  改动的编译单元和链接均无警告。此项验证渲染器构建，未链接完整客户端可执行文件或运行游戏。
+
+改动文件包括 `Geom/ObjectDrawer.cpp`（构建、剔除及清理）、`Geom/ObjectDrawer.h`（非虚析构函数声明和存储契约）、
+`Geom/ModuleGeom.cpp`（移除过时的回退注释）、两个专项测试文件和本文。
+渲染器私有头文件由 ObjectDrawer.cpp 与 RendDX9/BF2Render.cpp 包含，不进入专用服务器或客户端可执行映像。
+
+从仓库根目录运行以下命令可复现专项检查。
 
 ```powershell
 $env:BF2_BUILD_OUT = "$PWD\Code\Build\obj_occlusion_check"
@@ -115,69 +98,51 @@ cmd /c Code\Tests\object_drawer_occlusion_runtime.cmd
 Remove-Item Env:BF2_BUILD_OUT
 ```
 
-The local validation artifacts are under
-`Code/Build/obj_culling_recovery_tests/production`,
-`Code/Build/obj_culling_stock_occluders`, and
-`Code/Build/obj_culling_renderer`. The separately built native DLL is
-`Code/Build/bin_culling_renderer/RendDX9.dll`.
-The validated DLL and matching PDB were also staged beside the normal client in
-`cmake-build-debug/bin_client`; both hashes match the isolated build. Reference
-game files were not modified.
+本地验证产物位于 `Code/Build/obj_culling_recovery_tests/production`、`Code/Build/obj_culling_stock_occluders` 及 `Code/Build/obj_culling_renderer` 下。
+单独构建的原生 DLL 为 `Code/Build/bin_culling_renderer/RendDX9.dll`。
+已验证的 DLL 及配套 PDB 也暂存在 `cmake-build-debug/bin_client` 中的常规客户端旁，两者哈希均与独立构建相符。
+参考游戏文件未改动。
 
-The `RW-objectdrawer-occluders` report-and-continue fallback is removed; the
-covered builder and cull path are enabled. Other ObjectDrawer boundaries remain:
-the optional `+0x88` pass (`100F8750`), slots `+0x1C/+0x20`, the unresolved
-ECCore event payload, and the separate first-frame census marker. This change does
-not claim to complete those paths.
+已移除 `RW-objectdrawer-occluders` 的报告后继续执行回退逻辑，启用了已覆盖的构建器及剔除路径。
+其他 ObjectDrawer 边界仍保留，包括可选的 `+0x88` 阶段（`100F8750`）、槽位 `+0x1C/+0x20`、
+未解决的 ECCore 事件载荷及独立的首帧统计标记。此次未声称完成这些路径。
 
-No live gameplay or before/after frame-time measurement is established by these
-tests. Existing renderer traces perform synchronous logging, normal Debug engine
-objects are unoptimized, and renderer wall time includes GPU waits. To attribute
-the remaining slowdown, compare stationary sparse/dense camera headings with the
-same map, view position, resolution, settings and build, and inspect CPU/GPU samples.
-Do not enable frontier-backed profiling overlays as though they were complete.
-Any agent-run server session must explicitly use an unused port other than 16567.
+这些测试未验证实际游戏，也没有测量改动前后帧耗时。
+现有渲染器跟踪会同步写日志，常规 Debug 引擎目标文件未经优化，渲染器实际耗时还包含 GPU 等待。
+为定位剩余的性能下降，应使用同一地图、视点位置、分辨率、设置和构建版本，
+固定相机分别朝向稀疏与密集场景进行对比，并检查 CPU/GPU 采样。
+不得将依赖未实现边界的性能分析叠加层当成完整功能启用。
+任何代理运行的服务器会话都必须显式使用 16567 以外的空闲端口。
 
-## Native culling-debug gate
+<a id="native-culling-debug-gate"></a>
 
-The newly active culling pass exposed a stale retail-offset read in
-`RendDX9/BF2Render.cpp`: renderFrame tested byte `0x70` of ObjectDrawer to enable
-the unfinished `Culled:` overlay. With the two native twelve-byte object vectors,
-the actual debug flag is at `0x68`; `0x70` is the noncollision culled-object
-counter. Removing an object therefore falsely selected the overlay frontier.
+## 原生剔除调试开关
 
-Directly inspected original PE instructions at `10030A66–10030A74` load
-ObjectDrawer and test its retail debug byte at `+0x70` before calling `10029BB0`.
-The constructor at `100F9130` clears EBX at `100F9153` and stores BL into that
-byte at `100F91D0`. These are the same verified renderer image identified above.
-The correction uses a named, nonvirtual `isCullingDebugEnabled()` query of that
-flag, preserving the existing null guard. The query adds no storage or vtable
-slot and changes no ABI, packet or file format.
+新启用的剔除阶段暴露出 `RendDX9/BF2Render.cpp` 中一处沿用原版偏移的过时读取。
+renderFrame 通过检查 ObjectDrawer 的 `0x70` 字节来启用未完成的 `Culled:` 叠加层。
+使用两个原生的 12 字节对象向量时，实际调试标志位于 `0x68`，
+`0x70` 则是被剔除的无碰撞对象计数器。因此，剔除一个对象就会误入叠加层的未实现边界。
 
-The overlay body remains a named frontier when its actual flag is enabled;
-this correction does not implement or suppress the optional overlay. The source
-audit found no production writer of that flag beyond constructor initialization.
-Other ObjectDrawer consumers use its existing virtual query slots and have no
-matching raw member-offset read.
+直接检查原版 PE 的 `10030A66–10030A74` 指令可见，先加载 ObjectDrawer，在调用前检查其原版偏移 `+0x70` 处的调试字节，
+再调用 `10029BB0`。构造函数 `100F9130` 在 `100F9153` 将 EBX 清零，在 `100F91D0` 将 BL 存入该字节。
+这些证据来自上文同一份已核实的渲染器映像。
+修正改用具名非虚方法 `isCullingDebugEnabled()` 查询该标志，保留已有判空条件。
+该查询不增加存储或虚表槽位，不改变 ABI、数据包或文件格式。
 
-The isolated build under `Code/Build/obj_culled_overlay_renderer` passed all
-126 translation units, strict linking and native ABI/import checks. Its compiled
-BF2Render code calls the flag query, whose instructions read native byte `+0x68`;
-the enabled branch still reaches the frontier. The existing `RaShader`
-class/struct warning in BF2Render also occurs in the preceding builds; the
-ObjectDrawer compilation and link were clean.
+启用真正的标志时，叠加层实现仍是具名的未实现边界。此次未实现或屏蔽可选叠加层。
+源码审计发现正式代码中只有构造函数初始化时写入该标志。
+其他 ObjectDrawer 使用方通过现有虚查询槽位访问，没有类似的原始成员偏移读取。
 
-The extended strict occlusion fixture passed **128/128 checks** under
-`Code/Build/obj_culled_overlay_tests`. After actual `draw()` culls one object,
-the legacy byte read is nonzero while the production flag query remains false.
-Additional cases verify counts 0, 1, 255, 256 and 257 cannot select the overlay,
-and explicitly setting and clearing its flag controls the query independently.
-This is a component regression plus inspection of the compiled renderer gate;
-it does not run the full renderFrame loop or a joined game session.
+`Code/Build/obj_culled_overlay_renderer` 下的独立构建通过全部 126 个编译单元、严格链接及原生 ABI 和导入检查。
+编译后的 BF2Render 代码调用标志查询方法，其指令读取原生偏移 `+0x68` 处的字节。
+启用分支仍会到达未实现边界。BF2Render 中现有的 `RaShader` 类和结构体声明警告也见于先前构建。
+ObjectDrawer 的编译及链接无警告。
 
-The corrected DLL and PDB from `Code/Build/bin_culled_overlay_renderer` were
-staged beside the normal client in `cmake-build-debug/bin_client`; both hashes
-match. The DLL SHA-256 is
-`1568d8d5ef811255afd344b591503f8b539dd814711b1b8054f996627713e892`.
-The source changes for this gate are `RendDX9/BF2Render.cpp`,
-`Geom/ObjectDrawer.h`, the existing occlusion fixture and this note.
+扩展后的严格链接遮挡夹具在 `Code/Build/obj_culled_overlay_tests` 下通过 **128/128 项检查**。
+实际的 `draw()` 剔除一个对象后，按旧偏移读取的字节非零，而正式标志查询仍为假。
+其他用例验证计数为 0、1、255、256、257 时均不会启用叠加层，且显式设置和清除标志可独立控制查询结果。
+验证范围为组件回归及编译后的渲染器开关检查，未运行完整 renderFrame 循环或已加入游戏的会话。
+
+`Code/Build/bin_culled_overlay_renderer` 中修正后的 DLL 和 PDB 已暂存至 `cmake-build-debug/bin_client` 中的常规客户端旁，两者哈希均相符。
+DLL 的 SHA-256 为 `1568d8d5ef811255afd344b591503f8b539dd814711b1b8054f996627713e892`。
+此开关的源码改动涉及 `RendDX9/BF2Render.cpp`、`Geom/ObjectDrawer.h`、现有遮挡夹具及本文。

@@ -1,25 +1,25 @@
-# D3D9 and D3DX source inventory
+# D3D9 与 D3DX 源码清单
 
-[CHOSEN, not recovered] Read-only planning tool for the owner-requested macOS port. This inventories current source, not recovered binary behavior or executed paths.
+[CHOSEN, not recovered] 这是为仓库所有者要求的 macOS 移植提供规划依据的只读工具。清单记录当前源码，不用于证明二进制行为已还原或路径已经执行。
 
-Reproduce from the repository root: `python3 tools/macos/d3d9_inventory.py`. Python 3 standard library only; no SDK, compiler, game content or network required. Outputs are deterministic (no timestamps); `out/inventory/manifest.json` records input hashes. CSV arguments preserve the full whitespace-normalized source expression, including numeric literals, casts and enum names. Additional CSV columns preserve receiver, dispatch kind and scope.
+在仓库根目录运行 `python3 tools/macos/d3d9_inventory.py` 即可复现。只需 Python 3 标准库，无需 SDK、编译器、游戏内容或网络。输出可重复生成，不含时间戳。`out/inventory/manifest.json` 记录输入哈希。CSV 中的参数保留统一空白格式后的完整源码表达式，包括数字字面量、类型转换和枚举名。其他列保留接收对象、分发方式和范围。
 
-## Scope and interpretation
+## 范围与解读方式
 
-Requested trees: `Code/BF2/RendDX9/`, `Code/BF2/Geom/`, `Code/BF2/GeomMisc/`, `Code/BF2/RendMisc/`, `Code/RendDX9Abi/`. Headers/inline bodies and inactive Windows/editor arms are included once per lexical site. TextureAtlasBuilder is included by the requested directory scope but is a separate DLL; its sites must not be mistaken for current RendDX9.dll imports. Image manifests: `Code/Build/renddx9.cmd`, `Code/Build/textureatlasbuilder.cmd`, and `BF2_RENDDX9_STATIC_SOURCES` in `CMakeLists.txt`. Other files under `Code/` naming D3D/D3DX types are scanned and reported separately; these include editor, tests and vendors.
+本次指定的目录树包括 `Code/BF2/RendDX9/`, `Code/BF2/Geom/`, `Code/BF2/GeomMisc/`, `Code/BF2/RendMisc/`, `Code/RendDX9Abi/`。头文件、内联函数体和未生效的 Windows 或编辑器分支按源码位置各计一次。TextureAtlasBuilder 也在指定目录中，但它是独立的 DLL，其中的调用点不能算作当前 RendDX9.dll 的导入项。各映像的清单见 `Code/Build/renddx9.cmd`、`Code/Build/textureatlasbuilder.cmd` 和 `CMakeLists.txt` 中的 `BF2_RENDDX9_STATIC_SOURCES`。另外单独扫描和列出 `Code/` 中其他提及 D3D/D3DX 类型的文件，涵盖编辑器、测试和第三方代码。
 
-The scanner strips comments/strings for matching, balances parentheses/indexing, recognizes typed declarations, explicit casts, unambiguous member names and function returns. Unambiguous cross-file declarations are lexical evidence, not compiler-verified overload resolution. No interface is guessed solely from a method name. Candidate COM-method names with unknown receivers are retained as `unresolved` (some may be engine methods). `IUnknown` calls preserve the declared type; they do not establish which D3D resource is held. D3DX slot adapters and immediate named/raw CommitChanges dispatches are included. Dynamic slot dispatch is retained unresolved; template fan-out is counted at its physical dispatch body, not once per instantiation. This is a lexical inventory, not proof that arbitrary aliasing/macros/raw vtables contain no additional GPU calls.
+扫描器先去除注释和字符串，再配对圆括号和索引括号，识别类型声明、显式转换、无歧义的成员名及函数返回值。跨文件声明即使无歧义，也只提供词法证据，重载解析未经编译器验证。不会仅凭方法名猜测接口。接收对象未知的候选 COM 方法保留为 `unresolved`，其中可能有引擎方法。`IUnknown` 调用保留声明类型，无法据此确定实际持有的 D3D 资源。统计包含 D3DX 槽位适配器和通过名称或原始槽位直接分发的 CommitChanges。动态槽位分发保留为未解析。模板在实际分发函数体处计数，各实例不重复统计。词法清单无法排除任意别名、宏或原始虚表中另有 GPU 调用的可能。
 
-**Requested-tree totals: 833 calls; 520 D3D9/candidates, 313 D3DX; 12 unresolved.** Outside scope: 668 calls/candidates. Scanned 304 files.
+**指定目录树共 833 次调用，其中 520 次为 D3D9 调用或候选，313 次为 D3DX 调用，12 次未解析。** 范围外有 668 次调用或候选。已扫描 304 个文件。
 
-| Image partition within requested trees | Sites |
+| 指定目录树内按映像划分 | 位置数 |
 | --- | --- |
-| RendDX9 source/header/inline sites | 797 |
-| TextureAtlasBuilder sibling DLL | 36 |
+| RendDX9 源文件、头文件及内联代码中的位置 | 797 |
+| 同级 DLL TextureAtlasBuilder | 36 |
 
-## Totals by interface
+## 按接口统计
 
-| Interface | Sites |
+| 接口 | 位置数 |
 | --- | --- |
 | IDirect3DSurface9 | 196 |
 | ID3DXEffect | 142 |
@@ -46,11 +46,11 @@ The scanner strips comments/strings for matching, balances parentheses/indexing,
 | IDirect3DSwapChain9 | 2 |
 | D3D9 free | 1 |
 
-No direct calls were found on `IDirect3DStateBlock9`, `IDirect3DVertexShader9`, `IDirect3DVolume9`, `ID3DXFont` or `ID3DXSprite`. Shader creation/binding and generic IUnknown releases still belong to the seam; zero direct calls does not mean a resource type is absent.
+没有发现对 `IDirect3DStateBlock9`、`IDirect3DVertexShader9`、`IDirect3DVolume9`、`ID3DXFont` 或 `ID3DXSprite` 的直接调用。着色器的创建、绑定以及通用 IUnknown 释放仍属于适配边界。没有直接调用并不意味着不存在这类资源。
 
-## Totals by method name
+## 按方法名统计
 
-| Method | Sites |
+| 方法 | 位置数 |
 | --- | --- |
 | Release | 214 |
 | LockRect | 44 |
@@ -220,9 +220,9 @@ No direct calls were found on `IDirect3DStateBlock9`, `IDirect3DVertexShader9`, 
 | UnlockVertexBuffer | 1 |
 | ValidateTechnique | 1 |
 
-## Totals by interface and method
+## 按接口和方法统计
 
-| Interface::method | Sites |
+| 接口::方法 | 位置数 |
 | --- | --- |
 | IDirect3DSurface9::Release | 104 |
 | IDirect3DSurface9::LockRect | 40 |
@@ -442,13 +442,13 @@ No direct calls were found on `IDirect3DStateBlock9`, `IDirect3DVertexShader9`, 
 | IDirect3DVolumeTexture9::UnlockBox | 1 |
 | unresolved::GetBackBuffer | 1 |
 
-## State, format and other seam constants
+## 状态、格式及其他适配边界常量
 
-Counts below are code-token occurrences in the requested trees, including tables, declarations and non-COM wrapper calls. They are not runtime state-change counts. Each occurrence and source line is in `d3d9_constants.csv`; numeric/variable arguments remain in call CSVs. Do not drop numeric state IDs or vendor FOURCC values merely because they have no enum spelling. The supplementary `d3d9_wrapper_calls.csv` preserves arguments at the existing engine state/draw/lock forwarding helpers (excluded from COM totals), where many numeric state IDs, flags and primitive types originate.
+以下统计指定目录树内代码记号的出现次数，涵盖表格、声明及非 COM 包装调用。运行时的状态切换次数另计。`d3d9_constants.csv` 记录每次出现的位置和源码行，调用 CSV 保留数值或变量参数。不得因缺少枚举名称而丢弃数字状态 ID 或厂商 FOURCC 值。补充文件 `d3d9_wrapper_calls.csv` 保留引擎现有的状态、绘制和锁定转发辅助函数处的参数（不计入 COM 总数）。许多数值状态 ID、标志和图元类型来自这些位置。
 
-### Render states
+### 渲染状态
 
-| Token | Occurrences |
+| 记号 | 出现次数 |
 | --- | --- |
 | D3DRS_MULTISAMPLEANTIALIAS | 4 |
 | D3DRS_STENCILENABLE | 3 |
@@ -462,9 +462,9 @@ Counts below are code-token occurrences in the requested trees, including tables
 | D3DRS_CULLMODE | 1 |
 | D3DRS_ZENABLE | 1 |
 
-### Formats
+### 格式
 
-| Token | Occurrences |
+| 记号 | 出现次数 |
 | --- | --- |
 | D3DFMT_A8R8G8B8 | 28 |
 | D3DFMT_X8R8G8B8 | 14 |
@@ -519,51 +519,51 @@ Counts below are code-token occurrences in the requested trees, including tables
 | D3DFMT_D24X8 | 1 |
 | D3DFMT_D32 | 1 |
 
-### Sampler states
+### 采样器状态
 
-| Token | Occurrences |
+| 记号 | 出现次数 |
 | --- | --- |
 
-### Texture-stage states
+### 纹理阶段状态
 
-| Token | Occurrences |
+| 记号 | 出现次数 |
 | --- | --- |
 | D3DTSS_TEXTURETRANSFORMFLAGS | 1 |
 
-### Pools
+### 内存池
 
-| Token | Occurrences |
+| 记号 | 出现次数 |
 | --- | --- |
 | D3DPOOL_SYSTEMMEM | 7 |
 | D3DPOOL_MANAGED | 6 |
 | D3DPOOL_DEFAULT | 1 |
 
-### Usage
+### 用法
 
-| Token | Occurrences |
+| 记号 | 出现次数 |
 | --- | --- |
 | D3DUSAGE_RENDERTARGET | 11 |
 | D3DUSAGE_WRITEONLY | 8 |
 | D3DUSAGE_DEPTHSTENCIL | 4 |
 | D3DUSAGE_DYNAMIC | 1 |
 
-### Locks
+### 锁定
 
-| Token | Occurrences |
+| 记号 | 出现次数 |
 | --- | --- |
 | D3DLOCK_READONLY | 5 |
 | D3DLOCK_DISCARD | 3 |
 
-### Primitive types
+### 图元类型
 
-| Token | Occurrences |
+| 记号 | 出现次数 |
 | --- | --- |
 | D3DPT_TRIANGLELIST | 17 |
 | D3DPT_TRIANGLEFAN | 1 |
 
-### Declaration types
+### 声明类型
 
-| Token | Occurrences |
+| 记号 | 出现次数 |
 | --- | --- |
 | D3DDECLTYPE_FLOAT2 | 10 |
 | D3DDECLTYPE_FLOAT3 | 7 |
@@ -574,9 +574,9 @@ Counts below are code-token occurrences in the requested trees, including tables
 | D3DDECLTYPE_FLOAT1 | 1 |
 | D3DDECLTYPE_FLOAT4 | 1 |
 
-### Declaration usages
+### 声明用途
 
-| Token | Occurrences |
+| 记号 | 出现次数 |
 | --- | --- |
 | D3DDECLUSAGE_TEXCOORD | 14 |
 | D3DDECLUSAGE_POSITION | 13 |
@@ -585,11 +585,11 @@ Counts below are code-token occurrences in the requested trees, including tables
 | D3DDECLUSAGE_BINORMAL | 1 |
 | D3DDECLUSAGE_COLOR | 1 |
 
-## D3DX groups
+## D3DX 分组
 
-### texture loading (40 sites)
+### 纹理加载（40 个位置）
 
-| Method | Sites |
+| 方法 | 位置数 |
 | --- | --- |
 | D3DX free::D3DXLoadSurfaceFromSurface | 14 |
 | D3DX free::D3DXCreateTexture | 6 |
@@ -604,9 +604,9 @@ Counts below are code-token occurrences in the requested trees, including tables
 | D3DX free::D3DXFillTexture | 1 |
 | D3DX free::D3DXGetImageInfoFromFileA | 1 |
 
-### math (21 sites)
+### 数学（21 个位置）
 
-| Method | Sites |
+| 方法 | 位置数 |
 | --- | --- |
 | D3DX free::D3DXFloat32To16Array | 10 |
 | D3DX free::D3DXMatrixMultiply | 3 |
@@ -616,9 +616,9 @@ Counts below are code-token occurrences in the requested trees, including tables
 | D3DX free::D3DXMatrixLookAtLH | 1 |
 | D3DX free::D3DXMatrixTranspose | 1 |
 
-### mesh (57 sites)
+### 网格（57 个位置）
 
-| Method | Sites |
+| 方法 | 位置数 |
 | --- | --- |
 | ID3DXMesh::Release | 10 |
 | ID3DXMesh::GetNumFaces | 7 |
@@ -640,9 +640,9 @@ Counts below are code-token occurrences in the requested trees, including tables
 | ID3DXMesh::OptimizeInplace | 1 |
 | ID3DXMesh::UnlockVertexBuffer | 1 |
 
-### effect (158 sites)
+### 效果（158 个位置）
 
-| Method | Sites |
+| 方法 | 位置数 |
 | --- | --- |
 | ID3DXEffect::SetTexture | 10 |
 | ID3DXEffect::SetTechnique | 7 |
@@ -695,14 +695,14 @@ Counts below are code-token occurrences in the requested trees, including tables
 | ID3DXEffectCompiler::GetString | 1 |
 | ID3DXEffectCompiler::Release | 1 |
 
-### font/sprite (0 sites)
+### 字体及精灵（0 个位置）
 
-| Method | Sites |
+| 方法 | 位置数 |
 | --- | --- |
 
-### other (37 sites)
+### 其他（37 个位置）
 
-| Method | Sites |
+| 方法 | 位置数 |
 | --- | --- |
 | ID3DXBuffer::GetBufferPointer | 12 |
 | ID3DXBuffer::Release | 5 |
@@ -718,9 +718,9 @@ Counts below are code-token occurrences in the requested trees, including tables
 | ID3DXInclude::Open | 1 |
 | ID3DXRenderToSurface::BeginScene | 1 |
 
-## Top files
+## 调用点最多的文件
 
-| File | Sites |
+| 文件 | 位置数 |
 | --- | --- |
 | Code/BF2/Geom/QuadPatchEditable.cpp | 79 |
 | Code/BF2/Geom/XpLightManager.cpp | 59 |
@@ -748,13 +748,13 @@ Counts below are code-token occurrences in the requested trees, including tables
 | Code/BF2/RendDX9/Ra/RaStreamDataEditable.cpp | 10 |
 | Code/BF2/RendDX9/QueryManager.cpp | 7 |
 
-## Raw pointer crossings
+## 跨边界的原始指针
 
-These declarations are migration boundaries, not a claim that every one is exported. The exhaustive `d3d9_crossings.csv` includes parameters, returns, storage, annotated opaque fields, all void-pointer member candidates and pointer overlays. Header interfaces are visible beyond their owning TU; private TU structs and offset views still require a consistent resource representation. Opaque candidates include engine pointers and vtables: they require owner review and are not all GPU resources. Integer-encoded pointer storage cannot be exhaustively typed lexically.
+这些声明标示了移植边界，是否逐一导出仍需确认。完整的 `d3d9_crossings.csv` 包括参数、返回值、存储位置、带注释的不透明字段、所有空类型指针成员候选和指针叠加视图。头文件中的接口在所属翻译单元之外可见。翻译单元私有结构和偏移视图仍须统一资源表示。不透明候选包括引擎指针和虚表，需要负责人审查，不能一律视为 GPU 资源。通过整数编码存储的指针无法仅靠词法分析穷尽其类型。
 
-The main shared contracts are `EngineTexture::baseTexture` and `TextureLockRecord::staging` in `RendDX9/Texture.h`, `RendDX9Base::d3d9/device` and typed state/buffer helper parameters in `RendDX9/RendDX9Base.h`, and the `RaStreamDataEditable` vertex/index buffer fields. TU-private crossings include `VertexBuffer::buffer`, `IndexBuffer::buffer`, vertex declarations, queries, render/depth surfaces, and the opaque compiled-effect handles. `StateManager::streamVB`, `indices`, `vertexDecl`, `vertexShader` and `pixelShader` are void-pointer resource mirrors; its texture `StateCell` values carry raw texture references through integer words (see `blockCopyTextureRef` and the reset/pop walks). A Windows backend must preserve those reference operations before any Metal representation change. `IRenderer` and `IRenderView` have unresolved positional slots; their declarations alone do not prove an absence of additional opaque crossings. `RendDX9Base.h::renderDevice()` also returns the device as `void*`; this opaque helper return must migrate with its typed/cast callers.
+主要共享约定包括 `RendDX9/Texture.h` 中的 `EngineTexture::baseTexture` 和 `TextureLockRecord::staging`、`RendDX9/RendDX9Base.h` 中的 `RendDX9Base::d3d9/device` 及带类型的状态和缓冲区辅助函数参数，以及 `RaStreamDataEditable` 的顶点和索引缓冲区字段。翻译单元内部的边界包括 `VertexBuffer::buffer`、`IndexBuffer::buffer`、顶点声明、查询、渲染表面和深度表面，以及已编译效果的不透明句柄。`StateManager::streamVB`、`indices`、`vertexDecl`、`vertexShader` 和 `pixelShader` 用 void 指针保存资源镜像。纹理的 `StateCell` 值通过整数字存储原始纹理引用（见 `blockCopyTextureRef` 及重置和弹栈遍历）。更改 Metal 资源表示之前，Windows 后端必须保留这些引用操作。`IRenderer` 和 `IRenderView` 仍有按位置标识的未解析槽位，仅凭声明无法排除其他不透明的跨界引用。`RendDX9Base.h::renderDevice()` 也以 `void*` 返回设备。该辅助函数的不透明返回值须与带类型或执行转换的调用方一起迁移。
 
-| Location | Type | Name / kind | Source |
+| 位置 | 类型 | 名称 / 类别 | 源码 |
 | --- | --- | --- | --- |
 | Code/BF2/Geom/BundledMesh.cpp:34 | opaque; see annotation | annotated opaque storage | void* effectD3dxHandle(void* effect); // Effect.cpp - the wrapper's +0x08 ID3DXEffect* |
 | Code/BF2/Geom/BundledMeshTemplate.cpp:41 | IDirect3DVertexBuffer9 | vertexBufferD3D | IDirect3DVertexBuffer9* vertexBufferD3D(void* wrapper); |
@@ -1193,85 +1193,85 @@ The main shared contracts are `EngineTexture::baseTexture` and `TextureLockRecor
 | Code/BF2/RendMisc/EnvMapSystem/EnvMapManager.cpp:290 | IDirect3DSurface9 | destination | IDirect3DSurface9* const destination= |
 | Code/BF2/RendMisc/EnvMapSystem/EnvMapManager.cpp:292 | IDirect3DSurface9 | source | IDirect3DSurface9* const source=dx9rend::textureGetLevelSurface(target,0u,face); |
 
-Additional untyped member candidates (including the state mirrors named above) are listed in `d3d9_crossings.csv` with kind `opaque member candidate`.
+其他未标明类型的成员候选（包括上文的状态镜像）在 `d3d9_crossings.csv` 中列为 `opaque member candidate`。
 
-## Additional source files outside the requested trees
+## 指定目录树之外的其他源文件
 
-| File | Calls/candidates | Role |
+| 文件 | 调用或候选 | 用途 |
 | --- | --- | --- |
-| Code/BF2/External/gameswf/gameswf_render_handler_d3d.cpp | 142 | vendor |
-| Code/BF2/External/gameswf/gameswf_render_handler_xbox.cpp | 10 | vendor |
-| Code/BF2/External/imgui/backends/imgui_impl_dx9.cpp | 111 | vendor |
-| Code/BF2/External/imgui/backends/imgui_impl_dx9.h | 0 | vendor |
-| Code/BF2/Platform/Gfx/D3D9Subset.h | 0 | engine/shared |
-| Code/BF2/Platform/Gfx/D3DX9Subset.h | 0 | engine/shared |
-| Code/BF2/Platform/Gfx/Metal/Device.cpp | 11 | engine/shared |
-| Code/BF2/Platform/Gfx/Metal/DeviceFrontiers.inc | 0 | engine/shared |
-| Code/BF2/Platform/Gfx/Metal/DeviceResources.inc | 8 | engine/shared |
-| Code/BF2/Platform/Gfx/Metal/DeviceState.inc | 0 | engine/shared |
-| Code/BF2/Platform/Gfx/Metal/Frontiers.cpp | 0 | engine/shared |
-| Code/BF2/Platform/Gfx/Metal/Resources.inc | 8 | engine/shared |
-| Code/BF2/Platform/Gfx/Metal/StateCache.inc | 0 | engine/shared |
-| Code/Build/textureatlas_diff/host.cpp | 3 | test/tool |
-| Code/Tests/buffer_manager_collect_runtime.cpp | 0 | test/tool |
-| Code/Tests/effect_stock_d3d_runtime.cpp | 35 | test/tool |
-| Code/Tests/env_map_runtime.cpp | 0 | test/tool |
-| Code/Tests/fsmovie_d3d_runtime.cpp | 23 | test/tool |
-| Code/Tests/light_manager_runtime.cpp | 2 | test/tool |
-| Code/Tests/macos_metal_device/groups.inc | 192 | test/tool |
-| Code/Tests/macos_metal_device/main.cpp | 59 | test/tool |
-| Code/Tests/particle_renderer_fixture_support.h | 0 | test/tool |
-| Code/Tests/quad_drawer_states_runtime.cpp | 0 | test/tool |
-| Code/Tests/renddx9_detail_helpers_runtime.cpp | 0 | test/tool |
-| Code/Tests/resource_manager_lifecycle_runtime.cpp | 0 | test/tool |
-| Code/Tests/road_objects_runtime.cpp | 0 | test/tool |
-| Code/Tests/video_bink_d3d_runtime.cpp | 10 | test/tool |
-| Code/Tools/BF2Editor/App/EditorApp.cpp | 2 | test/tool |
-| Code/Tools/BF2Editor/App/EngineHost.cpp | 4 | test/tool |
-| Code/Tools/BF2Editor/App/EngineHost.h | 0 | test/tool |
-| Code/Tools/BF2Editor/App/FrameCapture.cpp | 8 | test/tool |
-| Code/Tools/BF2Editor/App/FrameCapture.h | 0 | test/tool |
-| Code/Tools/BF2Editor/App/FrozenFrame.cpp | 9 | test/tool |
-| Code/Tools/BF2Editor/App/FrozenFrame.h | 0 | test/tool |
-| Code/Tools/BF2Editor/App/ImGuiHost.cpp | 0 | test/tool |
-| Code/Tools/BF2Editor/App/ImGuiHost.h | 0 | test/tool |
-| Code/Tools/BF2Editor/App/MinimapPanel.cpp | 4 | test/tool |
-| Code/Tools/BF2Editor/App/MinimapPanel.h | 0 | test/tool |
-| Code/Tools/BF2Editor/App/SceneOverlay.cpp | 1 | test/tool |
-| Code/Tools/BF2Editor/App/SceneOverlay.h | 0 | test/tool |
-| Code/Tools/BF2Editor/App/TexturePalette.cpp | 5 | test/tool |
-| Code/Tools/BF2Editor/App/TexturePalette.h | 0 | test/tool |
-| Code/Tools/BF2Editor/App/ViewRecorder.cpp | 21 | test/tool |
-| Code/Tools/BF2Editor/App/ViewRecorder.h | 0 | test/tool |
+| Code/BF2/External/gameswf/gameswf_render_handler_d3d.cpp | 142 | 第三方 |
+| Code/BF2/External/gameswf/gameswf_render_handler_xbox.cpp | 10 | 第三方 |
+| Code/BF2/External/imgui/backends/imgui_impl_dx9.cpp | 111 | 第三方 |
+| Code/BF2/External/imgui/backends/imgui_impl_dx9.h | 0 | 第三方 |
+| Code/BF2/Platform/Gfx/D3D9Subset.h | 0 | 引擎或共享代码 |
+| Code/BF2/Platform/Gfx/D3DX9Subset.h | 0 | 引擎或共享代码 |
+| Code/BF2/Platform/Gfx/Metal/Device.cpp | 11 | 引擎或共享代码 |
+| Code/BF2/Platform/Gfx/Metal/DeviceFrontiers.inc | 0 | 引擎或共享代码 |
+| Code/BF2/Platform/Gfx/Metal/DeviceResources.inc | 8 | 引擎或共享代码 |
+| Code/BF2/Platform/Gfx/Metal/DeviceState.inc | 0 | 引擎或共享代码 |
+| Code/BF2/Platform/Gfx/Metal/Frontiers.cpp | 0 | 引擎或共享代码 |
+| Code/BF2/Platform/Gfx/Metal/Resources.inc | 8 | 引擎或共享代码 |
+| Code/BF2/Platform/Gfx/Metal/StateCache.inc | 0 | 引擎或共享代码 |
+| Code/Build/textureatlas_diff/host.cpp | 3 | 测试或工具 |
+| Code/Tests/buffer_manager_collect_runtime.cpp | 0 | 测试或工具 |
+| Code/Tests/effect_stock_d3d_runtime.cpp | 35 | 测试或工具 |
+| Code/Tests/env_map_runtime.cpp | 0 | 测试或工具 |
+| Code/Tests/fsmovie_d3d_runtime.cpp | 23 | 测试或工具 |
+| Code/Tests/light_manager_runtime.cpp | 2 | 测试或工具 |
+| Code/Tests/macos_metal_device/groups.inc | 192 | 测试或工具 |
+| Code/Tests/macos_metal_device/main.cpp | 59 | 测试或工具 |
+| Code/Tests/particle_renderer_fixture_support.h | 0 | 测试或工具 |
+| Code/Tests/quad_drawer_states_runtime.cpp | 0 | 测试或工具 |
+| Code/Tests/renddx9_detail_helpers_runtime.cpp | 0 | 测试或工具 |
+| Code/Tests/resource_manager_lifecycle_runtime.cpp | 0 | 测试或工具 |
+| Code/Tests/road_objects_runtime.cpp | 0 | 测试或工具 |
+| Code/Tests/video_bink_d3d_runtime.cpp | 10 | 测试或工具 |
+| Code/Tools/BF2Editor/App/EditorApp.cpp | 2 | 测试或工具 |
+| Code/Tools/BF2Editor/App/EngineHost.cpp | 4 | 测试或工具 |
+| Code/Tools/BF2Editor/App/EngineHost.h | 0 | 测试或工具 |
+| Code/Tools/BF2Editor/App/FrameCapture.cpp | 8 | 测试或工具 |
+| Code/Tools/BF2Editor/App/FrameCapture.h | 0 | 测试或工具 |
+| Code/Tools/BF2Editor/App/FrozenFrame.cpp | 9 | 测试或工具 |
+| Code/Tools/BF2Editor/App/FrozenFrame.h | 0 | 测试或工具 |
+| Code/Tools/BF2Editor/App/ImGuiHost.cpp | 0 | 测试或工具 |
+| Code/Tools/BF2Editor/App/ImGuiHost.h | 0 | 测试或工具 |
+| Code/Tools/BF2Editor/App/MinimapPanel.cpp | 4 | 测试或工具 |
+| Code/Tools/BF2Editor/App/MinimapPanel.h | 0 | 测试或工具 |
+| Code/Tools/BF2Editor/App/SceneOverlay.cpp | 1 | 测试或工具 |
+| Code/Tools/BF2Editor/App/SceneOverlay.h | 0 | 测试或工具 |
+| Code/Tools/BF2Editor/App/TexturePalette.cpp | 5 | 测试或工具 |
+| Code/Tools/BF2Editor/App/TexturePalette.h | 0 | 测试或工具 |
+| Code/Tools/BF2Editor/App/ViewRecorder.cpp | 21 | 测试或工具 |
+| Code/Tools/BF2Editor/App/ViewRecorder.h | 0 | 测试或工具 |
 
-Outside counts are excluded from all tables above; filter `scope=outside` in the two call CSVs.
+所有上表均不计入范围外的调用点。在两份调用 CSV 中按 `scope=outside` 筛选即可查看。
 
-## Proposed seam groups (proposal)
+## 建议的适配边界分组
 
-Preserve each listed call and its arguments 1:1 in a Windows D3D9 backend first. The proposed grouping is organizational; it does not authorize removing inherited COM operations, changing lifetimes, coalescing calls, changing flags, or replacing effect behavior. Metal comes after the Windows wrapper is validated.
+先在 Windows D3D9 后端中逐一保留列出的调用及参数，确保一一对应。分组仅用于组织代码，不授权移除继承的 COM 操作、修改生命周期、合并调用、更改标志或替换效果行为。验证 Windows 包装层后再处理 Metal。
 
-| Group | Exact observed methods |
+| 分组 | 实际观察到的方法 |
 | --- | --- |
-| D3DX helpers (math) | D3DX free::D3DXFloat32To16Array, D3DX free::D3DXMatrixInverse, D3DX free::D3DXMatrixLookAtLH, D3DX free::D3DXMatrixMultiply, D3DX free::D3DXMatrixOrthoLH, D3DX free::D3DXMatrixRotationZ, D3DX free::D3DXMatrixTranspose |
-| D3DX helpers (mesh) | D3DX free::D3DXComputeBoundingBox, D3DX free::D3DXComputeBoundingSphere, D3DX free::D3DXCreateBox, D3DX free::D3DXCreateCylinder, D3DX free::D3DXCreateSphere, ID3DXMesh::AddRef, ID3DXMesh::CloneMesh, ID3DXMesh::CloneMeshFVF, ID3DXMesh::GenerateAdjacency, ID3DXMesh::GetIndexBuffer, ID3DXMesh::GetNumFaces, ID3DXMesh::GetNumVertices, ID3DXMesh::GetVertexBuffer, ID3DXMesh::LockIndexBuffer, ID3DXMesh::LockVertexBuffer, ID3DXMesh::OptimizeInplace, ID3DXMesh::Release, ID3DXMesh::UnlockIndexBuffer, ID3DXMesh::UnlockVertexBuffer |
-| D3DX helpers (other) | D3DX free::D3DXAssembleShader, D3DX free::D3DXCreateBuffer, D3DX free::D3DXCreateMesh, D3DX free::D3DXCreateMeshFVF, D3DX free::D3DXGetShaderVersion, ID3DXBuffer::GetBufferPointer, ID3DXBuffer::GetBufferSize, ID3DXBuffer::Release, ID3DXInclude::Close, ID3DXInclude::Open, ID3DXRenderToSurface::BeginScene, ID3DXRenderToSurface::EndScene, ID3DXRenderToSurface::Release |
-| D3DX helpers (texture loading) | D3DX free::D3DXCreateRenderToSurface, D3DX free::D3DXCreateTexture, D3DX free::D3DXCreateTextureFromFileExA, D3DX free::D3DXCreateTextureFromFileInMemory, D3DX free::D3DXFillTexture, D3DX free::D3DXFilterTexture, D3DX free::D3DXGetImageInfoFromFileA, D3DX free::D3DXGetImageInfoFromFileInMemory, D3DX free::D3DXLoadSurfaceFromMemory, D3DX free::D3DXLoadSurfaceFromSurface, D3DX free::D3DXSaveSurfaceToFileA, D3DX free::D3DXSaveTextureToFileA |
-| declarations | IDirect3DDevice9::CreateVertexDeclaration, IDirect3DDevice9::SetVertexDeclaration, IDirect3DVertexDeclaration9::GetDeclaration |
-| draws | IDirect3DDevice9::BeginScene, IDirect3DDevice9::DrawIndexedPrimitive, IDirect3DDevice9::DrawPrimitive, IDirect3DDevice9::DrawPrimitiveUP, IDirect3DDevice9::EndScene, IDirect3DSwapChain9::Present |
-| effects | D3DX free::D3DXCreateEffect, D3DX free::D3DXCreateEffectCompiler, ID3DXEffect::AddRef, ID3DXEffect::Begin, ID3DXEffect::BeginPass, ID3DXEffect::CommitChanges, ID3DXEffect::End, ID3DXEffect::EndPass, ID3DXEffect::FindNextValidTechnique, ID3DXEffect::GetAnnotationByName, ID3DXEffect::GetBool, ID3DXEffect::GetInt, ID3DXEffect::GetIntArray, ID3DXEffect::GetParameter, ID3DXEffect::GetParameterByName, ID3DXEffect::GetParameterDesc, ID3DXEffect::GetParameterElement, ID3DXEffect::GetPass, ID3DXEffect::GetString, ID3DXEffect::GetTechnique, ID3DXEffect::GetTechniqueByName, ID3DXEffect::GetTechniqueDesc, ID3DXEffect::IsParameterUsed, ID3DXEffect::OnLostDevice, ID3DXEffect::OnResetDevice, ID3DXEffect::Release, ID3DXEffect::SetArrayRange, ID3DXEffect::SetBool, ID3DXEffect::SetBoolArray, ID3DXEffect::SetFloat, ID3DXEffect::SetFloatArray, ID3DXEffect::SetInt, ID3DXEffect::SetIntArray, ID3DXEffect::SetMatrix, ID3DXEffect::SetMatrixArray, ID3DXEffect::SetMatrixPointerArray, ID3DXEffect::SetStateManager, ID3DXEffect::SetTechnique, ID3DXEffect::SetTexture, ID3DXEffect::SetValue, ID3DXEffect::SetVector, ID3DXEffect::SetVectorArray, ID3DXEffect::ValidateTechnique, ID3DXEffectCompiler::CompileEffect, ID3DXEffectCompiler::GetAnnotationByName, ID3DXEffectCompiler::GetParameterByName, ID3DXEffectCompiler::GetParameterDesc, ID3DXEffectCompiler::GetParameterElement, ID3DXEffectCompiler::GetString, ID3DXEffectCompiler::Release |
-| lock/unlock | IDirect3DCubeTexture9::LockRect, IDirect3DCubeTexture9::UnlockRect, IDirect3DIndexBuffer9::Lock, IDirect3DIndexBuffer9::Unlock, IDirect3DSurface9::LockRect, IDirect3DSurface9::UnlockRect, IDirect3DTexture9::LockRect, IDirect3DTexture9::UnlockRect, IDirect3DVertexBuffer9::Lock, IDirect3DVertexBuffer9::Unlock, IDirect3DVolumeTexture9::LockBox, IDirect3DVolumeTexture9::UnlockBox, unresolved::Lock, unresolved::Unlock |
-| queries | IDirect3DBaseTexture9::QueryInterface, IDirect3DCubeTexture9::QueryInterface, IDirect3DDevice9::CreateQuery, IDirect3DQuery9::GetData, IDirect3DQuery9::Issue, IDirect3DQuery9::Release, IDirect3DTexture9::QueryInterface, IDirect3DVolumeTexture9::QueryInterface |
-| render targets | IDirect3DCubeTexture9::GetCubeMapSurface, IDirect3DDevice9::Clear, IDirect3DDevice9::CreateAdditionalSwapChain, IDirect3DDevice9::CreateDepthStencilSurface, IDirect3DDevice9::CreateOffscreenPlainSurface, IDirect3DDevice9::CreateRenderTarget, IDirect3DDevice9::GetBackBuffer, IDirect3DDevice9::GetDepthStencilSurface, IDirect3DDevice9::GetRenderTargetData, IDirect3DDevice9::GetSwapChain, IDirect3DDevice9::GetViewport, IDirect3DDevice9::SetDepthStencilSurface, IDirect3DDevice9::SetRenderTarget, IDirect3DDevice9::SetScissorRect, IDirect3DDevice9::SetViewport, IDirect3DDevice9::StretchRect, IDirect3DDevice9::UpdateSurface, IDirect3DTexture9::GetSurfaceLevel, unresolved::GetBackBuffer |
-| resources, lifetime and device lifecycle | D3D9 free::Direct3DCreate9, IDirect3D9::AddRef, IDirect3D9::CheckDeviceFormat, IDirect3D9::CheckDeviceMultiSampleType, IDirect3D9::CheckDeviceType, IDirect3D9::CreateDevice, IDirect3D9::EnumAdapterModes, IDirect3D9::GetAdapterCount, IDirect3D9::GetAdapterDisplayMode, IDirect3D9::GetAdapterIdentifier, IDirect3D9::GetAdapterModeCount, IDirect3D9::GetDeviceCaps, IDirect3DBaseTexture9::AddRef, IDirect3DBaseTexture9::GetType, IDirect3DBaseTexture9::PreLoad, IDirect3DBaseTexture9::Release, IDirect3DBaseTexture9::SetPriority, IDirect3DCubeTexture9::Release, IDirect3DDevice9::AddRef, IDirect3DDevice9::CreateCubeTexture, IDirect3DDevice9::CreateIndexBuffer, IDirect3DDevice9::CreatePixelShader, IDirect3DDevice9::CreateTexture, IDirect3DDevice9::CreateVertexBuffer, IDirect3DDevice9::CreateVertexShader, IDirect3DDevice9::CreateVolumeTexture, IDirect3DDevice9::GetDeviceCaps, IDirect3DDevice9::Release, IDirect3DDevice9::Reset, IDirect3DDevice9::TestCooperativeLevel, IDirect3DIndexBuffer9::AddRef, IDirect3DIndexBuffer9::GetDesc, IDirect3DIndexBuffer9::Release, IDirect3DPixelShader9::GetFunction, IDirect3DResource9::PreLoad, IDirect3DSurface9::AddRef, IDirect3DSurface9::GetDesc, IDirect3DSurface9::Release, IDirect3DTexture9::AddRef, IDirect3DTexture9::GetLevelCount, IDirect3DTexture9::GetLevelDesc, IDirect3DTexture9::Release, IDirect3DVertexBuffer9::AddRef, IDirect3DVertexBuffer9::GetDesc, IDirect3DVertexBuffer9::Release, IDirect3DVertexDeclaration9::AddRef, IDirect3DVertexDeclaration9::Release, IDirect3DVolumeTexture9::Release, IUnknown::AddRef, IUnknown::Release, unresolved::Release |
-| state | IDirect3DDevice9::SetClipPlane, IDirect3DDevice9::SetIndices, IDirect3DDevice9::SetPixelShader, IDirect3DDevice9::SetPixelShaderConstantB, IDirect3DDevice9::SetPixelShaderConstantF, IDirect3DDevice9::SetPixelShaderConstantI, IDirect3DDevice9::SetRenderState, IDirect3DDevice9::SetSamplerState, IDirect3DDevice9::SetStreamSource, IDirect3DDevice9::SetTexture, IDirect3DDevice9::SetTextureStageState, IDirect3DDevice9::SetVertexShader, IDirect3DDevice9::SetVertexShaderConstantB, IDirect3DDevice9::SetVertexShaderConstantF, IDirect3DDevice9::SetVertexShaderConstantI |
+| D3DX 辅助函数（数学） | D3DX free::D3DXFloat32To16Array, D3DX free::D3DXMatrixInverse, D3DX free::D3DXMatrixLookAtLH, D3DX free::D3DXMatrixMultiply, D3DX free::D3DXMatrixOrthoLH, D3DX free::D3DXMatrixRotationZ, D3DX free::D3DXMatrixTranspose |
+| D3DX 辅助函数（网格） | D3DX free::D3DXComputeBoundingBox, D3DX free::D3DXComputeBoundingSphere, D3DX free::D3DXCreateBox, D3DX free::D3DXCreateCylinder, D3DX free::D3DXCreateSphere, ID3DXMesh::AddRef, ID3DXMesh::CloneMesh, ID3DXMesh::CloneMeshFVF, ID3DXMesh::GenerateAdjacency, ID3DXMesh::GetIndexBuffer, ID3DXMesh::GetNumFaces, ID3DXMesh::GetNumVertices, ID3DXMesh::GetVertexBuffer, ID3DXMesh::LockIndexBuffer, ID3DXMesh::LockVertexBuffer, ID3DXMesh::OptimizeInplace, ID3DXMesh::Release, ID3DXMesh::UnlockIndexBuffer, ID3DXMesh::UnlockVertexBuffer |
+| D3DX 辅助函数（其他） | D3DX free::D3DXAssembleShader, D3DX free::D3DXCreateBuffer, D3DX free::D3DXCreateMesh, D3DX free::D3DXCreateMeshFVF, D3DX free::D3DXGetShaderVersion, ID3DXBuffer::GetBufferPointer, ID3DXBuffer::GetBufferSize, ID3DXBuffer::Release, ID3DXInclude::Close, ID3DXInclude::Open, ID3DXRenderToSurface::BeginScene, ID3DXRenderToSurface::EndScene, ID3DXRenderToSurface::Release |
+| D3DX 辅助函数（纹理加载） | D3DX free::D3DXCreateRenderToSurface, D3DX free::D3DXCreateTexture, D3DX free::D3DXCreateTextureFromFileExA, D3DX free::D3DXCreateTextureFromFileInMemory, D3DX free::D3DXFillTexture, D3DX free::D3DXFilterTexture, D3DX free::D3DXGetImageInfoFromFileA, D3DX free::D3DXGetImageInfoFromFileInMemory, D3DX free::D3DXLoadSurfaceFromMemory, D3DX free::D3DXLoadSurfaceFromSurface, D3DX free::D3DXSaveSurfaceToFileA, D3DX free::D3DXSaveTextureToFileA |
+| 声明 | IDirect3DDevice9::CreateVertexDeclaration, IDirect3DDevice9::SetVertexDeclaration, IDirect3DVertexDeclaration9::GetDeclaration |
+| 绘制 | IDirect3DDevice9::BeginScene, IDirect3DDevice9::DrawIndexedPrimitive, IDirect3DDevice9::DrawPrimitive, IDirect3DDevice9::DrawPrimitiveUP, IDirect3DDevice9::EndScene, IDirect3DSwapChain9::Present |
+| 效果 | D3DX free::D3DXCreateEffect, D3DX free::D3DXCreateEffectCompiler, ID3DXEffect::AddRef, ID3DXEffect::Begin, ID3DXEffect::BeginPass, ID3DXEffect::CommitChanges, ID3DXEffect::End, ID3DXEffect::EndPass, ID3DXEffect::FindNextValidTechnique, ID3DXEffect::GetAnnotationByName, ID3DXEffect::GetBool, ID3DXEffect::GetInt, ID3DXEffect::GetIntArray, ID3DXEffect::GetParameter, ID3DXEffect::GetParameterByName, ID3DXEffect::GetParameterDesc, ID3DXEffect::GetParameterElement, ID3DXEffect::GetPass, ID3DXEffect::GetString, ID3DXEffect::GetTechnique, ID3DXEffect::GetTechniqueByName, ID3DXEffect::GetTechniqueDesc, ID3DXEffect::IsParameterUsed, ID3DXEffect::OnLostDevice, ID3DXEffect::OnResetDevice, ID3DXEffect::Release, ID3DXEffect::SetArrayRange, ID3DXEffect::SetBool, ID3DXEffect::SetBoolArray, ID3DXEffect::SetFloat, ID3DXEffect::SetFloatArray, ID3DXEffect::SetInt, ID3DXEffect::SetIntArray, ID3DXEffect::SetMatrix, ID3DXEffect::SetMatrixArray, ID3DXEffect::SetMatrixPointerArray, ID3DXEffect::SetStateManager, ID3DXEffect::SetTechnique, ID3DXEffect::SetTexture, ID3DXEffect::SetValue, ID3DXEffect::SetVector, ID3DXEffect::SetVectorArray, ID3DXEffect::ValidateTechnique, ID3DXEffectCompiler::CompileEffect, ID3DXEffectCompiler::GetAnnotationByName, ID3DXEffectCompiler::GetParameterByName, ID3DXEffectCompiler::GetParameterDesc, ID3DXEffectCompiler::GetParameterElement, ID3DXEffectCompiler::GetString, ID3DXEffectCompiler::Release |
+| 锁定与解锁 | IDirect3DCubeTexture9::LockRect, IDirect3DCubeTexture9::UnlockRect, IDirect3DIndexBuffer9::Lock, IDirect3DIndexBuffer9::Unlock, IDirect3DSurface9::LockRect, IDirect3DSurface9::UnlockRect, IDirect3DTexture9::LockRect, IDirect3DTexture9::UnlockRect, IDirect3DVertexBuffer9::Lock, IDirect3DVertexBuffer9::Unlock, IDirect3DVolumeTexture9::LockBox, IDirect3DVolumeTexture9::UnlockBox, unresolved::Lock, unresolved::Unlock |
+| 查询 | IDirect3DBaseTexture9::QueryInterface, IDirect3DCubeTexture9::QueryInterface, IDirect3DDevice9::CreateQuery, IDirect3DQuery9::GetData, IDirect3DQuery9::Issue, IDirect3DQuery9::Release, IDirect3DTexture9::QueryInterface, IDirect3DVolumeTexture9::QueryInterface |
+| 渲染目标 | IDirect3DCubeTexture9::GetCubeMapSurface, IDirect3DDevice9::Clear, IDirect3DDevice9::CreateAdditionalSwapChain, IDirect3DDevice9::CreateDepthStencilSurface, IDirect3DDevice9::CreateOffscreenPlainSurface, IDirect3DDevice9::CreateRenderTarget, IDirect3DDevice9::GetBackBuffer, IDirect3DDevice9::GetDepthStencilSurface, IDirect3DDevice9::GetRenderTargetData, IDirect3DDevice9::GetSwapChain, IDirect3DDevice9::GetViewport, IDirect3DDevice9::SetDepthStencilSurface, IDirect3DDevice9::SetRenderTarget, IDirect3DDevice9::SetScissorRect, IDirect3DDevice9::SetViewport, IDirect3DDevice9::StretchRect, IDirect3DDevice9::UpdateSurface, IDirect3DTexture9::GetSurfaceLevel, unresolved::GetBackBuffer |
+| 资源、生命周期与设备管理 | D3D9 free::Direct3DCreate9, IDirect3D9::AddRef, IDirect3D9::CheckDeviceFormat, IDirect3D9::CheckDeviceMultiSampleType, IDirect3D9::CheckDeviceType, IDirect3D9::CreateDevice, IDirect3D9::EnumAdapterModes, IDirect3D9::GetAdapterCount, IDirect3D9::GetAdapterDisplayMode, IDirect3D9::GetAdapterIdentifier, IDirect3D9::GetAdapterModeCount, IDirect3D9::GetDeviceCaps, IDirect3DBaseTexture9::AddRef, IDirect3DBaseTexture9::GetType, IDirect3DBaseTexture9::PreLoad, IDirect3DBaseTexture9::Release, IDirect3DBaseTexture9::SetPriority, IDirect3DCubeTexture9::Release, IDirect3DDevice9::AddRef, IDirect3DDevice9::CreateCubeTexture, IDirect3DDevice9::CreateIndexBuffer, IDirect3DDevice9::CreatePixelShader, IDirect3DDevice9::CreateTexture, IDirect3DDevice9::CreateVertexBuffer, IDirect3DDevice9::CreateVertexShader, IDirect3DDevice9::CreateVolumeTexture, IDirect3DDevice9::GetDeviceCaps, IDirect3DDevice9::Release, IDirect3DDevice9::Reset, IDirect3DDevice9::TestCooperativeLevel, IDirect3DIndexBuffer9::AddRef, IDirect3DIndexBuffer9::GetDesc, IDirect3DIndexBuffer9::Release, IDirect3DPixelShader9::GetFunction, IDirect3DResource9::PreLoad, IDirect3DSurface9::AddRef, IDirect3DSurface9::GetDesc, IDirect3DSurface9::Release, IDirect3DTexture9::AddRef, IDirect3DTexture9::GetLevelCount, IDirect3DTexture9::GetLevelDesc, IDirect3DTexture9::Release, IDirect3DVertexBuffer9::AddRef, IDirect3DVertexBuffer9::GetDesc, IDirect3DVertexBuffer9::Release, IDirect3DVertexDeclaration9::AddRef, IDirect3DVertexDeclaration9::Release, IDirect3DVolumeTexture9::Release, IUnknown::AddRef, IUnknown::Release, unresolved::Release |
+| 状态 | IDirect3DDevice9::SetClipPlane, IDirect3DDevice9::SetIndices, IDirect3DDevice9::SetPixelShader, IDirect3DDevice9::SetPixelShaderConstantB, IDirect3DDevice9::SetPixelShaderConstantF, IDirect3DDevice9::SetPixelShaderConstantI, IDirect3DDevice9::SetRenderState, IDirect3DDevice9::SetSamplerState, IDirect3DDevice9::SetStreamSource, IDirect3DDevice9::SetTexture, IDirect3DDevice9::SetTextureStageState, IDirect3DDevice9::SetVertexShader, IDirect3DDevice9::SetVertexShaderConstantB, IDirect3DDevice9::SetVertexShaderConstantF, IDirect3DDevice9::SetVertexShaderConstantI |
 
-## Self-check and limitations
+## 自检与局限
 
-Independent syntax cross-check: 0 unmatched capitalized member-call sites; 0 raw `d3dxSlot` occurrences versus 0 dispatch rows. D3DX import-manifest check unavailable: `D3dx9_25.def` was retired in favor of the SDK import library. Details are in `coverage.json`. These checks catch extraction omissions but do not establish the type of opaque receivers.
+独立语法交叉检查发现 0 个未匹配的大写字母开头的成员调用点，0 处原始 `d3dxSlot`，对应 0 行分发记录。无法检查 D3DX 导入清单。`D3dx9_25.def` 已停用，改用 SDK 导入库。详见 `coverage.json`。这些检查能发现提取遗漏，但无法确定不透明接收对象的类型。
 
-12 requested-tree sites remain unresolved. Ten deterministic examples (or all when fewer):
+12 个指定目录树内的位置尚未解析。下表按固定顺序列出 10 个示例，不足 10 个时全部列出。
 
-| Location | Receiver | Method | Arguments |
+| 位置 | 接收对象 | 方法 | 参数 |
 | --- | --- | --- | --- |
 | Code/BF2/Geom/SwiffRender.cpp:335 | rec->texture | Release |  |
 | Code/BF2/Geom/SwiffRender.cpp:351 | rec->texture | Release |  |
@@ -1284,9 +1284,9 @@ Independent syntax cross-check: 0 unmatched capitalized member-call sites; 0 raw
 | Code/BF2/RendDX9/BufferManager.cpp:548 | self->buffer | Unlock |  |
 | Code/BF2/RendDX9/BufferManager.cpp:574 | self->buffer | Release |  |
 
-Twenty rows are selected without replacement with Python `random.Random(1509)` from the sorted requested-tree rows. `spot_checks.csv` holds them and `spot_checks.txt` holds numbered source excerpts. The review result is recorded in `docs/macos-r0-d3d9-inventory.md`; sampling checks precision, not exhaustive recall. Manual review of the source snapshot at `df2262e`: all 20 rows matched their location, receiver interface/method and arguments. That review applies to this baseline only; re-run it when inputs change.
+使用 Python `random.Random(1509)` 从指定目录树排序后的记录中无放回抽取 20 行。样本保存在 `spot_checks.csv`，带行号的源码摘录在 `spot_checks.txt`。审查结果见 `docs/macos-r0-d3d9-inventory.md`。抽样检查的是准确度，不能证明没有漏检。对 `df2262e` 源码快照的人工审查表明，20 行的位置、接收对象接口、方法和参数均匹配。审查仅适用于该基线，输入变化后应重做。
 
-| Location | Interface::method | Resolved |
+| 位置 | 接口::方法 | 已解析 |
 | --- | --- | --- |
 | Code/BF2/Geom/UndergrowthSystemRender.cpp:867 | IDirect3DTexture9::LockRect | yes |
 | Code/BF2/RendDX9/Texture.cpp:328 | IUnknown::Release | yes |
@@ -1309,4 +1309,4 @@ Twenty rows are selected without replacement with Python `random.Random(1509)` f
 | Code/BF2/Geom/SurroundingPatchEditable.cpp:793 | IDirect3DSurface9::UnlockRect | yes |
 | Code/BF2/GeomMisc/MenuRend/Video.cpp:155 | IDirect3DSurface9::GetDesc | yes |
 
-No engine source was changed. No binary recovery, renderer build, GPU execution, Windows wrapper validation, server test or Metal rendering is claimed.
+未更改引擎源码。此处不声称已完成二进制还原、渲染器构建、GPU 执行、Windows 包装层验证、服务器测试或 Metal 渲染。

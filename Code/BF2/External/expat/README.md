@@ -1,40 +1,25 @@
-# SwiffPlayer Expat substitute
+<a id="swiffplayer-expat-substitute"></a>
 
-[CHOSEN, not recovered] Owner decision 2026-11-08: use official libexpat
-1.95.0 as a documented substitute for DICE's modified Expat. Retail
-`SwiffPlayer.dll` links a modified C++ parser whose exact source is no longer
-available: James Clark's 1.x distribution site is gone and was not archived.
-Retail differs from every published release inspected, including a 328-word
-`namingBitmap` versus 320 and older xmlrole role numbering. The swf track identified it
-against the published releases.
-This dependency is not recovered DICE source or an exact retail match.
+# SwiffPlayer 的 Expat 替代实现
 
-The known behavior difference is XML name-character classification: retail's
-extra bitmap page 40 (words 320–327), referenced by the name page-table entry
-for U+30xx, and differing name/name-start page-table entries admit additional
-code points. The identification report's full BMP comparison found 385 additional
-name-start classifications and 402 additional name classifications in retail;
-none were unique to the official 1.95.0 tables. The substitute retains upstream
-classification. Older role numbering also differs internally; no claim of
-complete parser equivalence or an exhaustive behavioral-difference list is made.
+[CHOSEN, not recovered] 所有者于 2026-11-08 决定用官方 libexpat 1.95.0 替代 DICE 修改过的 Expat，并记录这一选择。原版 `SwiffPlayer.dll` 链接的是修改过的 C++ 解析器，准确源码已无法取得。James Clark 的 1.x 发行站点已消失且没有存档。
+swf 工作线对照公开发行版本进行了鉴别，原版与检查过的所有公开版本都不同。例如 `namingBitmap` 含 328 个字而非常见的 320 个，xmlrole 使用较早的角色编号。本项依赖来自上游公开源码，未还原 DICE 源码，也没有与原版精确匹配。
 
-## Source and license
+已知行为差异在于 XML 名称字符分类。原版多出位图第 40 页（第 320–327 个字），U+30xx 对应的名称页表项引用该页。加上名称字符、名称起始字符页表项的差异，原版允许更多码点。鉴别报告对完整基本多文种平面（BMP）的比较显示，原版多认定 385 个名称起始字符、402 个名称字符，官方 1.95.0 表中没有独有的此类字符。替代实现保留上游分类。旧版角色编号在内部也有所不同。尚不能断言解析器完全等价或已列出所有行为差异。
 
-- Source: <https://github.com/libexpat/libexpat/tree/R_1_95_0>
-- Tag: `R_1_95_0` (official release 1.95.0).
-- Archive: <https://github.com/libexpat/libexpat/archive/refs/tags/R_1_95_0.tar.gz>
-- Archive SHA-256: `0d0ea80686a51330e34f541dde726c7bb4914fe0cbbd167fb8f724d160400846`.
-- License: MIT (Expat), copyright the original authors, Thai Open Source
-  Software Center Ltd and Clark Cooper. Preserve [COPYING](COPYING) and all
-  source notices. The old C++ files elsewhere in the archive are not vendored.
+<a id="source-and-license"></a>
 
-Only `expat/COPYING` and the required `expat/lib/` sources/headers were copied.
-All upstream files are unchanged. For each file below, `tar -xOf` from the
-owner-supplied archive was piped through `shasum -a 256` and compared with the
-read-only extracted tree before copying. The vendored copy was also checked.
-No upstream test, documentation or build script was copied or executed.
+## 来源与许可
 
-| File | Archive SHA-256 | Extracted and vendored SHA-256 |
+- 源码位于 <https://github.com/libexpat/libexpat/tree/R_1_95_0>。
+- 标签为 `R_1_95_0`（官方 1.95.0 版）。
+- 归档文件位于 <https://github.com/libexpat/libexpat/archive/refs/tags/R_1_95_0.tar.gz>。
+- 归档 SHA-256 为 `0d0ea80686a51330e34f541dde726c7bb4914fe0cbbd167fb8f724d160400846`。
+- 采用 MIT（Expat）许可，版权属于原作者 Thai Open Source Software Center Ltd 和 Clark Cooper。须保留 [COPYING](COPYING) 及全部源码声明。归档中其他位置的旧 C++ 文件未引入仓库。
+
+仅复制了 `expat/COPYING` 及 `expat/lib/` 下所需的源码和头文件。所有上游文件均未改动。复制前，对下列每个文件都从所有者提供的归档中用 `tar -xOf` 提取，经管道传给 `shasum -a 256`，再与只读解压目录核对。仓库中的副本也已核实。未复制或执行上游的任何测试、文档或构建脚本。
+
+| 文件 | 归档中的 SHA-256 | 解压文件及仓库副本的 SHA-256 |
 | --- | --- | --- |
 | COPYING | `0e5a15440a08015d814b5fee7c1aac9f6c56ee6fc8e8288cba1eef5abd259bfc` | `0e5a15440a08015d814b5fee7c1aac9f6c56ee6fc8e8288cba1eef5abd259bfc` |
 | xmlparse.c | `a0aa5a78b63dd74372332e491a57d464070952a09c286d0b24f276b373abbda9` | `a0aa5a78b63dd74372332e491a57d464070952a09c286d0b24f276b373abbda9` |
@@ -53,24 +38,12 @@ No upstream test, documentation or build script was copied or executed.
 | nametab.h | `63a71bfd650c5a883aa630a042ec1636307773988ae648305c90c0036aa0335b` | `63a71bfd650c5a883aa630a042ec1636307773988ae648305c90c0036aa0335b` |
 | utf8tab.h | `1e941e1bd2c5a94c8e4c269f3ec419c6ccbfa5008a186e3451d8f372429406b6` | `1e941e1bd2c5a94c8e4c269f3ec419c6ccbfa5008a186e3451d8f372429406b6` |
 
-## OpenBF2 integration
+<a id="openbf2-integration"></a>
 
-`config.h` is a separate OpenBF2 file, [CHOSEN, not recovered]. The build adds
-this directory to the parser include path so upstream's `<config.h>` resolves
-it. It selects native byte order, standard memory functions and narrow UTF-8
-callbacks, with namespace processing and parameter-entity/DTD support disabled
-as observed in retail. No upstream file is force-edited. The three C translation
-units are `xmlparse.c`, `xmltok.c` and `xmlrole.c`; `xmltok_impl.c` and
-`xmltok_ns.c` are included fragments and must not be compiled independently.
+## OpenBF2 集成
 
-CMake builds `bf2_expat_static` and links it to the macOS SwiffPlayer/client.
-`Code/Build/swiffplayer.cmd` uses `/TC` and `lib.exe` for both MSVC x86/x64.
-Every C compile selects `DEDICATED=0` and force-includes `Core/BuildConfig.h`.
-The native C++ facade in `gameswf_xml.cpp` preserves the inspected create,
-handler-storage and XML-load call sequence, adapting parser-owned state and
-callbacks to the C API. It does not reproduce the retail parser layout or
-30-slot virtual interface. All platforms use the recovered XML load behavior:
-non-final input, status 0 only for parse result 1, parser release before onData,
-and a String source argument even on parse failure. Existing S3 String/graph/VM
-bridges remain chosen. The dependency does not enable the XML factories in the
-action layer; publication and native teardown integration remain maintainer work.
+`config.h` 是 OpenBF2 独立维护的文件，[CHOSEN, not recovered]。构建将本目录加入解析器头文件搜索路径，让上游的 `<config.h>` 指向此文件。它选用本机字节序、标准内存函数、窄字符 UTF-8 回调，并按原版观察结果禁用命名空间处理和参数实体/DTD 支持。不强行改写任何上游文件。三个 C 翻译单元为 `xmlparse.c`、`xmltok.c` 和 `xmlrole.c`。`xmltok_impl.c` 和 `xmltok_ns.c` 是被包含的片段，禁止独立编译。
+
+CMake 构建 `bf2_expat_static` 并链接到 macOS 的 SwiffPlayer 和客户端。`Code/Build/swiffplayer.cmd` 对 MSVC x86/x64 都使用 `/TC` 和 `lib.exe`。每次编译 C 源码均选择 `DEDICATED=0` 并强制包含 `Core/BuildConfig.h`。
+`gameswf_xml.cpp` 中的原生 C++ 外观层保留已核实的创建、保存处理器和加载 XML 的调用顺序，将解析器持有的状态及回调适配到 C API。它没有复刻原版解析器的布局和含 30 个槽位的虚接口。
+所有平台都采用已还原的 XML 加载行为。传入非最终输入块，只有解析结果为 1 时状态才为 0，在 onData 之前释放解析器，即使解析失败也传入 String 类型的源参数。现有 S3 的 String、对象图和虚拟机桥接仍是主动选定的实现。引入此依赖不会在动作层启用 XML 工厂，发布工厂及集成原生清理逻辑仍需维护者完成。

@@ -1,24 +1,23 @@
-# Air-draft effect bundle
+<a id="air-draft-effect-bundle"></a>
 
-`Game/Objects/Fx/AirDraftEffectBundle.cpp` is attested by the client string at
-`0x00900200`. This is recovered client behavior on every rebuilt client platform;
-the implementation is compiled under `!DEDICATED`. The runtime dedicated guard
-remains in the factory. No protocol, content format or dedicated behavior changes.
+# 下洗气流特效包
 
-Evidence was read directly with LLVM objdump and PE/ELF section readers.
-The BF2 1.50 x86 client SHA-256 is
-`2f08d8fced27d8512fc0d0681c33a0eb066947af08d156b191744cc89f4ac257`.
-The dedicated PE factory `0x005FE490` and ELF `0x081F5180` return null.
-The symbolized Linux server ELF also contains the runtime class, although its factory
-returns null: constructor `0x081F39F0`, update helper `0x081F4300`, table
-`0x088A8FE0`. Its names cross-check the client instructions; its differing code
-does not replace the client implementation.
+客户端 `0x00900200` 处的字符串证实文件为 `Game/Objects/Fx/AirDraftEffectBundle.cpp`。
+所有重建客户端平台均采用此处还原的客户端行为，实现仅在 `!DEDICATED` 下编译。
+工厂仍在运行时检查是否为专用服务器。协议、内容格式和专用服务器行为均未改变。
 
-| Client body | Address |
+使用 LLVM objdump 和 PE/ELF 节读取器直接读取证据。BF2 1.50 x86 客户端的 SHA-256 为
+`2f08d8fced27d8512fc0d0681c33a0eb066947af08d156b191744cc89f4ac257`。
+专用服务器的 PE 工厂 `0x005FE490` 和 ELF 工厂 `0x081F5180` 均返回空指针。
+尽管工厂返回空指针，带符号的 Linux 服务器 ELF 仍包含该运行时类，构造函数为 `0x081F39F0`，
+更新辅助函数为 `0x081F4300`，虚函数表为 `0x088A8FE0`。
+可用其名称交叉核对客户端指令，存在差异的代码不能替代客户端实现。
+
+| 客户端实现 | 地址 |
 | --- | --- |
-| Constructor, allocation size 0x1D0 | 0x00646400 |
-| Destructor / deleting wrapper | 0x00646120 / 0x00646510 |
-| init, forwarding to SimpleObject::init | 0x005D3DB0 -> 0x00628090 |
+| 构造函数，分配大小 0x1D0 | 0x00646400 |
+| 析构函数 / 带删除操作的包装函数 | 0x00646120 / 0x00646510 |
+| init，转发到 SimpleObject::init | 0x005D3DB0 -> 0x00628090 |
 | disableCachedObject | 0x00645F10 |
 | destroy | 0x00646030 |
 | getEngine | 0x00645920 |
@@ -28,59 +27,48 @@ does not replace the client implementation.
 | updateEffectProperties | 0x00645AB0 |
 | setCurrentMaterial | 0x006461A0 |
 | calculateCurrentDistanceAndEffectPosition | 0x00646540 |
-| Template createObject | 0x00646880 |
+| 模板的 createObject | 0x00646880 |
 | handleVisualUpdate | 0x006468B0 |
 
-The typed members retain the constructor's order and ownership. The map owns its
-nodes; disable/destroy destroy its values before clearing it, while the destructor
-does not destroy values. The engine is borrowed, the current effect aliases the
-map, the sound holds a reference, and the fixed sound node is independently owned.
-The untouched extent at client +0x168 (ELF +0x150) remains explicitly unresolved;
-no source-level type or meaning is claimed. Native STL/pointer sizes are used,
-without asserting that the retail allocation size is a native layout.
+带类型的成员保留构造函数中的顺序和所有权。映射表拥有各个节点。
+disable/destroy 先销毁表内各值再清空表，析构函数不销毁这些值。
+引擎为借用对象，当前特效是表内对象的别名，声音持有引用，固定声音节点则独立拥有。
+客户端 +0x168（ELF +0x150）处未使用的区段仍明确标为未解决，不推定源码类型或含义。
+采用原生 STL 和指针大小，不把原版分配大小视作原生布局。
 
-The ray uses the absolute transform and `startDistance + 5`. The object query's
-return value is ignored. Terrain is queried even after an object hit and can
-overwrite the shared hit point/normal. The selected material remains the object's
-when present and not -1, otherwise the terrain's. Ordered distance <= startDistance
-accepts equality and rejects NaN. The terrain material remains an output-only local,
-as shipped; no default is fabricated for an object-material -1 plus terrain-miss case.
-`maxDistance` and `engineInfluence` are not read by this runtime. The fields are
-disambiguated by the template writer `0x00645D80`: it receives the secondary
-IConsoleSaveable pointer at primary +8, so its maxDistance load +0x388 is primary
-+0x390, while startDistance +0x384 is primary +0x38C. The runtime's unadjusted
-template read +0x38C and ELF read +0x2C8 both select startDistance.
+射线使用绝对变换及 `startDistance + 5`。对象查询返回值被忽略。
+即使命中对象仍查询地形，可能覆盖共用的命中点及法线。对象有材质且材质不为 -1 时选用对象材质，否则用地形材质。
+距离与 startDistance 的有序 <= 比较接受相等值，拒绝 NaN。与发行版一致，地形材质是仅用于输出的局部变量。
+当对象材质为 -1 且未命中地形时，不人为提供默认值。
+运行时不读取 `maxDistance` 和 `engineInfluence`。
+模板写出函数 `0x00645D80` 可区分这些字段。它收到位于主基址 +8 的次级 IConsoleSaveable 指针，
+所以它从 +0x388 加载 maxDistance，对应主基址 +0x390，startDistance 的 +0x384 则对应主基址 +0x38C。
+运行时未调整的模板读取偏移 +0x38C 与 ELF 中的 +0x2C8 均选中 startDistance。
 
-Material changes stop and disable the old effect, then reactivate a cached effect
-or create one from the material cell. The lifetime diagnostic reads
-`EffectBundleTemplate::m_dist2E0.value` (client +0x394); it is not the sampled lifetime.
-Sound setup uses the existing typed `SoundObjectTemplate`/`ISoundObjectTemplate`,
-`IBfSound`, `ISound` and `ObjectSoundNodeFixed` interfaces. The latter's client
-table `0x008F1A3C` targets `0x007D72E0` (absolute transform) and `0x0080D430`
-(null velocity). The owned node follows the selected effect, not the aircraft.
-Sound volume and pitch both read the bundle's intensity field.
+切换材质时先停止并禁用旧特效，再重新激活缓存的特效或根据材质单元格创建新特效。
+生命周期诊断读取 `EffectBundleTemplate::m_dist2E0.value`（客户端 +0x394），该值不同于采样所得的生命周期。
+声音设置使用现有的强类型 `SoundObjectTemplate`/`ISoundObjectTemplate`、
+`IBfSound`、`ISound` 和 `ObjectSoundNodeFixed` 接口。
+后者的客户端表 `0x008F1A3C` 指向 `0x007D72E0`（绝对变换）和 `0x0080D430`（空速度）。
+所拥有的节点跟随选定的特效，不跟随飞行器。音量和音高都读取特效包的强度字段。
 
-The visual callback renews an unsigned expiry at renderer frame ordinal +130;
-the shared `getCurrentFrame` helper `0x006447B0` already adds 100. Expiry is strict
-`currentFrame > expiryFrame`. Enter/exit messages 4/5 control flag 0x1000 only for
-non-recursive calls. A stopped engine immediately stops both particle and sound
-effects. Properties use Speed, Altitude and Engine, in that order, and multiply
-range width by Engine, Altitude, Speed before adding the range minimum. Sound's
-clamp `0x00402EE0` maps unordered input to zero. This follows the other recovered
-effect code's float expression and ordered-comparison conventions.
+视觉回调将无符号的过期帧更新为渲染器帧序号 +130。共用的 `getCurrentFrame` 辅助函数
+`0x006447B0` 已加上 100。过期条件为严格的 `currentFrame > expiryFrame`。
+进入和退出消息 4/5 仅在非递归调用时控制标志 0x1000。引擎停止时立即停止粒子和声音特效。
+属性按 Speed、Altitude、Engine 的顺序取用，将区间宽度依次乘以 Engine、Altitude、Speed，
+再加上区间下限。声音限幅函数 `0x00402EE0` 将无序输入映射到零。
+此处遵循其他已还原特效代码的浮点表达式和有序比较惯例。
 
-The client inherits an empty `initNetworkableComp` target (`0x0083D270`, bare ret).
-The current shared SimpleObject implementation has the nonempty ELF body, so this
-client class supplies the proven empty override without changing the shared base.
-Its existing native base ABI, including inherited declarations, is otherwise retained.
+客户端继承空的 `initNetworkableComp` 实现（`0x0083D270`，仅一条 ret）。
+现有共用 SimpleObject 采用非空的 ELF 实现，因此该客户端类提供已证实的空覆盖，不更改共用基类。
+其余部分保留现有原生基类 ABI，包括继承来的声明。
 
-Primary table `0x00900060` follows. All targets equal the client's SimpleObject
-table `0x008FC4C0` except destructor, init, disable, destroy, visual update, update
-and message handling. Names are cross-checked against the ELF table, accounting
-for its extra destructor entry. The native implementation uses typed inheritance,
-not this table's byte offsets.
+下表为主表 `0x00900060`。除析构函数、初始化、禁用、销毁、视觉更新、更新和消息处理外，
+所有目标均与客户端 SimpleObject 表 `0x008FC4C0` 相同。
+各名称已对照 ELF 表核实，并考虑 ELF 多出一个析构条目。
+原生实现使用带类型的继承，不使用此表中的字节偏移。
 
-| PE slot | Client target | Identity |
+| PE 槽位 | 客户端目标 | 对应方法 |
 | --- | --- | --- |
 | +0x000 | 0x005C5CB0 | Object::addRef() |
 | +0x004 | 0x005D1610 | Object::getRef() |
@@ -177,29 +165,23 @@ not this table's byte offsets.
 | +0x170 | 0x00627EF0 | Object::updateFlagsRecursive(unsigned int, unsigned int) |
 | +0x174 | 0x0083D270 | SimpleObject::initNetworkableComp() |
 
-The secondary `IConsoleSaveable` table at `0x008EDFB8`, shared with SimpleObject,
-has +0x00 `0x005C6050` addRef, +0x04 `0x005C6060` getRef, +0x08 `0x005C6070`
-release, +0x0C `0x005F1DB0` queryInterface, and +0x10 `0x0071E900` makeScript.
-The compiler supplies the native secondary-base adjustments.
+与 SimpleObject 共用的次级 `IConsoleSaveable` 表位于 `0x008EDFB8`，各槽位依次为
++0x00 `0x005C6050` addRef、+0x04 `0x005C6060` getRef、+0x08 `0x005C6070` release、
++0x0C `0x005F1DB0` queryInterface 和 +0x10 `0x0071E900` makeScript。
+编译器负责原生次级基类的指针调整。
 
-Stock BF2 content was read directly from `Objects_client.zip` and
-`Objects_server.zip` in memory, without extracting or changing files. Both define
-`ade_heliDraft` under `Effects/vehicles/ADE/ade_heliDraft/`: material 62,
-maxDistance 10, startDistance 20, engineInfluence 0.85. Its effect properties use
-altitude and engine intensity. Aircraft references are AH-1Z (`ahe_ah1z`),
-Mi-28 (`ahe_havoc`), Z-10 (`ahe_z10`), Z-8 (`chthe_z8`), Mi-17 (`the_mi17`),
-UH-60 (`usthe_uh60`), and F-35B (`air_f35b`). The six helicopters attach it to
-their main rotor; the F-35B attaches it under its helicopter engine.
-`Common_client.zip/Material/materialManagerSettings.con` assigns material 62's
-cells to `e_ade_helidraft_generic`, `_water`, `_Sand`, `_Gravel`, `_Grass`, `_Dirt`,
-`_mud` and `_Leaf`. The default sound is `S_AirDraft`, with `S_WaterDraft` on water;
-the existing material manager falls back to cell (62, 0) for missing cell entries.
+在内存中直接读取原版 BF2 的 `Objects_client.zip` 和 `Objects_server.zip`，未解压到磁盘或改动文件。
+两者均在 `Effects/vehicles/ADE/ade_heliDraft/` 下定义 `ade_heliDraft`，
+材质为 62，maxDistance 为 10，startDistance 为 20，engineInfluence 为 0.85。
+其特效属性使用高度和引擎强度。引用它的飞行器有 AH-1Z（`ahe_ah1z`）、Mi-28（`ahe_havoc`）、
+Z-10（`ahe_z10`）、Z-8（`chthe_z8`）、Mi-17（`the_mi17`）、UH-60（`usthe_uh60`）及 F-35B（`air_f35b`）。
+六架直升机都将它挂在主旋翼上，F-35B 则将其挂在直升机引擎之下。
+`Common_client.zip/Material/materialManagerSettings.con` 将材质 62 的各单元格分别指定为
+`e_ade_helidraft_generic`、`_water`、`_Sand`、`_Gravel`、`_Grass`、`_Dirt`、`_mud` 和 `_Leaf`。
+默认声音为 `S_AirDraft`，水面使用 `S_WaterDraft`。缺少单元格条目时，现有材质管理器回退到 (62, 0)。
 
-`Code/Tests/air_draft_effect_runtime.py <macos-build-dir>` compiles the actual new
-class, factory and EffectProperties against typed fixture observers. Add
-`--sanitize` for AddressSanitizer. The fixture exercises query order, material
-cache selection, hit position, distance/NaN gates, alignment dispatch, properties,
-expiry and lifecycle ownership. It proves those boundaries, not particle rendering,
-audio playback or gameplay. Fresh effect/sound creation with real managers, real
-engine/physics traversal, all aircraft, Windows/Linux and native arm64 remain
-runtime validation work. No new named frontier is introduced.
+`Code/Tests/air_draft_effect_runtime.py <macos-build-dir>` 使用带类型的夹具观察器，
+编译真实的新类、工厂和 EffectProperties。添加 `--sanitize` 即可使用 AddressSanitizer。
+夹具覆盖查询顺序、材质缓存选择、命中位置、距离与 NaN 判断、对齐分派、属性、过期及生命周期所有权。
+仅能证明这些边界，未验证粒子渲染、音频播放或游戏体验。仍须在运行时验证借助真实管理器新建特效和声音、
+遍历真实引擎及物理对象、全部飞行器、Windows/Linux 和原生 arm64。未引入新的具名边界。

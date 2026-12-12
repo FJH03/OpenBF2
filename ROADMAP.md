@@ -1,56 +1,68 @@
-# OpenBF2 roadmap
+<a id="openbf2-roadmap"></a>
 
-This roadmap leads from the current state to 1.0.0. The versions after 0.3.0 are a direction, not a schedule; their scope will change as work is done. Deliberate deviations from retail behaviour are decided in issues before they are implemented ([AGENTS.md](AGENTS.md)); fixes of incorrect retail behaviour are the exception and are listed in [docs/retail-fixes.md](docs/retail-fixes.md).
+# OpenBF2 路线图
 
-## Where we are: 0.2.0
+这份路线图从当前版本延伸到 1.0.0。0.3.0 之后的版本只说明发展方向，不设固定时间表，范围会随工作进展调整。凡有意偏离原版的行为，均在实现前通过议题确定（见 [AGENTS.md](AGENTS.md)）。原版自身错误的修复例外，单独列在 [docs/retail-fixes.md](docs/retail-fixes.md)。
 
-- **Clients:** macOS (Metal, universal app with setup assistant, signed and notarized), Windows x64 and x86. The x86 client is the one for PunkBuster servers.
-- **Dedicated servers:** Windows x86, Linux x64.
-- **Game code:** every place where the game used to stop or skip work behaves as the original, each with a test.
-- **Features:** voice chat, demo recording and playback, the Flash menus on the recovered SwiffPlayer engine, Special Forces night maps on macOS.
-- **macOS performance:** shaders compile in the background during the level load, and the GPU runs up to two frames ahead.
+<a id="where-we-are-020"></a>
 
-## 0.3.0: online play and polish
+## 当前进度 0.2.0
 
-The main goal is playing online again: with a GameSpy replacement provider, and ranked play against a self-hosted backend.
+- **客户端**涵盖 macOS（Metal 通用应用，带安装助手，已签名并完成公证）、Windows x64 和 x86。连接 PunkBuster 服务器须使用 x86 客户端。
+- **专用服务器**提供 Windows x86 和 Linux x64 版本。
+- **游戏代码**中此前会停止或跳过处理的地方均已恢复原版行为，每处都有对应测试。
+- **游戏功能**包括语音聊天、录像录制与回放、使用还原版 SwiffPlayer 引擎的 Flash 菜单，以及 macOS 上《特种部队》的夜战地图。
+- **macOS 性能**方面，着色器在加载关卡期间后台编译，GPU 最多可提前运行两帧。
 
-1. **Online with a provider.** The provider is selected with `+onlineProviderConfig <file>`, a JSON file whose `"*"` entry is an address or a domain (the setup ships files for the bf2.org domains of BF2Hub and OpenSpy) and whose per-label entries serve split providers; the names stay the retail `gamespy.com` ones.
-   - Testing against a local GameSpy emulator: a test-only name redirect that leaves system DNS untouched, plus the protocol fixes the emulator needs (account creation, keepalive and status messages, challenge format).
-   - A dedicated server registers on the internet list, clients see it in the server browser, and a player joins with the CD-key check.
-   - Account creation, login and profile flows, checked by hand.
-2. **Ranked play against a self-hosted backend** (emulator plus bf2stats): server snapshots, BFHQ (stats, awards, leaderboards), unlocks and the rank shown in game. Two decisions are open first:
-   - the PunkBuster requirement for ranked servers;
-   - the retail ranking-authorisation check.
-3. **Performance:**
-   - the remaining GPU waits during level load (texture locks that read the texture back first);
-   - first-use stalls of opaque draws on a fresh install.
-4. **Windows tested end to end:**
-   - x64 and x86 clients from the release package: sound through the bundled OpenAL Soft, the missing-DirectX message, CD keys from `Registry.dat` and from the registry;
-   - the Windows installer (setup project), in per-user and all-users mode.
-5. **Menu fixes:** the PREFIX label disappears after Manage Account → Back; tab header gradient; text sharpness compared with Windows.
-6. **macOS:**
-   - a first test on Apple-silicon hardware;
-   - a decision on case-sensitive volumes, which the client can't use today.
+<a id="030-online-play-and-polish"></a>
 
-## 0.4.0: renderer completeness
+## 0.3.0 联机游戏与细节完善
 
-- The remaining Direct3D 9 features the game itself never reaches, completed in the Metal backend (fixed-function paths, D3DX helpers).
-- Full shader lowering for the old shader models. The Special Forces night maps use an interim higher-profile route today.
-- No hard stops left in the Metal renderer for unimplemented operations.
-- A continuous-integration check for the default Linux build.
+本阶段主要恢复联机游戏，通过 GameSpy 替代服务提供商联网，并通过自托管后端进行排名对局。
 
-## 0.5.0: anti-cheat and 64-bit only
+1. **通过服务提供商联机**。使用 `+onlineProviderConfig <file>` 指定提供商的 JSON 文件。`"*"` 条目可以填地址或域名（安装程序附带 BF2Hub 和 OpenSpy 在 bf2.org 下的域名配置）。分开部署不同服务的提供商可为各个标签单独指定地址。游戏内保留原版 `gamespy.com` 名称。
+   - 用本地 GameSpy 模拟器测试。测试专用的域名重定向不改动系统 DNS，同时修复模拟器需要的协议行为，包括创建账户、保活和状态消息、质询格式。
+   - 专用服务器在互联网列表中注册，客户端通过服务器浏览器找到它，玩家通过 CD 密钥检查后加入。
+   - 手动检查创建账户、登录和个人档案流程。
+2. **通过自托管后端进行排名对局**（模拟器加 bf2stats）。实现服务器战绩快照、BFHQ（统计、奖励、排行榜）、解锁和游戏内军衔显示。先要确定两项规则。
+   - 排名服务器是否要求启用 PunkBuster。
+   - 如何处理原版排名授权检查。
+3. **性能优化**
+   - 消除关卡加载期间剩余的 GPU 等待，尤其是加锁前要先读回纹理的操作。
+   - 解决全新安装后首次绘制不透明物体时的停顿。
+4. **Windows 端到端测试**
+   - 检查发布包中的 x64 和 x86 客户端，包括随包 OpenAL Soft 的声音输出、缺少 DirectX 时的提示、从 `Registry.dat` 和注册表读取 CD 密钥。
+   - 检查 Windows 安装程序（setup 项目）仅为当前用户和为所有用户安装的两种模式。
+5. **菜单修复**。处理从 Manage Account 点 Back 后 PREFIX 标签消失的问题，修复标签页标题的渐变效果，并对照 Windows 版调整文字清晰度。
+6. **macOS**
+   - 首次在 Apple 芯片设备上实测。
+   - 决定如何处理区分大小写的卷，当前客户端还无法使用这种卷。
 
-- A PunkBuster replacement written as portable, platform-independent 64-bit C++ (#23). Then x86 builds have no remaining purpose and can be dropped: one x64 client and server per platform.
-- An x64 editor package.
-- Windows code signing.
+<a id="040-renderer-completeness"></a>
 
-## Towards 1.0.0
+## 0.4.0 完善渲染器
 
-1.0.0 means a complete, tested and releasable game on every supported platform:
+- 在 Metal 后端补齐游戏本身没有使用的 Direct3D 9 功能，包括固定功能管线和 D3DX 辅助函数。
+- 完整实现旧版着色器模型的底层转换。《特种部队》的夜战地图目前临时使用较高的着色器规格。
+- 消除 Metal 渲染器因未实现操作而强制停止的情况。
+- 为默认 Linux 构建添加持续集成检查。
 
-- **Reconstruction:** every shipped image (game, renderer, menu engine, audio, AI, voice) is recovered or deliberately replaced, and every deliberate deviation is recorded in an issue or in the list of retail fixes.
-- **Platforms:** macOS (Apple silicon and Intel), Windows x64 and Linux, all with signed release packages; Linux and macOS dedicated servers where useful.
-- **Online:** online and ranked play work with at least one public provider and a self-hosted backend.
-- **Quality:** no known crashes in normal play, and the scripted gates (render, combat, demo, menu) run in continuous integration where the platform allows.
-- **Clean-up:** no temporary diagnostics left in the shipped code, and working notes kept out of the repository.
+<a id="050-anti-cheat-and-64-bit-only"></a>
+
+## 0.5.0 反作弊与全面转向 64 位
+
+- 使用可移植、跨平台的 64 位 C++ 实现 PunkBuster 替代方案（#23）。届时即可移除 x86 构建，每个平台只保留一套 x64 客户端和服务器。
+- 发布 x64 编辑器包。
+- 为 Windows 代码签名。
+
+<a id="towards-100"></a>
+
+## 迈向 1.0.0
+
+1.0.0 的目标是让游戏在每个受支持的平台上都功能完整、经过测试并达到发布条件。
+
+- **还原工作**覆盖原版的所有程序和动态库，包括游戏、渲染器、菜单引擎、音频、AI 和语音。每个组件都已还原或按计划替换，所有有意偏离原版的行为都记录在议题或原版修复清单中。
+- **平台**涵盖 macOS（Apple 芯片和 Intel）、Windows x64 和 Linux，均提供签名发布包。按实际需要提供 Linux 和 macOS 专用服务器。
+- **联机**和排名对局均可使用至少一家公共服务提供商及一套自托管后端。
+- **质量**要求正常游玩时没有已知崩溃。在平台允许的情况下，持续集成自动运行渲染、战斗、录像和菜单检查脚本。
+- **清理**发布代码中的全部临时诊断内容，工作笔记保留在仓库之外。

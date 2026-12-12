@@ -1,125 +1,145 @@
-# macOS client plan
+<a id="macos-client-plan"></a>
 
-The plan for bringing the OpenBF2 client to macOS, ending in a native Metal renderer. Work happens on the branch `mac-metal` of `kr4uzi/OpenBF2`, and every port change is labelled `[CHOSEN, not recovered]` (see AGENTS.md). `docs/macos-port.md` holds the measured analysis this plan is based on: sizes, file lists and the interface surface.
+# macOS 客户端计划
 
-## Target platforms
+本计划将 OpenBF2 客户端移植到 macOS，最终实现原生 Metal 渲染器。开发在 `kr4uzi/OpenBF2` 的 `mac-metal` 分支上进行，所有移植改动都标注为 `[CHOSEN, not recovered]`（见 AGENTS.md）。`docs/macos-port.md` 收录了制定本计划所依据的实测分析，包括大小、文件清单和接口范围。
 
-The client ships as one **universal binary** (`arm64` + `x86_64`). **Apple silicon is the primary target**: it is where the current route (retail client under Wine and Rosetta 2) is slowest, and where a native build gains most.
+<a id="target-platforms"></a>
 
-Measured on a MacBook Air M2 (8 GB), retail 1.50 under Wine 10 with Rosetta 2, single player, Strike at Karkand (see "Performance target"):
+## 目标平台
 
-- about 9 FPS with the default audio settings, about 17 FPS with hardware audio and EAX off; the Intel Mac runs the retail client at the 60 FPS vsync cap (reported by the owner; not measured with this benchmark).
-- The busy threads (game thread, OpenAL mixer) spend most of their time in Rosetta's runtime, not in translated code. A controlled test with the same Wine and Rosetta: 400 M iterations of `fadd`/`fmul` take 14.9 s with x87 and 0.9 s with SSE, and the x87 test hits the same Rosetta runtime addresses as BF2. Rosetta translates SSE to native code but runs x87 through runtime helpers. The retail engine is x87 code throughout (MSVC 7.1, and the client runs the x87 unit in single precision, see `Geom/TerrainDraw.cpp`).
-- The GPU side is mostly idle. A native `arm64` engine removes the bottleneck; the renderer is needed to have a client at all, not for speed.
+客户端以单个**通用二进制文件**（`arm64` + `x86_64`）发布。**首要目标是 Apple 芯片平台**。现有方案（通过 Wine 和 Rosetta 2 运行原版客户端）在这个平台上最慢，原生构建也能在这里获得最大收益。
 
-Two machines are available: an Intel MacBook Pro (i7-8569U, Iris Plus 655, x86_64, has the toolchain) and a MacBook Air M2 (8 GB, arm64, no Command Line Tools). Until the owner decides to install the CLT on the M2, `arm64` binaries are cross-compiled on the Intel Mac and **run** on the M2. An `arm64` result counts only when it ran on the M2; "compiles and links" is recorded as such.
+以下数据来自 MacBook Air M2（8 GB）的实测。通过 Wine 10 和 Rosetta 2 运行原版 1.50，在单人模式游玩 Strike at Karkand，详见「性能目标」。
 
-## Status (2026-10-22)
+- 默认音频设置下约为 9 FPS，启用硬件音频并关闭 EAX 后约为 17 FPS。Intel Mac 运行原版客户端能达到垂直同步上限 60 FPS（据项目所有者报告，未使用本基准测量）。
+- 繁忙线程（游戏线程和 OpenAL 混音器）大部分时间耗在 Rosetta 运行库中，执行翻译后代码的时间占比较小。使用相同的 Wine 和 Rosetta 进行对照测试，循环执行 4 亿次 `fadd`/`fmul`，x87 用时 14.9 秒，SSE 用时 0.9 秒。x87 测试与 BF2 命中了相同的 Rosetta 运行库地址。Rosetta 将 SSE 翻译为原生代码，通过运行库辅助函数执行 x87。原版引擎全程使用 x87 代码（MSVC 7.1，客户端还会让 x87 单元以单精度运行，见 `Geom/TerrainDraw.cpp`）。
+- GPU 基本处于空闲状态。原生 `arm64` 引擎能消除瓶颈。要让客户端运行起来就必须实现渲染器，提速的关键在引擎。
 
-| Package | Status |
+现有两台可用设备，一台是 Intel MacBook Pro（i7-8569U，Iris Plus 655，x86_64，已安装工具链），另一台是 MacBook Air M2（8 GB，arm64，未安装 Command Line Tools）。在项目所有者决定为 M2 安装 CLT 之前，先在 Intel Mac 上交叉编译 `arm64` 二进制文件，再到 M2 上**实际运行**。`arm64` 结果必须经 M2 实机运行才算数，只完成编译和链接就如实记录为「可编译和链接」。
+
+<a id="status-2026-10-22"></a>
+
+## 当前状态（2026-10-22）
+
+| 工作包 | 状态 |
 |---|---|
-| S2.0 client target | done (merged). Universal preset (item 4) still open: goes with 1a |
-| S2.1 inline assembly | Codex, running; must adopt the S2.10 helpers afterwards |
-| S2.2 size assertions | done (merged, x86_64 measured; arm64 sizes not yet measured). Left: `SwiffPlayer.cpp` (2 checks) and `BF2Render.cpp` (1 check) |
-| S2.3 calling conventions | no compile errors of this class (S2.0 triage); folded into S2.7 and stage 3 |
-| S2.4 Cocoa host and input | done (merged); open: raw mouse, Retina/internal resolution per "Display", IME, Spanish ISO test, M2 run |
-| S2.5 audio | done (merged, Intel only) |
-| S2.6 64-bit AI library | builds and loads (merged); co-op bot smoke not run yet |
-| S2.7 vc71 / plugin globals | first part done (merged): native-width vc71, prelinked static plugins; renderer trees remain |
-| S2.8 disabled runtimes | done (merged) |
-| S2.9 first client link | Claude, paused at the weekly budget; client compile is down to 2 TUs |
-| S2.10 arm64 numerics/threading | not started |
+| S2.0 客户端目标 | 已完成（已合并）。通用构建预设（第 4 项）尚未完成，随 1a 处理 |
+| S2.1 内联汇编 | Codex 正在处理，之后必须改用 S2.10 的辅助函数 |
+| S2.2 大小断言 | 已完成（已合并，已测量 x86_64，尚未测量 arm64 大小）。剩余 `SwiffPlayer.cpp`（2 项检查）和 `BF2Render.cpp`（1 项检查） |
+| S2.3 调用约定 | 没有这类编译错误（S2.0 排查结果），并入 S2.7 和阶段 3 |
+| S2.4 Cocoa 宿主和输入 | 已完成（已合并）。待办项有原始鼠标输入、「显示」一节中的 Retina 和内部分辨率、输入法、西班牙语 ISO 键盘测试及 M2 实机运行 |
+| S2.5 音频 | 已完成（已合并，仅 Intel） |
+| S2.6 64 位 AI 库 | 可构建和加载（已合并），尚未运行合作模式机器人冒烟测试 |
+| S2.7 vc71 与插件全局变量 | 第一部分已完成（已合并），包括原生位宽的 vc71 和预链接静态插件。渲染器的树结构仍待处理 |
+| S2.8 禁用部分运行库 | 已完成（已合并） |
+| S2.9 首次链接客户端 | Claude 因本周额度用尽而暂停，客户端编译只剩 2 个翻译单元待处理 |
+| S2.10 arm64 数值计算与线程 | 尚未开始 |
 
-Running anything on the M2: agents can't reach it. A package that needs an M2 run produces a self-contained test bundle under `out/m2/<pkg>/` (binaries cross-compiled for arm64, a `run.sh` that writes `results.txt`); the owner runs it on the M2 and drops `results.txt` back into the same folder.
+代理无法直接访问 M2。需要在 M2 上运行的工作包要在 `out/m2/<pkg>/` 下生成独立测试包，包含交叉编译的 arm64 二进制文件和脚本 `run.sh`，脚本会将结果写入 `results.txt`。项目所有者在 M2 上运行测试包，再将 `results.txt` 放回同一文件夹。
 
-## Stages
+<a id="stages"></a>
 
-| Stage | Result | Status | Estimate |
+## 各阶段
+
+| 阶段 | 成果 | 状态 | 预估工作量 |
 |---|---|---|---|
-| 1. Headless engine | `bf2` dedicated server builds, boots, loads a map and quits cleanly on macOS (x86_64; arm64 links) | done (commits 7cb05bc..f1d7849) | — |
-| 1a. arm64 run | `dice_py_check_run` and the server smoke (same sandbox profile, port 16890, offline) **run on the M2**; `arm64` results recorded in `docs/macos-port.md` | planned | days |
-| 2. Client build and platform layer | the client builds as a universal 64-bit binary with Apple clang, opens a Cocoa window, takes keyboard/mouse input and plays OpenAL audio, with a null renderer; runs on both Macs | in progress | 6–10 engineer-weeks, plus 1–2 weeks for S2.10 |
-| 3. Metal renderer | a Metal device seam inside the renderer image, the effect framework, 101 translated shaders, and replacements for the D3DX helpers. Goal: a map renders on both Macs | planned | 3–6 engineer-months |
-| 4. Playable client | menus (SwiffPlayer through Metal), HUD, joining a server, gameplay, and bots via a 64-bit AI library; meets the performance target on the M2 | planned | open |
+| 1. 无界面引擎 | `bf2` 专用服务器可在 macOS 上构建、启动、加载地图并正常退出（x86_64，arm64 已链接） | 已完成（提交 7cb05bc..f1d7849） | — |
+| 1a. arm64 实机运行 | `dice_py_check_run` 和服务器冒烟测试（同一沙箱配置、端口 16890、离线）**在 M2 上运行**，将 `arm64` 结果记录在 `docs/macos-port.md` 中 | 已规划 | 数天 |
+| 2. 客户端构建与平台层 | 使用 Apple clang 将客户端构建为通用 64 位二进制文件，能打开 Cocoa 窗口、接收键鼠输入并播放 OpenAL 音频，使用空渲染器。在两台 Mac 上均能运行 | 进行中 | 6–10 人周，另加 S2.10 所需的 1–2 周 |
+| 3. Metal 渲染器 | 在渲染器镜像内实现 Metal 设备适配层、效果框架、101 个转换后的着色器以及 D3DX 辅助函数的替代实现。目标是在两台 Mac 上都能渲染地图 | 已规划 | 3–6 人月 |
+| 4. 可玩的客户端 | 菜单（通过 Metal 运行 SwiffPlayer）、HUD、加入服务器、实际游玩，以及通过 64 位 AI 库支持机器人。在 M2 上达到性能目标 | 已规划 | 待定 |
 
-Stage 1a goes first: it is cheap, and it is the first time any OpenBF2 code runs on Apple silicon. Problems found there (numerics, threading, alignment) are cheaper to fix before the client packages build on top.
+优先开展阶段 1a。它成本较低，也是 OpenBF2 代码首次在 Apple 芯片上运行。在客户端工作包依赖这些代码之前，修复在此阶段发现的数值、线程和对齐等问题更省力。
 
-## Stage 2 work packages
+<a id="stage-2-work-packages"></a>
 
-Each package gets its own git worktree, `<pkg>`, on the branch `mac/<pkg>` off `mac-metal`. The coordinator merges finished packages into `mac-metal` after review. **For every package, "done" includes: builds for `arm64` and `x86_64`, and its tests ran on both Macs.**
+## 阶段 2 工作包
 
-| Package | Content | Depends on | Who | Done when |
+每个工作包使用独立的 Git 工作树 `<pkg>`，分支为从 `mac-metal` 派生的 `mac/<pkg>`。协调者审查后将已完成的工作包合入 `mac-metal`。**每个工作包要达成「完成」，必须构建 `arm64` 和 `x86_64` 两个版本，并在两台 Mac 上都运行相应测试。**
+
+| 工作包 | 内容 | 依赖项 | 负责人 | 完成条件 |
 |---|---|---|---|---|
-| S2.0 client target | 1. A `bf2_client` CMake target for macOS (DEDICATED=0) that links the engine with a null renderer, null input and null sound. 2. The renderer, sound and movie plugins become static libraries on macOS, because retail-DLL swapping is already retired (issue #7). 3. Compile triage: an error list per directory and per blocker class. 4. `CMAKE_OSX_ARCHITECTURES="arm64;x86_64"` in the macOS client preset. | stage 1 | Claude (Opus) | the target configures, compiles everything that is not blocked for both architectures, and the blocked rest is listed by blocker class in `docs/macos-port.md` |
-| S2.1 inline assembly | C++ versions of the MSVC x86 `__asm` blocks (30 files; 19 x87 HUD blocks in `Menu/`), keeping their documented x87 comparison semantics. The x86 MSVC code stays as it is behind `#if`. The float→int and comparison helpers come from S2.10, so every block uses the same definitions. | S2.10 helpers | Codex | no unguarded `__asm` is left in client sources; each new path has a small unit check under `Code/Tests` that **ran on the M2** |
-| S2.2 retail-size assertions | Native 64-bit branches for the about 270 `sizeof == 0x..` checks, measured with the S2.0 target, following the pattern in `FileManager.h`. Sizes are measured for both architectures (they normally agree; any difference is recorded). | S2.0 | Codex | the client TUs compile past their size checks on macOS for both architectures |
-| S2.3 calling conventions | `__stdcall`/`__thiscall`/`__declspec` spellings handled via `PlatformCompat.h`. The RendDX9Abi thiscall factory thunks are listed for rework. | S2.0 | Codex | no compile errors of this class are left |
-| S2.4 Cocoa host and input | `NSApplication`/`NSWindow` host with a `CAMetalLayer` (empty for now), focus/fullscreen handling, and the message-pump replacement for `WinMain`/`BF2Window`. Keyboard and mouse events (`NSEvent`, raw mouse deltas) are mapped onto the existing `DIK_` codes, so control maps and `.con` bindings stay valid; the mapping uses key codes (physical keys), so non-US layouts work, including the console key. Game controllers via `GCController`. **Display: no mode switching** (see "Display" below). | — (develop against a small test app; wire it in once S2.0 links) | Claude (Opus) | a test app shows the window and logs DIK codes on both Macs, including a Spanish ISO keyboard; once S2.0 links, the client opens its window |
-| S2.5 audio | The BF2Audio OpenAL provider on macOS (`OpenAL.framework`, deprecated but present), with `Win32System.cpp` replaced by a POSIX/macOS arm | S2.0 | Codex | the client plays a menu sound on both Macs |
-| S2.6 64-bit AI library | `bf2_aidll` builds as `libaidll.dylib`/`.so` for the 64-bit POSIX ports; the engine loads it. The AIDLL's `long double` code (`IPIMobileKnown.cpp`, `IPIMobileReal.cpp`, `Squad*.cpp`) and its three `__asm` files follow S2.10. | stage 1, S2.10 | Codex | a macOS co-op server boot smoke spawns bots (sandboxed, port 16890, offline) **on the M2** |
-| S2.7 `vc71::` containers | Native STL in place of `vc71::` containers and fixed-layout host views across the plugin boundary (about 3,400 references, mostly in `Geom/` and `RendDX9/`) | S2.0 | Claude + Codex, split by directory | starts after S2.0's triage; 3–5 weeks |
-| S2.8 disabled runtimes | Bink movies, Novint HFX and VoIP capture disabled on macOS, with visible `[FRONTIER]` logs and no fake success | S2.0 | Codex | the client runs past these points |
-| S2.9 first client link | Recover or frontier the 12 symbols that have no definition on any platform (evidence: retail BF2.exe), clear the last client compile failures, first strict `bf2_client` link and a sandboxed startup to the null-renderer exit | S2.0–S2.8 | Claude (Opus) | `bf2_client` links strictly and its startup reach is recorded |
-| S2.10 arm64 numerics and threading (Apple silicon review) | See "Apple silicon rules" below: `long double`, the x87 single-precision mode, float→int conversion, memory ordering, `wchar_t` in files, the SSE/`cpuid` sites. Shared helpers in `Platform/` with unit tests, then the call sites. | S2.0 triage | Claude (Opus) | helpers and tests exist and ran on both Macs; every listed site uses them or is recorded as unaffected; a ThreadSanitizer run of the server smoke on the M2 is clean or its findings are listed |
+| S2.0 客户端目标 | 1. 为 macOS 配置 `bf2_client` CMake 目标（DEDICATED=0），将引擎与空渲染器、空输入和空声音实现链接。2. 原版 DLL 替换机制已退出使用（议题 #7），因此在 macOS 上将渲染器、声音和影片插件改为静态库。3. 排查编译问题，按目录和阻塞原因分类列出错误。4. 在 macOS 客户端预设中加入 `CMAKE_OSX_ARCHITECTURES="arm64;x86_64"`。 | 阶段 1 | Claude（Opus） | 目标能配置完成，在两种架构上都能编译所有未受阻的代码，其余问题按阻塞原因列在 `docs/macos-port.md` 中 |
+| S2.1 内联汇编 | 用 C++ 实现 MSVC x86 `__asm` 代码块（涉及 30 个文件，`Menu/` 中有 19 个 HUD 的 x87 代码块），保留已记录的 x87 比较语义。原有 x86 MSVC 代码仍保留在 `#if` 后。浮点转整数和比较辅助函数由 S2.10 提供，所有代码块都使用相同定义。 | S2.10 辅助函数 | Codex | 客户端源码中不再有未受条件编译保护的 `__asm`。每条新路径都在 `Code/Tests` 下有小型单元检查，且**已在 M2 上运行** |
+| S2.2 原版大小断言 | 为约 270 处 `sizeof == 0x..` 检查提供原生 64 位分支，使用 S2.0 目标测量，沿用 `FileManager.h` 的写法。两种架构的大小都需测量（通常相同，差异均记录）。 | S2.0 | Codex | macOS 上两种架构的客户端翻译单元都能通过大小检查并继续编译 |
+| S2.3 调用约定 | 通过 `PlatformCompat.h` 处理 `__stdcall`/`__thiscall`/`__declspec` 等写法。列出待改写的 RendDX9Abi thiscall 工厂跳板函数。 | S2.0 | Codex | 不再有这类编译错误 |
+| S2.4 Cocoa 宿主和输入 | 通过 `NSApplication`/`NSWindow` 构建宿主，配备 `CAMetalLayer`（目前为空），处理焦点和全屏，并为 `WinMain`/`BF2Window` 替换消息循环。将键盘和鼠标事件（`NSEvent`、鼠标原始位移量）映射到现有 `DIK_` 键码，保证控制映射和 `.con` 绑定仍然有效。映射采用物理按键码，因此非美式布局也适用，包括控制台键。通过 `GCController` 支持游戏控制器。**显示方面不切换模式**（见下方「显示」）。 | 无（先用小型测试应用开发，等 S2.0 能链接后接入） | Claude（Opus） | 测试应用能在两台 Mac 上显示窗口并记录 DIK 键码，包括西班牙语 ISO 键盘。S2.0 能链接后，客户端可以打开窗口 |
+| S2.5 音频 | 在 macOS 上使用 BF2Audio 的 OpenAL 提供程序（`OpenAL.framework`，已弃用但仍可用），用 POSIX/macOS 分支替换 `Win32System.cpp` | S2.0 | Codex | 客户端能在两台 Mac 上播放菜单声音 |
+| S2.6 64 位 AI 库 | 在 64 位 POSIX 移植版上将 `bf2_aidll` 构建为 `libaidll.dylib`/`.so`，由引擎加载。AIDLL 中的 `long double` 代码（`IPIMobileKnown.cpp`、`IPIMobileReal.cpp`、`Squad*.cpp`）及三个使用 `__asm` 的文件遵循 S2.10 的规则。 | 阶段 1、S2.10 | Codex | **在 M2 上**运行 macOS 合作模式服务器启动冒烟测试时能生成机器人（沙箱内、端口 16890、离线） |
+| S2.7 `vc71::` 容器 | 使用原生 STL 替代插件边界两侧的 `vc71::` 容器和固定布局的宿主视图（约 3,400 处引用，主要位于 `Geom/` 与 `RendDX9/`） | S2.0 | Claude 和 Codex，按目录分工 | 在 S2.0 排查后开始，需 3–5 周 |
+| S2.8 禁用部分运行库 | 在 macOS 上禁用 Bink 影片、Novint HFX 和 VoIP 采集，输出可见的 `[FRONTIER]` 日志，禁止假报成功 | S2.0 | Codex | 客户端能越过这些位置继续运行 |
+| S2.9 首次链接客户端 | 对所有平台上都没有定义的 12 个符号，还原其实现或明确标记尚未还原的边界（依据为原版 BF2.exe）。消除最后的客户端编译错误，首次严格链接 `bf2_client`，在沙箱中启动并运行到空渲染器的退出点 | S2.0–S2.8 | Claude（Opus） | `bf2_client` 严格链接成功，记录启动流程实际到达的位置 |
+| S2.10 arm64 数值计算与线程（Apple 芯片审查） | 参见下方「Apple 芯片平台规则」，涵盖 `long double`、x87 单精度模式、浮点转整数、内存顺序、文件中的 `wchar_t` 及 SSE/`cpuid` 使用点。先在 `Platform/` 中实现共用辅助函数和单元测试，再处理调用点。 | S2.0 排查 | Claude（Opus） | 辅助函数和测试均已实现并在两台 Mac 上运行。所有列出的位置均已改用辅助函数或记录为不受影响。在 M2 上用 ThreadSanitizer 运行服务器冒烟测试，无问题或已列出发现的问题 |
 
-Order: 1a first. Then S2.0, S2.1, S2.4, S2.6 and S2.10 start at once (S2.1 and S2.6 take S2.10's helpers as soon as they exist). S2.2, S2.3, S2.5 and S2.8 follow S2.0's triage, and S2.7 is the long tail.
+先开展 1a。然后同时启动 S2.0、S2.1、S2.4、S2.6 和 S2.10（S2.1、S2.6 在 S2.10 提供辅助函数后立即采用）。完成 S2.0 的排查后再开始 S2.2、S2.3、S2.5 和 S2.8。S2.7 耗时较长，最后收尾。
 
-## Apple silicon rules (S2.10)
+<a id="apple-silicon-rules-s210"></a>
 
-These are the places where an `x86_64` build on the Intel Mac and an `arm64` build behave differently. The Intel Mac can't catch them, and the retail client under Rosetta can't either: Rosetta emulates x87 and runs x86 code with x86 memory ordering.
+## Apple 芯片平台规则（S2.10）
 
-1. **`long double` is 80-bit x87 on `x86_64` and 64-bit on `arm64`.** The tree uses it on purpose to reproduce x87 intermediate precision: 98 code lines in `IO/Network/NetworkStats.cpp`, `Math/Frustum.cpp`, `Scene/Object/PlayerManager.cpp`, `Menu/BF2HudManagerHudEvents.cpp` and the AIDLL (`IPIMobileKnown.cpp`, `IPIMobileReal.cpp`, `SquadCoordinator.cpp`, `SquadFormation.cpp`, `SquadMember.cpp`). On `arm64` these silently become `double`, so the two Mac builds compute different results. Decide per site: plain `double` (and document the precision change), or a small helper that reproduces the retail result where it is observable (AI decisions, network-visible values).
-2. **The retail client runs the x87 unit in single precision** (device created without `D3DCREATE_FPU_PRESERVE`, see `Geom/TerrainDraw.cpp` and `Build/textureatlas_diff/host.cpp`). Native `float`/`double` code on either architecture doesn't. Fidelity tests that compare client results with retail use tolerances, and the places that depend on the reduced precision get named.
-3. **Float→int conversion.** 41 files use `fistp`/`fldcw` truncation tricks or `_ftol`. For values in range, a C++ cast matches. Out of range and for NaN they differ: x86 returns `0x80000000`, `arm64` saturates (NaN gives 0). One set of helpers (`toIntTruncate`, `toIntRound`) reproduces the x86 result, with unit tests for range edges, ±Inf and NaN on both architectures.
-4. **x87 comparisons** (`fcom`/`fnstsw`/`sahf`): NaN gives "unordered", which C++ operators express differently. S2.1 converts with explicit helpers, not ad-hoc `<`/`>`.
-5. **Memory ordering.** x86 orders stores strongly; Apple silicon doesn't. Cross-thread flags and hand-offs that rely on `volatile` or on x86 ordering (for example `VoipServer/BF2VoipServerShell.cpp`'s `volatile LONG g_stop`; 33 files use `volatile`, most for other reasons) become `std::atomic`. The `Interlocked*` mappings (17 files) use sequentially consistent `__atomic` builtins. A ThreadSanitizer run on the M2 checks the result.
-6. **`wchar_t` is 4 bytes on macOS** (2 on Windows), on both architectures. Code that reads UTF-16 text from game files with `sizeof(wchar_t)` (`IO/File/File.cpp`, `IO/Localization/ExcelLexicon.cpp`) breaks on macOS. On-disk and on-wire text uses `char16_t`, converted at the boundary. 175 files use `wchar_t`; only the file/network boundaries need changing.
-7. **SSE and `cpuid`.** No engine code uses SSE intrinsics; only `External/imgui`, `External/libvorbis` (both have portable paths) and two tests do. `RendDX9/VideoOptions.cpp` calls `cpuid`; on `arm64` it gets an arm reporting the CPU via `sysctl`.
-8. **Alignment and packed data.** `arm64` allows unaligned ordinary loads but not unaligned atomics. Structures read from files or the network (`#pragma pack` in 3 files, `BitStream`) are read field by field or with `memcpy`, never through atomics.
+以下各处在 Intel Mac 的 `x86_64` 构建和 `arm64` 构建中行为不同。仅在 Intel Mac 上无法发现这些差异，通过 Rosetta 运行原版客户端也无法发现，因为 Rosetta 会模拟 x87 并按 x86 内存顺序运行 x86 代码。
 
-## Display (S2.4 and stage 3)
+1. **`long double` 在 `x86_64` 上为 80 位 x87 格式，在 `arm64` 上为 64 位。** 源码树中有意使用这一类型来重现 x87 的中间计算精度，涉及 98 行代码，分布在 `IO/Network/NetworkStats.cpp`、`Math/Frustum.cpp`、`Scene/Object/PlayerManager.cpp`、`Menu/BF2HudManagerHudEvents.cpp` 和 AIDLL（`IPIMobileKnown.cpp`、`IPIMobileReal.cpp`、`SquadCoordinator.cpp`、`SquadFormation.cpp`、`SquadMember.cpp`）中。在 `arm64` 上这些值会悄然变为 `double`，导致两种 Mac 构建的计算结果不同。需逐处决定是直接使用 `double` 并记录精度变化，还是在结果可观察的位置（AI 决策、网络可见值）用小型辅助函数重现原版结果。
+2. **原版客户端让 x87 单元以单精度运行**（创建设备时未指定 `D3DCREATE_FPU_PRESERVE`，见 `Geom/TerrainDraw.cpp` 和 `Build/textureatlas_diff/host.cpp`）。两个架构上的原生 `float`/`double` 代码都没有这样做。将客户端结果与原版对照的一致性测试要允许一定误差，还需明确列出依赖这种精度降低的位置。
+3. **浮点转整数。** 41 个文件使用 `fistp`/`fldcw` 的截断技巧或 `_ftol`。在有效范围内，C++ 强制类型转换的结果与之相同。超出范围或遇到 NaN 时存在差异，x86 返回 `0x80000000`，`arm64` 则饱和到边界值（NaN 得到 0）。使用一套辅助函数（`toIntTruncate`、`toIntRound`）重现 x86 的结果，并在两种架构上对范围边界、±Inf 和 NaN 进行单元测试。
+4. **x87 比较**（`fcom`/`fnstsw`/`sahf`）遇到 NaN 时结果为「无序」，C++ 运算符的表达方式有所不同。S2.1 使用语义明确的辅助函数转换，避免各处临时改用 `<`/`>`。
+5. **内存顺序。** x86 对存储操作提供强顺序保证，Apple 芯片没有同样的保证。将依赖 `volatile` 或 x86 内存顺序的跨线程标志与交接操作（例如 `VoipServer/BF2VoipServerShell.cpp` 中的 `volatile LONG g_stop`，共 33 个文件使用 `volatile`，其中大多数另有用途）改为 `std::atomic`。`Interlocked*` 映射（17 个文件）使用顺序一致的 `__atomic` 内建函数。在 M2 上运行 ThreadSanitizer 检查结果。
+6. **macOS 上的 `wchar_t` 占 4 字节**（Windows 上为 2 字节），两种架构均如此。以 `sizeof(wchar_t)` 为单位从游戏文件读取 UTF-16 文本的代码（`IO/File/File.cpp`、`IO/Localization/ExcelLexicon.cpp`）在 macOS 上会出错。磁盘和网络上的文本使用 `char16_t`，在边界处转换。共 175 个文件使用 `wchar_t`，仅需改动文件和网络边界。
+7. **SSE 和 `cpuid`。** 引擎代码没有使用 SSE 内建函数，只有 `External/imgui`、`External/libvorbis`（两者都有可移植路径）和两个测试使用它们。`RendDX9/VideoOptions.cpp` 调用 `cpuid`，在 `arm64` 上增加通过 `sysctl` 获取 CPU 信息的分支。
+8. **对齐与紧凑布局数据。** `arm64` 允许普通的非对齐加载，但不允许非对齐的原子操作。从文件或网络中读取结构体（3 个文件中的 `#pragma pack`、`BitStream`）时逐字段读取或使用 `memcpy`，绝不通过原子操作读取。
 
-The retail client asks for classic fullscreen modes (800×600 at 85 Hz on first start). Apple silicon MacBook panels don't offer them; under Wine that was the cause of "no window at all" on the M2, and any non-native mode gave black bars and offset mouse clicks. The native client therefore:
+<a id="display-s24-and-stage-3"></a>
 
-- never switches the display mode: borderless fullscreen or a window at the drawable size of the screen;
-- renders at an internal resolution chosen in the video options and scales to the drawable (`CAMetalLayer.contentsScale`, Retina); the resolution list offers fractions of the native size instead of enumerated modes;
-- keeps mouse coordinates in drawable space, so clicks land where the cursor is at any scale;
-- treats the notch area of recent MacBooks as outside the safe area for HUD and menus;
-- uses the display's refresh (60 Hz, ProMotion 120 Hz) through `CAMetalLayer`, with vsync on by default and switchable.
+## 显示（S2.4 和阶段 3）
 
-## Stage 3 outline (Metal)
+原版客户端请求传统全屏模式（首次启动为 800×600、85 Hz）。搭载 Apple 芯片的 MacBook 屏幕不提供这些模式，这正是 M2 上通过 Wine 运行时「完全没有窗口」的原因。任何非原生模式还会造成黑边和鼠标点击偏移。因此，原生客户端采用以下策略。
 
-1. Inventory the D3D9 calls actually made inside the renderer image, and define a narrow internal device interface: resources, lock/unlock, render targets, state, vertex declarations, draws, queries.
-2. Implement that interface with Metal (Objective-C++), and keep a D3D9 implementation on Windows.
-3. Effect framework: techniques, passes, state assignments and parameter binding, with the Effect parameter names the engine sets.
-4. Shaders: translate the 101 `.fx` effects to MSL. Choosing a translation tool needs the owner's OK before any install. Shaders are compiled at runtime with `newLibraryWithSource`, because full Xcode is not installed.
-5. Replace the D3DX helpers: texture loading (DDS DXT1/3/5 → BC1–3), mesh utilities, math.
-6. First target: one map renders with terrain, static meshes and the sky. Particles, decals, overgrowth and post-effects follow.
+- 从不切换显示模式。使用无边框全屏，或按屏幕可绘制区域的尺寸创建窗口。
+- 按视频选项指定的内部分辨率渲染，再缩放到可绘制区域（`CAMetalLayer.contentsScale`、Retina）。分辨率列表按原生尺寸的比例提供选项，省去显示模式枚举。
+- 将鼠标坐标保存在可绘制区域的坐标系中，保证任意缩放比例下点击位置均与光标一致。
+- 将近几代 MacBook 的刘海区域排除在 HUD 和菜单安全区之外。
+- 通过 `CAMetalLayer` 使用屏幕刷新率（60 Hz、ProMotion 120 Hz）。默认开启垂直同步，并提供开关。
 
-Design rules for Apple GPUs (tile-based) that also run well on the Intel Mac's GPU:
+<a id="stage-3-outline-metal"></a>
 
-- **Pipeline states:** D3D9 sets states freely; Metal bundles them into pipeline objects. The device seam keeps a pipeline cache keyed by the state combination, fills it while a level loads (not at the first draw), and keeps compiled pipelines across runs with `MTLBinaryArchive`. Otherwise the first use of a material stalls the frame; first-use stalls were visible under Wine too (about 2 s per new map preview in the menu).
-- **Dynamic buffers:** `Lock` with `D3DLOCK_DISCARD` (13 sites) and `D3DLOCK_NOOVERWRITE` (2) maps onto per-frame ring buffers in shared memory (`MTLStorageModeShared`). Apple silicon has unified memory, so no staging copies; on the Intel Mac's integrated GPU the same path works.
-- **Render passes:** set load and store actions explicitly (don't load what gets cleared, don't store what isn't read later). Depth and MSAA buffers that live only inside one pass are `memoryless` on Apple silicon. The renderer switches render targets in 19 places (shadow maps, glow, reflections); group the work so each target is one pass per frame where possible.
-- **Precision:** shaders use `float`; `half` only where measured and visually checked.
-- **Textures:** BC1–3 are supported on both Macs (check `supportsBCTextureCompression` at start-up and fail visibly otherwise).
-- **Validation:** every renderer milestone is checked on both GPUs (Intel Iris Plus 655 and M2), with the Metal validation layer on in debug builds.
+## 阶段 3 概要（Metal）
 
-## Performance target (stage 4)
+1. 清点渲染器镜像内实际调用的 D3D9 接口，定义范围精简的内部设备接口，涵盖资源、锁定与解锁、渲染目标、状态、顶点声明、绘制及查询。
+2. 用 Metal（Objective-C++）实现该接口，在 Windows 上保留 D3D9 实现。
+3. 效果框架支持渲染技术、渲染遍次、状态赋值和参数绑定，使用引擎设置的 Effect 参数名称。
+4. 将 101 个 `.fx` 效果转换为 MSL。选用转换工具后，安装前须经项目所有者同意。由于尚未安装完整 Xcode，着色器使用 `newLibraryWithSource` 在运行时编译。
+5. 替换 D3DX 辅助函数，涉及纹理加载（DDS DXT1/3/5 → BC1–3）、网格工具和数学运算。
+6. 首个目标是渲染出一张具有地形、静态网格和天空的地图。之后处理粒子、贴花、植被和后期效果。
 
-The benchmark from the Wine investigation stays the reference: single player, Strike at Karkand, spawn at the US main base, no input, 60 s average FPS from the engine's own counter, vsync off. Baselines: M2 under Wine/Rosetta about 17 FPS (hardware audio, EAX off), Intel Mac retail 60 FPS (vsync cap, reported, not yet measured with this benchmark).
+以下设计规则适用于采用分块渲染的 Apple GPU，在 Intel Mac 的 GPU 上也应能高效运行。
 
-- Target on the M2: at least 60 FPS at the native "looks like" resolution with default settings, and no hitch above 100 ms when opening a menu map preview.
-- The game and render threads run with `QOS_CLASS_USER_INTERACTIVE` (so macOS keeps them on performance cores), loading threads with `QOS_CLASS_USER_INITIATED`; audio already uses `USER_INTERACTIVE`. `Core/Thread.h` gets the mapping.
-- The app declares itself a game (`LSApplicationCategoryType` = `public.app-category.games`, `LSSupportsGameMode`), so macOS Game Mode applies.
-- Memory: the 8 GB M2 is the minimum test machine. Peak memory per map is measured there; 64-bit pointers make the engine's structures larger than in retail.
+- **管线状态。** D3D9 允许自由设置状态，Metal 将这些状态组合为管线对象。设备适配层按状态组合缓存管线，在加载地图时就填充缓存，避免等到首次绘制，并通过 `MTLBinaryArchive` 跨运行保留已编译的管线。否则首次使用某种材质时会造成帧停顿。Wine 下也能观察到首次使用卡顿（在菜单中每次预览一张新地图约停顿 2 秒）。
+- **动态缓冲区。** 带 `D3DLOCK_DISCARD`（13 处）和 `D3DLOCK_NOOVERWRITE`（2 处）的 `Lock` 映射到共享内存（`MTLStorageModeShared`）中的逐帧环形缓冲区。Apple 芯片采用统一内存，无需中转复制。Intel Mac 的集成 GPU 也能使用同一路径。
+- **渲染遍次。** 显式设置加载和存储操作，准备清空的数据不加载，之后不再读取的数据不存储。只在单遍渲染中使用的深度和 MSAA 缓冲区在 Apple 芯片上采用 `memoryless` 模式。渲染器有 19 处切换渲染目标（阴影贴图、辉光、反射），应将工作分组，尽可能让每个目标每帧只需一个渲染遍次。
+- **精度。** 着色器使用 `float`，仅在经过测量和目视检查的位置使用 `half`。
+- **纹理。** 两台 Mac 都支持 BC1–3（启动时检查 `supportsBCTextureCompression`，不支持时须明确报告失败）。
+- **验证。** 每个渲染器里程碑都要在两款 GPU（Intel Iris Plus 655 和 M2）上检查，调试构建开启 Metal 验证层。
 
-## Rules for every package
+<a id="performance-target-stage-4"></a>
 
-- Follow AGENTS.md. Port code is `[CHOSEN, not recovered]`, and fidelity code is not changed without evidence. Never fake success: use a `[FRONTIER]` log, then abort.
-- Agents commit only on their own `mac/<pkg>` branch. Nobody pushes or opens a PR; the owner reviews and pushes.
-- MSVC and Linux builds can't be run on this Mac. Every change to shared code is kept behind platform macros and listed, so the owner can check those builds.
-- `arm64` results are reported separately from `x86_64` results; "links for arm64" is not "runs on arm64".
-- Server tests use port 16890 inside the `sandbox-exec` profile in `out/smoke/`, never port 16567, and stay offline.
-- Game content (the Wine bundle in `~/Applications`) is read-only. Tests work on APFS clones under `out/`.
-- Installing software (OpenAL Soft, shader translators, Ninja, Xcode, the Command Line Tools on the M2) needs the owner's OK.
+## 性能目标（阶段 4）
+
+继续以 Wine 调查使用的基准为准。在单人模式的 Strike at Karkand 地图上，从美军主基地出生，不进行任何输入，关闭垂直同步，用引擎自身计数器统计 60 秒平均 FPS。M2 通过 Wine/Rosetta 运行的基线约为 17 FPS（硬件音频，关闭 EAX），Intel Mac 运行原版为 60 FPS（垂直同步上限，据报告，尚未用此基准测量）。
+
+- M2 的目标是在默认设置、系统原生「看起来像」（looks like）分辨率下达到至少 60 FPS，打开菜单地图预览时无超过 100 毫秒的卡顿。
+- 游戏和渲染线程采用 `QOS_CLASS_USER_INTERACTIVE`（使 macOS 将它们保留在性能核心上），加载线程采用 `QOS_CLASS_USER_INITIATED`，音频已使用 `USER_INTERACTIVE`。在 `Core/Thread.h` 中加入对应映射。
+- 应用将自身声明为游戏（`LSApplicationCategoryType` = `public.app-category.games`、`LSSupportsGameMode`），以便 macOS 游戏模式生效。
+- 内存方面，8 GB 的 M2 是最低配置测试机。需在该机器上测量每张地图的峰值内存。64 位指针使引擎结构体比原版更大。
+
+<a id="rules-for-every-package"></a>
+
+## 所有工作包的规则
+
+- 遵守 AGENTS.md。移植代码标注为 `[CHOSEN, not recovered]`，没有证据不得改动要求忠实还原的代码。严禁假报成功，遇到未实现的边界先输出 `[FRONTIER]` 日志，再中止执行。
+- 代理只能在自己的 `mac/<pkg>` 分支提交。任何代理都不得推送或创建拉取请求，由项目所有者审查和推送。
+- 这台 Mac 无法运行 MSVC 和 Linux 构建。所有共用代码的改动都放在平台宏之后，逐项列出，以便项目所有者检查这些构建。
+- `arm64` 和 `x86_64` 的结果分开报告。arm64 链接成功只能证明链接完成，运行情况须另行记录。
+- 服务器测试必须使用 `out/smoke/` 下的 `sandbox-exec` 配置文件，在沙箱内离线运行，使用端口 16890，严禁使用端口 16567。
+- 游戏资源（`~/Applications` 中的 Wine 应用包）只读。测试使用 `out/` 下的 APFS 克隆副本。
+- 安装软件（OpenAL Soft、着色器转换器、Ninja、Xcode、M2 上的 Command Line Tools）须征得项目所有者同意。

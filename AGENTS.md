@@ -1,317 +1,230 @@
-# BF2Rebuilt agent instructions
+<a id="bf2rebuilt-agent-instructions"></a>
 
-This is the canonical policy for every coding agent working in this repository. Tool-specific
-instruction files must import or point here instead of copying these rules. If guidance conflicts,
-the user's current request wins, followed by this file, then the subsystem documentation.
+# BF2Rebuilt 编程代理须知
 
-## Agent prerequisites and human ownership
+这是本仓库所有编程代理共同遵守的唯一规范。各工具的专用说明文件应导入或指向本文件，不能重复维护规则。发生冲突时，依次以用户当前的要求、本文件、子系统文档为准。
 
-- Before implementing behavior as recovered engine code, the agent must have **IDA or Ghidra
-  connected and accessible**, with the relevant original Battlefield 2 1.50 binaries loaded. Verify
-  the image and architecture, and inspect its instructions, symbols and cross-references directly.
-  Having only source comments, old transcripts or a plausible implementation is insufficient.
-- If the required tool, original image or evidence is unavailable, stop the affected recovery work
-  and report what is missing. Do not guess signatures, layouts or behavior. Documentation, build
-  maintenance and issue-backed intentional changes can proceed independently when they do not
-  depend on the missing evidence. For non-retail work, follow the approach already discussed in
-  the linked issue and inspect the original only where needed to establish affected behavior or
-  compatibility contracts.
-- **Agents must not create or submit pull requests, or reply to reviewer questions.** Prepare local
-  changes and validation results for the human author instead.
-- The human author must fully understand every submitted code change, including its behavior,
-  evidence, compatibility constraints and validation. The human creates the pull request, answers
-  review questions and takes responsibility for the submission; agent assistance does not transfer
-  that responsibility.
+<a id="agent-prerequisites-and-human-ownership"></a>
 
-## Mission
+## 代理的前置条件与人工责任
 
-Reconstruct Battlefield 2 1.50 accurately enough to run a stable dedicated server and let
-an unmodified retail client connect, load, join, spawn, play, disconnect, reconnect, and survive a
-map reload.
+- 要把某项行为作为还原的引擎代码实现，必须先**连接并能使用 IDA 或 Ghidra**，其中已载入相关的《战地 2》1.50 原版二进制文件。核对映像及其架构，直接检查指令、符号和交叉引用。单凭源码注释、旧记录或看起来合理的实现都不够。
+- 如果缺少所需工具、原版映像或证据，停止受影响的还原工作，说明缺少什么。不要猜测签名、布局或行为。不依赖这些证据的文档、构建维护和已有议题支持的主动变更可以独立进行。针对非原版工作，遵循关联议题中已讨论的方案，按需检查原版，确认涉及的行为或兼容约定。
+- **代理不得创建或提交拉取请求，也不得回复审阅者的问题。** 为作者准备本地改动和验证结果。
+- 人类作者必须完全理解所有提交的代码改动，包括行为、依据、兼容约束和验证过程。作者亲自创建拉取请求、回答审阅问题并对提交负责。使用代理协助不转移责任。
 
-The project also includes the client, native server ports and a level editor. Validate the
-production paths and compatibility contracts affected by each change; compilation and harness
-success alone do not establish working gameplay.
+<a id="mission"></a>
 
-## Intentional fixes and improvements
+## 项目目标
 
-- Implement source fixes as engine features that any mod can use. Read mod-specific behavior
-  from configuration and assets. For example, derive vehicle weapon limits from the loaded
-  templates and geometry instead of hard-coding a mod path or vehicle name.
-- Fidelity is the default for reconstructed code. A non-retail fix, improvement or feature is
-  allowed only when a linked issue already contains discussion of the proposed approach before
-  implementation begins. This workflow also applies to editor-only features and fixes.
-- AI assistance is allowed for these changes. Agents may implement and validate the issue-discussed
-  design; the human author retains the submission and review responsibilities above.
-- Link the issue in the change description or documentation, and in source comments where needed
-  to explain a deliberate departure from retail behavior. Identify intentional policy as
-  `[CHOSEN, not recovered]`; never describe a new design as recovered behavior.
-- Discuss affected ABI, protocol and file-format contracts in the issue when the approach changes
-  them. Verify original behavior where needed to understand those contracts. An intentional change
-  is not permission to guess an unknown signature, layout or recovered implementation.
+准确重建《战地 2》1.50，使专用服务器能稳定运行，让未修改的原版客户端能连接、加载、加入、出生、游玩、断开、重连，并在地图重新加载后继续运行。
 
-### Editor
+项目还包含客户端、各平台原生服务器和关卡编辑器。每次改动都要验证受影响的正式运行路径和兼容约定。只编译成功或跑通测试程序，仍需验证实际游戏流程。
 
-The BF2 Editor's code is in `Code/Tools/BF2Editor/`; public setup and design guidance lives in
-`docs/getting-started.md`,
-`docs/building.md` and `docs/architecture.md`. It builds with the `bf2_editor*` CMake targets.
+<a id="intentional-fixes-and-improvements"></a>
 
-- **Target the tree's current engine** (1.50), not the 2006 engine the retail editor was built on.
-- **Retail-editor parity is not required** for editor-only code: the editor application, its UI, its
-  editing modules and its engine-side editor layer. Use a modern stack within the issue-discussed
-  approach. The retail editor is a behaviour and file-format reference, never a layout or ABI
-  to reproduce.
-- **Code shared with the game images defaults to retail fidelity**, including
-  editor-facing code that ships in retail game images (RendDX9's `TerrainEditable` and lightmap
-  generation, `HeightmapEditable`). Editor-only needs in shared TUs go behind
-  `BF2_IMAGE_EDITOR`. Deliberate game behavior changes follow the intentional-change workflow.
-- **Editor output must stay loadable by the retail game.** File formats and `.con` semantics are the
-  compatibility contract; prove them with golden files from the retail editor.
-- **Source control is an interface**, and `NullSourceControl` is registered by default. No Perforce
-  dependency.
-- Unfinished editor features fail visibly (log and refuse); they never report a success they did
-  not achieve.
-- Editor play-testing starts a local server, so the port-16567 rule below applies.
+## 主动修复和改进
 
-## Mandatory preflight
+- 将源码修复做成所有模组都能使用的引擎功能。模组特有的行为从配置和资源读取。例如，载具武器的限制应由加载的模板和几何信息推导，不能硬编码模组路径或载具名称。
+- 重建代码默认忠实于原版。非原版的修复、改进和新功能，必须在开始实现前就有关联议题讨论具体方案。只影响编辑器的功能和修复也遵循这一流程。
+- 可以使用 AI 协助这些改动。代理可实现和验证议题中讨论过的设计，提交和审阅责任仍由人类作者承担。
+- 在变更说明或文档中链接议题。需要解释有意偏离原版行为时，也在源码注释中引用。主动选择的策略用 `[CHOSEN, not recovered]` 标注，绝不能把新设计描述为原版还原结果。
+- 当方案涉及 ABI、协议或文件格式约定的变化时，在议题中讨论影响。需要理解这些约定时核实原版行为。主动变更也不得猜测未知签名、布局或待还原的实现。
 
-Before editing:
+<a id="editor"></a>
 
-1. Read this file completely.
-2. Run `git status --short`. This is a shared, usually dirty worktree; assume every existing change
-   belongs to the user or another agent.
-3. Read `docs/development.md`, `docs/building.md` and the relevant parts of `docs/architecture.md`.
-   Identify the target image, its source manifest, and the current implementation before editing.
-4. Search the touched subsystem for `[FRONTIER]`, `[UNRESOLVED]`, `[TEMP]`, `[CHOSEN`, and
-   `[RETIRE-WHEN:`. Inspect each affected boundary, its callers and its removal condition before
-   changing it. An unverified boundary stays in place.
-5. Check whether another agent is modifying the same files. Partition work or coordinate before
-   editing overlapping code.
-6. For recovered engine implementation, verify the IDA/Ghidra connection and relevant original
-   image before editing. Missing evidence is a recovery blocker, never a reason to infer a body.
-7. For an intentional non-retail change, read the linked issue and confirm that it already
-   discusses the approach. If that discussion is missing, stop the affected implementation and
-   report the missing prerequisite.
+### 编辑器
 
-Current source and freshly inspected PE/ELF instructions take precedence over old comments or
-link counts. Verify source placement against original `__FILE__` strings or translation-unit
-symbols before choosing or moving a recovered file; label unattested placement `[INFERRED]`.
+《战地 2》编辑器代码位于 `Code/Tools/BF2Editor/`。公开的配置和设计指南见 `docs/getting-started.md`、`docs/building.md` 和 `docs/architecture.md`。使用 `bf2_editor*` 系列 CMake 目标构建。
 
-## Fidelity rules
+- **以代码树中现有的 1.50 引擎为目标**，不沿用原版编辑器针对的 2006 年引擎。
+- **编辑器专用代码无需复刻原版编辑器**，包括应用程序、界面、编辑模块及引擎侧的编辑器层。可在议题讨论的方案内使用现代技术栈。原版编辑器用于参考行为和文件格式，无需复刻其布局或 ABI。
+- **与游戏映像共用的代码默认忠实于原版**，包括随游戏映像发布、供编辑器调用的代码，例如 RendDX9 的 `TerrainEditable`、光照贴图生成及 `HeightmapEditable`。共用翻译单元中的编辑器专用内容放在 `BF2_IMAGE_EDITOR` 条件下。有意更改游戏行为时遵循主动变更流程。
+- **编辑器产物必须能被原版游戏加载。** 兼容约定包括文件格式和 `.con` 语义。用原版编辑器产出的基准文件验证。
+- **版本控制通过接口接入**，默认注册 `NullSourceControl`，不依赖 Perforce。
+- 未完成的编辑器功能必须记录日志并明确拒绝操作，不能虚报成功。
+- 编辑器试玩会启动本地服务器，因此也受下文的 16567 端口规则约束。
 
-- **Editor-only code is exempt from retail parity** (see *Editor* above). The intentional-change
-  workflow applies to non-retail work; the rules below govern reconstruction claims.
-- **A recovered body goes in only after its instructions have been read.** A plausible
-  implementation is not recovered source.
-- Cross-check the symbolized Linux ELF and Win32 PE whenever possible. Use mangled names for
-  parameter types and constness; use callers and explicit return materialization for return types.
-- Preserve shipped ordering, repeated virtual calls, null-guard behavior, signedness, side effects,
-  observable quirks, and documented defects. Do not silently “improve” retail behavior.
-- In a recovery change, add guards only when they exist in the retail PE/ELF and preserve observed
-  defects. Bug, exploit and crash fixes that intentionally change retail behavior require the
-  linked issue discussion described above; distinguish the fix from the recovered baseline.
-- Public signatures, inheritance, virtual declaration order, object ownership, serialized layouts,
-  bit widths, event ids, and packet state transitions are ABI/protocol contracts. Reconstruction
-  changes require direct evidence. Intentional contract changes require the issue-discussed
-  approach and compatibility impact to be documented. Update every affected override/caller
-  atomically.
-- Prefer typed C++ virtual calls. Itanium commonly emits two destructor slots while MSVC emits one;
-  fixed raw vtable offsets often work on only one port. If a raw seam is unavoidable, isolate it,
-  record both PE and ELF evidence, and make genuine ABI differences explicit.
-- The retail layout reference is **x86/32-bit**. Never validate a retail layout with an x64 build;
-  native ports need their own layout checks.
-- Retail libstdc++ and MSVC STL layouts differ, and the current compiler's STL may differ from both.
-  Never copy an STL-containing class size or member offset across builds without evidence.
-- An attested `__FILE__` or anonymous-namespace path overrides namespace-based placement guesses.
-- Preserve source-level STL operations; do not reproduce decompiler-emitted allocator/refcount
-  internals.
-- Do not reverse third-party code under `Code/BF2/External` when the matching upstream source is
-  available.
+<a id="mandatory-preflight"></a>
 
-Use the repository's evidence vocabulary consistently:
+## 编辑前的必要检查
 
-- `[INFERRED]`: a name, path, ordering, or interpretation that fits but is not directly attested.
-- `[UNRESOLVED]`: an observed call/value whose identity is still unknown; retain raw evidence.
-- `[PLATFORM]`: behavior genuinely differs between PE and ELF, with both sides recorded.
-- `[CHOSEN, not recovered]`: intentional scaffolding or functional policy, not a fidelity claim.
-- `[FRONTIER]`: known declaration or narrow named seam whose real body remains unwritten.
-- `[TEMP]`: test/harness-only fixture.
-- `[RETIRE-WHEN: tag]`: load-bearing debt; the accompanying comment must state the implementation
-  and validation conditions required to remove it.
+动手编辑前依次完成以下检查。
 
-## No silent stubs
+1. 完整阅读本文件。
+2. 执行 `git status --short`。这是共享工作树，通常已有改动。默认所有现有改动都属于用户或其他代理。
+3. 阅读 `docs/development.md`、`docs/building.md` 和 `docs/architecture.md` 的相关部分。编辑前确定目标映像、对应的源文件清单以及现有实现。
+4. 在涉及的子系统中搜索 `[FRONTIER]`、`[UNRESOLVED]`、`[TEMP]`、`[CHOSEN` 和 `[RETIRE-WHEN:`。改动前检查每个受影响的边界、调用者和移除条件。未验证的边界予以保留。
+5. 检查其他代理是否正在修改同一文件。存在重叠时先分工或协调。
+6. 还原引擎实现时，编辑前确认 IDA 或 Ghidra 已连接并载入相关原版映像。证据缺失会阻止相应还原工作，不能以此为由推断函数体。
+7. 对非原版的主动变更，阅读关联议题，确认其中已讨论实施方式。若缺少相关讨论，停止受影响的实现工作并说明欠缺的前置条件。
 
-- Never add a production `return true`, empty body, zero object, or fake interface merely to make a
-  link or drive pass. Leave a named unresolved frontier so the missing behavior remains visible.
-- Whenever a known-signature frontier needs a temporary callable body before its retail body is
-  recovered, its first executable action must emit and flush a diagnostic containing
-  `[FRONTIER]` and the fully qualified method name (for example,
-  `std::fprintf(stderr, "[FRONTIER] dice::hfe::Class::method reached\n"); std::fflush(stderr);`).
-  After the diagnostic, preserve an unmistakable stop such as `std::abort()`; never return a
-  fabricated success/default value and let execution continue. Mark the body `[TEMP]` and
-  `[CHOSEN, not recovered]`, and add its retirement condition. Prefer `stderr` for early-boot
-  frontiers because `BF2Log` may not be initialized yet. If the signature/ABI is not known well
-  enough to define a safe callable body, keep the symbol declaration-only and document the caller
-  boundary instead of inventing a signature merely to add logging.
-- Test fixtures belong under `Code/Tests`, must be labeled as scaffolding, and may
-  only model the specific condition the test needs.
-- When a production implementation lands, remove any Probe/harness override that would shadow it.
-- `/FORCE` is a diagnostic instrument, not proof of link completeness. A force-linked smoke proves
-  only the path it actually executed.
-- An unresolved-symbol report is a work list. Compare symbol sets, not just totals: recovering one
-  body may honestly expose deeper dependencies without lowering the count.
-- Do not register a factory, event maker, or vtable-bearing class while required virtual bodies are
-  missing. Retire the matching marker only when the whole boundary is safe.
-  **Client startup exception:** advance the reconstructed client in retail
-  order even while later HUD dependencies remain frontiers. Replace broad publication stops
-  with diagnostic-and-abort bodies at actual use when signatures are known. Unknown-signature
-  boundaries must stop at their known caller; never invent virtual slots or return success.
-  This permits diagnostic startup progress, not a claim that the published subsystem is complete.
-  **LocalProfileManager slot exception:** the native rebuilt client may
-  reserve the attested primary +0x30 and +0x34 positions with explicitly chosen void() declarations
-  whose bodies first log their qualified `[FRONTIER]`, flush stderr, and abort. These two
-  placeholders permit later proven methods to retain their original virtual positions; they do
-  not claim recovered signatures and must never return, forward arguments, or bridge a retail DLL.
-  Retire them when matching type evidence permits the real declarations and bodies. This exception
-  covers only these two positions, not other unknown signatures or skipped startup dependencies.
+以当前源码和本次实际检查的 PE/ELF 指令为准，优先级高于旧注释或链接计数。选择还原文件的路径或移动文件前，用原始 `__FILE__` 字符串或翻译单元符号核实位置。未经直接证实的位置标为 `[INFERRED]`。
 
-  **voipStopTest frontier exception:** the frontier inside
-  `as_sound_voipStopTest` (the Bf2VoipClient arm of PE 10069620) REPORTS AND CONTINUES instead of
-  aborting, and answers the movie with the Boolean `false` that the shipped body itself publishes on
-  its own refusal path. Preserve this narrowly scoped continuation behavior.
-  It stays honest on four counts, and any future exception of this shape should meet the same bar:
-  it names itself fully on every report, to both the log and stderr; it carries a hit count and is
-  rate-limited rather than silenced; the value it returns is one the SHIPPED body can also produce
-  in a refusal, never a fabricated success; and the surrounding body is written as far as the
-  evidence honestly reaches, so the frontier covers only what is genuinely unrecovered. This
-  exception covers only this call site. Every other frontier keeps its stop.
+<a id="fidelity-rules"></a>
 
-  **Sound-seam exception:** a frontier whose ONLY unrecovered effect is
-  AUDIBLE - starting or stopping a named engine sound - REPORTS AND CONTINUES instead of aborting.
-  This covers the calls into the still-unidentified sound owner at `ds:A23DC0` (+0x2C starts a named
-  sound, +0x34 stops one) and any future seam of the same shape. It meets the same four-point bar as
-  the `voipStopTest` exception above: the report names its caller fully every time and carries the
-  sound it would have driven; each call site keeps its own hit count and is rate-limited, never
-  silenced; NO value is fabricated, because every shipped call site discards the result, so
-  continuing returns nothing at all; and the surrounding body is written as far as the evidence
-  honestly reaches, so the seam covers only the sound call. The shared implementation and the full
-  rule live in `Code/BF2/Core/SoundSeamFrontier.h`; it reports to stderr only, deliberately, because
-  `Debug(DebugTypeError, ...)` aborts in this tree and `BF2Log` is not guaranteed to be up on the
-  HUD paths that reach these seams. The cost is real and is the point: a sound retail would start or
-  stop keeps doing whatever it was doing. This exception covers sound seams ONLY - every other
-  frontier keeps its stop.
+## 忠实还原规则
 
-## Working in the shared tree
+- **编辑器专用代码免于原版一致性要求**，见上文“编辑器”。非原版工作仍按主动变更流程进行，以下规则约束对还原成果的声明。
+- **只有读过对应指令后才能写入还原的函数体。** 合理推测的实现不能算作还原源码。
+- 尽可能交叉核对带符号的 Linux ELF 和 Win32 PE。用修饰后的符号名判断参数类型和 const 限定，用调用点和返回值的实际生成方式判断返回类型。
+- 保留发布版的执行顺序、重复虚调用、空指针检查、有无符号属性、副作用、可观察的特殊行为和有记录的缺陷。不得悄悄“优化”原版行为。
+- 还原时只保留原版 PE/ELF 中已有的保护条件，保留观察到的缺陷。有意改变原版行为的错误、漏洞和崩溃修复需要上述议题讨论，并明确区分修复和还原出的原始行为。
+- 公共签名、继承、虚函数声明顺序、对象所有权、序列化布局、位宽、事件 ID 和数据包状态转换都属于 ABI 或协议约定。还原时需要直接证据。主动改变约定时需要议题已讨论的方案及兼容性影响文档。一次性更新所有受影响的重写函数和调用者。
+- 优先使用带类型的 C++ 虚调用。Itanium ABI 通常生成两个析构槽位，MSVC 只生成一个。固定的虚表原始偏移往往只在一个平台上适用。必须直接使用原始偏移时，将其隔离，记录 PE 和 ELF 双方证据，明确真正的 ABI 差异。
+- 原版布局以 **x86 32 位**为参照。绝不能用 x64 构建验证原版布局。原生移植需要独立的布局检查。
+- 原版 libstdc++ 与 MSVC 的 STL 布局不同，当前编译器的 STL 还可能与两者都不同。没有证据时不得跨构建复制包含 STL 的类大小或成员偏移。
+- 直接查到的 `__FILE__` 或匿名命名空间路径优先于根据命名空间推测的位置。
+- 保留源码级的 STL 操作，不要照抄反编译器输出的分配器或引用计数内部实现。
+- 有对应上游源码可用时，不要对 `Code/BF2/External` 中的第三方代码做逆向还原。
 
-- Preserve all unrelated modified and untracked files. Never use `git reset --hard`, broad checkout,
-  clean, or mass deletion. Do not stage or commit unless the user asks.
-- Use small, scoped patches. Avoid broad formatting, line-ending churn, and drive-by cleanup.
-- Search with `rg`/`rg --files`. Use `apply_patch` for hand edits.
-- Never overwrite the original `bf2_w32ded.exe`, its `.i64`, original DLLs, or the reference game
-  directory. Put rebuilt binaries in a separate output directory.
-- **Port 16567 is reserved for the owner's testing sessions.** Every agent-run server test,
-  including test flights, gameplay tests, boot smokes, soaks, and shutdown/rebind probes, must use
-  an explicitly configured, unused port other than 16567. Using 16567 can kick the owner from an
-  active session. Keep the test configuration's `sv.serverPort`, harness `BF2_PORT`, and any test-client target
-  consistent; never rely on the default port or stop/restart the owner's server to free it.
-- Full builds clean their output directory. During concurrent work, set `BF2_BUILD_OUT` to a unique
-  agent-owned directory; never reuse or delete another agent's build directory or trust shared logs
-  that another build may be rewriting.
-- The repository contains multiple shipped images with distinct source manifests. AIDLL-only
-  translation units do not belong in the engine image. Do not replace the
-  manifest with a recursive object glob or link `Core/DllModule.cpp` into `bf2_w32ded`.
-- Do not leave ad-hoc extraction dumps, manifests, or link logs in `Code/BF2`. Put temporary analysis
-  under an agent-owned build/temp directory and retain only intentional evidence artifacts.
-- Every compile line that touches `Code/BF2` states which image it builds: `/DDEDICATED=1` for
-  `bf2_w32ded.exe` and every server-side gate, `/DDEDICATED=0` for `BF2.exe` and the client-side DLL
-  images, always with `/FI` on `Code/BF2/Core/BuildConfig.h`, which refuses to compile without the
-  define. Client-only code goes under `#if !DEDICATED` or into the client-only file manifest;
-  behaviour the retail client switches at run time stays a real `if (!isDedicated())`.
+统一使用仓库的证据标记。
 
-## Validation
+- `[INFERRED]` 表示名称、路径、顺序或解释与证据相符，但未经直接证实。
+- `[UNRESOLVED]` 表示观察到调用或数值，但其身份尚不清楚。保留原始证据。
+- `[PLATFORM]` 表示 PE 与 ELF 行为确有差异，已记录双方证据。
+- `[CHOSEN, not recovered]` 表示有意搭建的辅助实现或选用的功能策略，不声明与原版一致。
+- `[FRONTIER]` 表示已知声明或范围明确且有名称的衔接点，真实函数体仍未写入。
+- `[TEMP]` 表示只供测试或测试程序使用的夹具。
+- `[RETIRE-WHEN: tag]` 表示暂时不可移除的技术债。旁边的注释必须说明移除所需的实现和验证条件。
 
-**MPR validation is Win64-only.** Use the Windows x64 target for every MPR syntax check, build,
-link and runtime test, including shared-header changes. This overrides the x86 and multi-platform
-validation rules below. Include the Win64-only restriction in every delegated MPR task.
+<a id="no-silent-stubs"></a>
 
-For non-MPR work, use MSVC x86, C++14, permissive mode. Validate in proportion to the change:
+## 禁止静默占位
+
+- 不得为通过链接或跑通流程，在正式代码中新增 `return true`、空函数体、全零对象或假接口。保留有名称的未解决边界，让缺失行为清晰可见。
+- 已知签名但真实实现尚待还原的边界若必须临时提供可调用的函数体，第一条可执行操作就要输出并刷新诊断信息，包含 `[FRONTIER]` 和方法的全限定名。例如 `std::fprintf(stderr, "[FRONTIER] dice::hfe::Class::method reached\n"); std::fflush(stderr);`。随后明确停止，例如调用 `std::abort()`，严禁编造成功或默认返回值让程序继续。函数体同时标注 `[TEMP]` 和 `[CHOSEN, not recovered]`，写明移除条件。启动早期优先使用 `stderr`，此时 `BF2Log` 可能尚未初始化。如果签名或 ABI 仍不足以安全定义函数体，只保留符号声明并记录调用者边界，不要为了输出日志而编造签名。
+- 测试夹具放在 `Code/Tests` 下，必须标明其辅助性质，只模拟测试所需的特定条件。
+- 正式实现落地后，移除会遮蔽它的探测程序或测试程序重写。
+- `/FORCE` 只用来诊断链接问题。强制链接后进行的冒烟检查只能说明实际运行过的路径。
+- 未解析符号报告列出待办工作。比较符号集合，不能只看总数。还原一个函数体可能暴露更深的依赖，总数未必下降。
+- 缺少必需虚函数体时，不能注册工厂、事件创建器或带虚表的类。只有整个边界都安全时才能移除相应标记。
+
+**客户端启动例外**　即使后续 HUD 依赖仍待还原，也可按原版顺序推进客户端重建。对于签名已知的调用，把大范围阻止注册的做法改成在实际使用点输出诊断并中止。签名未知的边界必须停在已知调用者处。不能虚构虚表槽位或返回成功。此例外只允许推进启动诊断，不能据此声称已注册的子系统已经完成。
+
+**LocalProfileManager 槽位例外**　原生重建客户端可以使用明确标为主动选择的 `void()` 声明，为已证实的主虚表 `+0x30` 和 `+0x34` 位置保留槽位。函数体须先记录带全限定名的 `[FRONTIER]`，刷新 stderr 并中止。两个占位仅用于让后续已证实的方法保留原虚表位置。不得声称签名已还原，也不能返回、转发参数或桥接原版 DLL。取得对应类型证据后，换成真实声明和函数体。例外仅限这两个位置，不包括其他未知签名或跳过的启动依赖。
+
+**voipStopTest 边界例外**　`as_sound_voipStopTest` 内部的边界（PE 10069620 中的 Bf2VoipClient 分支）输出报告后继续执行，向界面影片返回布尔值 `false`。原版函数在拒绝执行的路径中也向影片发布该值。必须保留这一小范围的继续执行逻辑。此例外满足以下四点，将来类似的例外也应满足相同标准。
+
+1. 每次报告都给出全名。
+2. 同时写入日志和 stderr。
+3. 记录命中次数，限制频率但不静默。
+4. 返回值必须是发布版函数自身在拒绝路径中也能产生的值，绝不伪造成功。
+
+周边逻辑应在证据允许的范围内完整写出，使边界只涵盖真正未还原的部分。此例外仅涵盖这一调用点，其他边界保留停止行为。
+
+**声音衔接点例外**　如果某个边界唯一未还原的效果是可听见的，即启动或停止某个具名引擎声音，则报告后继续执行。这包括对 `ds:A23DC0` 处尚未确定身份的声音所有者的调用（`+0x2C` 启动具名声音，`+0x34` 停止声音），以及将来完全同类的衔接点。按 `voipStopTest` 例外的同等标准，每次报告给出调用者全名和原本要操作的声音，每个调用点单独统计命中次数并限频，不能静默。所有发布版调用点都丢弃结果，因此继续执行时不返回任何值，也不伪造结果。周边函数体按证据完整写出，边界仅覆盖声音调用本身。共享实现和完整规则见 `Code/BF2/Core/SoundSeamFrontier.h`。它特意只向 stderr 报告，因为本代码树中的 `Debug(DebugTypeError, ...)` 会中止，触发这些衔接点的 HUD 路径也不能确保 `BF2Log` 已就绪。代价是原版应启动或停止的声音将保持当前状态。此例外仅适用于声音衔接点，其余边界仍须停止。
+
+<a id="working-in-the-shared-tree"></a>
+
+## 在共享工作树中工作
+
+- 保留所有无关的已修改文件和未跟踪文件。严禁使用 `git reset --hard`、大范围 checkout、
+  clean 或批量删除。未经用户要求，不得暂存或提交。
+- 补丁要小且范围明确。避免大范围调整格式、改动换行符或顺带清理无关代码。
+- 使用 `rg` 和 `rg --files` 搜索。手工编辑用 `apply_patch`。
+- 不得覆盖原版 `bf2_w32ded.exe`、对应的 `.i64`、原始 DLL 或参考游戏目录。
+  重建的二进制文件须放在单独的输出目录中。
+- **端口 16567 留给仓库所有者测试。** 凡代理运行的服务器测试，包括试飞、实机玩法测试、
+  启动冒烟测试、长时间稳定性测试、关服及端口重新绑定探测，都必须显式指定 16567 以外的空闲端口。
+  使用 16567 可能将所有者踢出当前游戏。测试配置的 `sv.serverPort`、测试程序的 `BF2_PORT`
+  和测试客户端的目标端口必须一致。不得依赖默认端口，也不得为了腾出端口停止或重启所有者的服务器。
+- 全量构建会清空输出目录。并行作业时，须将 `BF2_BUILD_OUT` 设为代理独占的目录。
+  不得复用或删除其他代理的构建目录，也不要依赖其他构建可能正在改写的共享日志。
+- 仓库涵盖多个原版二进制映像，各有独立的源码清单。仅用于 AIDLL 的翻译单元不得编入引擎映像。
+  不得以递归通配目标文件代替清单，也不得将 `Core/DllModule.cpp` 链接到 `bf2_w32ded`。
+- 不要在 `Code/BF2` 里留下临时提取的转储、清单或链接日志。临时分析文件放在代理独占的构建目录或临时目录，
+  只留下有意保留的证据材料。
+- 涉及 `Code/BF2` 的每条编译命令都要指明目标映像。`bf2_w32ded.exe` 和所有服务端检查使用
+  `/DDEDICATED=1`，`BF2.exe` 和客户端 DLL 使用 `/DDEDICATED=0`。一律用 `/FI`
+  强制包含 `Code/BF2/Core/BuildConfig.h`，未指定该宏时此头文件会拒绝编译。
+  客户端专用代码放在 `#if !DEDICATED` 内，或列入客户端专用文件清单。
+  原版客户端在运行时切换的行为必须保留真正的 `if (!isDedicated())` 分支。
+
+<a id="validation"></a>
+
+## 验证
+
+**MPR 仅在 Win64 上验证。** MPR 的所有语法检查、构建、链接和运行时测试都必须使用 Windows x64 目标，
+包括修改共享头文件后的验证。本条优先于下文的 x86 和多平台验证规则。
+每项委派出去的 MPR 任务都要写明仅限 Win64。
+
+非 MPR 工作使用 MSVC x86、C++14 和宽松模式。按改动范围选择验证项目。
 
 ```powershell
-# One real-header translation unit
+# 使用真实头文件检查一个翻译单元
 cmd /c Code\Tests\syntaxcheck.cmd Code\BF2\path\File.cpp
 
-# Full syntax/semantic gate
+# 全量语法和语义检查
 cmd /c Code\Tests\syntaxcheck.cmd
 
-# Focused recovered Object/physics runtime suite
+# 针对已还原的 Object 和物理代码运行专项测试
 cmd /c Code\Tests\runtime_pair.cmd
 
-# Boot harness compile check
+# 启动测试程序的编译检查
 cmd /c Code\Build\_bmcheck.cmd
 
-# Isolated full compile and diagnostic links (choose a unique directory)
+# 在独立目录中全量编译并做诊断链接（选用独占目录）
 $env:BF2_BUILD_OUT = "$PWD\Code\Build\obj_agent_name"
 cmd /c Code\Build\build.cmd
 Remove-Item Env:BF2_BUILD_OUT
 ```
 
-The native Linux x86-64 port (`bf2` + `libdice_py.so`) builds with
-GCC/Clang through the `linux-x64` preset; from this Windows checkout use the WSL distro with an
-agent-owned build directory outside `/mnt/d`:
+原生 Linux x86-64 移植版（`bf2` 和 `libdice_py.so`）使用 `linux-x64` 预设及 GCC 或 Clang 构建。
+从这份 Windows 工作副本构建时，使用 WSL 发行版，并在 `/mnt/d` 外选取代理独占的构建目录。
 
 ```bash
-cmake --preset linux-x64 -B ~/bf2-linux-<agent>      # needs cmake, ninja, g++, libncurses-dev
+cmake --preset linux-x64 -B ~/bf2-linux-<agent>      # 需要 cmake、ninja、g++、libncurses-dev
 cmake --build ~/bf2-linux-<agent> --target bf2 dice_py_check
 ```
 
-A change to a shared header must keep all three toolchains green: the MSVC gates above, the
-`msvc-x64` strict link, and the Linux build. Recovered Linux-only bodies follow the same evidence
-rules: read the POSIX arm of a `#if defined(_WIN32)` seam from the ELF. Intentional port changes
-follow the linked issue's discussed approach and must not be presented as recovered behavior.
+共享头文件的改动必须在三套工具链上全部通过，包括上述 MSVC 检查、`msvc-x64` 严格链接和 Linux 构建。
+还原 Linux 专用函数体时同样遵守证据规则。对于 `#if defined(_WIN32)` 划分的平台分支，
+须从 ELF 读取 POSIX 实现。主动移植按关联议题中讨论的方案执行，不得称为还原自原版的行为。
 
-For new `.cpp` files, ensure both recursive build discovery and the explicit full syntax gate include
-them. After changing a widely included header, interface, virtual signature, or layout, run the full
-syntax gate and an isolated all-TU build—not only the local translation unit.
+新增 `.cpp` 文件时，确保递归构建发现机制和显式的全量语法检查清单均已覆盖。
+修改广泛引用的头文件、接口、虚函数签名或布局后，除本地翻译单元外，还须运行全量语法检查，
+并在隔离目录中构建全部翻译单元。
 
-Use the CMake targets documented in `docs/building.md` when appropriate. Keep in mind that a no-drive boot
-smoke does not exercise `GameServer::startServer`, socket binding, map loading, packet dispatch, or a
-client join. Report exactly which environment flags and branches a run exercised.
+酌情使用 `docs/building.md` 记录的 CMake 目标。只启动而不驱动后续流程的冒烟测试不会覆盖
+`GameServer::startServer`、套接字绑定、地图加载、数据包分发或客户端加入。
+报告中须准确写明每次运行实际启用的环境开关和走到的分支。
 
-For server runtime claims, use the actual `BF2::init -> BF2Engine::startGame -> GameServer`
-path and representative content. A fixture, injected map list or direct `loadPath` call proves
-only its selected boundary. Exercise the changed lifecycle: loading, ticks, client sessions,
-unload/reload, shutdown, receive-thread join and immediate port reuse as applicable. Report the
-duration and configuration of stability runs. A factory registration or unresolved vtable proves
-neither working dispatch nor gameplay.
+要对服务器运行效果下结论，须使用真实的 `BF2::init -> BF2Engine::startGame -> GameServer`
+路径和有代表性的内容。夹具、注入的地图列表或直接调用 `loadPath` 只能验证各自选定的边界。
+按改动情况覆盖生命周期中的加载、逐帧更新、客户端会话、卸载与重载、关服、等待接收线程退出和立即复用端口。
+稳定性测试须报告时长和配置。工厂注册或未解析的虚表都无法证明分发正常或游戏可玩。
 
-For networking changes, test the affected packet paths and rejection of malformed or unknown
-input. Recover retail protocol transitions from original server/client packet evidence and binary
-instructions; intentional changes follow the issue-discussed design. Keep packet captures and
-golden fixtures free of credentials and personal data.
+网络改动须测试受影响的数据包路径，以及对畸形或未知输入的拒绝处理。
+依据原版服务端和客户端的数据包证据及二进制指令还原协议状态转换。
+主动改动遵循议题中讨论的设计。抓包和基准夹具不得含有凭据或个人信息。
 
-## Documentation and reporting
+<a id="documentation-and-reporting"></a>
 
-- New engineer guides live in `docs/` and explain the build, architecture and contribution process.
-  State contracts, limitations and safety requirements directly so each guide is usable on its own.
-- Write normal API comments for classes and functions: purpose, meaningful inputs, return value,
-  and caller-visible preconditions or side effects. Add short remarks for ownership, ordering,
-  ABI constraints or live frontiers only when a reader needs them. Do not repeat the signature.
-- Do not put decorative banners, emoji, all-caps emphasis, completion dates, byte counts,
-  disassembly addresses or investigation narratives in API comments. Keep necessary layout
-  offsets beside the fields or ABI checks they explain. Preserve licenses and attribution notices.
-- When behavior or evidence changes, update the affected source contract and relevant engineer
-  guide. Keep each temporary boundary's removal condition beside its `[RETIRE-WHEN: tag]` marker;
-  remove it only after the required implementation and validation are complete.
-- A change report must state: files changed, recovered behavior and its PE/ELF evidence or the
-  linked issue and intentional design change, tests run and their outcomes, paths not exercised,
-  and every remaining named frontier relevant to the change.
-- Distinguish clearly among compile success, diagnostic-link status, `/FORCE` smoke reach, production
-  startup, socket-listener reach, loading-screen reach, joined-player reach, and playable-client
-  reach. Never collapse them into “the server works.”
+## 文档与报告
 
-## Agent-tool compatibility
+- 新工程指南放在 `docs/` 下，说明构建、架构和贡献流程。直接写明约定、局限和安全要求，
+  让每份指南都能独立使用。
+- 类和函数采用常规 API 注释，说明用途、有实际意义的输入、返回值，以及调用方能观察到的前置条件或副作用。
+  只有读者确实需要时，才简短注明所有权、顺序、ABI 限制或仍未还原的边界。不要重复签名。
+- API 注释中不得加入装饰性横幅、表情符号、全大写强调、完工日期、字节数、反汇编地址或调查过程。
+  必要的布局偏移写在对应字段或 ABI 检查旁。保留许可证和署名声明。
+- 行为或证据有变时，更新相关源码约定和工程指南。每个临时边界都要在 `[RETIRE-WHEN: tag]`
+  标记旁写明移除条件。只有实现和验证均满足条件后才能移除。
+- 改动报告须列出修改过的文件、还原的行为及其 PE/ELF 证据，或关联议题及主动设计改动，
+  还要说明运行了哪些测试、结果如何、哪些路径没有覆盖，以及与改动有关的所有剩余具名未还原边界。
+- 分别说明编译是否通过、诊断链接状态、`/FORCE` 冒烟测试走到哪一步、正式启动、
+  套接字开始监听、进入加载画面、玩家成功加入和客户端实际可玩等阶段。
+  切勿把这些情况笼统归为“服务器能用”。
 
-`AGENTS.md` is the single source of truth for Codex and other tools that recognize the convention.
-`CLAUDE.md` and `GEMINI.md` import it for their native clients. For Aider, start it with
-`--read AGENTS.md`. Do not add duplicated Copilot/Cursor/Windsurf/Cline rule copies; update this file
-instead so all agents receive the same priorities.
+<a id="agent-tool-compatibility"></a>
+
+## 代理工具兼容性
+
+- 在本仓库中不得使用 `computer-use` 插件或技能。
+
+对 Codex 和其他遵循此约定的工具，`AGENTS.md` 是唯一的规则来源。
+`CLAUDE.md` 和 `GEMINI.md` 分别为其原生客户端导入本文件。
+使用 Aider 时通过 `--read AGENTS.md` 启动。
+不要为 Copilot、Cursor、Windsurf 或 Cline 等工具另外复制规则。
+只更新本文件，确保所有代理遵守相同的优先级。

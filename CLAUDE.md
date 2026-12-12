@@ -1,6 +1,7 @@
-# Claude Code repository instructions
+<a id="claude-code-repository-instructions"></a>
+
+# Claude Code 仓库说明
 
 @AGENTS.md
 
-`AGENTS.md` is the canonical policy for this repository. Read and follow it in full before inspecting
-or changing source; do not maintain a separate copy of its rules here.
+本仓库以 `AGENTS.md` 为统一规范。查看或修改源码前，须完整阅读并遵守其中的要求。请勿在此另存一份规则。

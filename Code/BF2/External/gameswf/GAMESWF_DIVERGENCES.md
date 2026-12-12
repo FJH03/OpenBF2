@@ -1,33 +1,21 @@
-# gameswf platform choices
+<a id="gameswf-platform-choices"></a>
 
-The gameswf/base sources began with Thatcher Ulrich's tu-testbed snapshot of
-27 February 2006. S3 supplies recovered bodies where recorded in the ledger;
-S4 removes the unused upstream
-features and retires the old DICE-MOD patch annotations. Existing upstream
-copyright and licensing notices remain in the retained files.
+# gameswf 平台适配决策
 
-This file lists only retained platform adaptations and owner decisions. Each is
-`[CHOSEN, not recovered]`. Retail instructions and their addresses belong beside
-the implementation and in the [track ledger](../../../../docs/tracks/swf/ledger.csv).
-The S4 work recorded removals, evidence,
-validation and unfinished recovery. Retirement of a patch annotation does not
-certify a whole function or remove a named frontier.
+gameswf/base 源码起初取自 Thatcher Ulrich 的 tu-testbed 2006 年 2 月 27 日快照。S3 按清单记录补入已还原的实现，S4 删除未使用的上游功能并去除旧的 DICE-MOD 补丁注解。保留的文件中仍含原有上游版权及许可声明。
 
-| Choice | Contract and limits |
+本文只列出保留的平台适配和所有者决策，均属 `[CHOSEN, not recovered]`。原版指令及其地址应记录在实现旁和[工作线清单](../../../../docs/tracks/swf/ledger.csv)中。S4 记录了移除内容、证据、验证及尚未完成的还原工作。移除补丁注解不代表整个函数已经核实，也不代表已消除某个具名未实现边界。
+
+| 决策 | 约定与限制 |
 | --- | --- |
-| Native rebuilt ABI ([issue #7](https://github.com/B2BF/OpenBF2/issues/7)) | Native C++ interfaces, member-based containers, strings, virtual bases, type-adjustment helpers and allocation replace the VC7.1 x86 representation. Shared register storage and separately owned character arguments adapt fixed/embedded retail storage. Strong function/class/prototype links and function-property object adapters remain explicit in source. These choices apply to rebuilt images on every host; they are not retail object-layout claims. |
-| Native value/host adapters (issue #7) | Existing NULLTYPE-to-tag-zero mapping, tolerant operand storage, the checked movie cast where retail adjusts a found script object to its character unchecked (StartDrag 0x10092E68), native receiver/environment adapters, definition-bounds providers and text extent/character conversions remain where their callers still need them. Text CRT conversion keeps the recovered C-locale byte widening; the non-C POSIX locale/wchar_t adapter retains native conversion and error semantics. |
-| Native widths and build integration (issue #7 and the owner-requested macOS port) | Hash entries retain the functor's full `size_t` hash; object/function identity strings retain full pointers. x86-64/AArch64 are known little-endian targets. Supported C++ libraries supply math declarations; obsolete OS X math macros stay disabled. `tu_util` comparison helpers and qualified `::hash` friends avoid standard-library collisions. Debug breaks use the supported compiler primitive. Standard-library headers precede compatibility macros. |
-| Native movie lifetime and collector (issue #7; owner decision 2026-11-09) | Reference counting and the script-object registry stay active. Last-player teardown clears interval records, script graph edges and library class bindings, releases the player's references and resets action globals. With another live player, global teardown is skipped and logged. Movie libraries stay cached. The five collector rows remain `chosen`: `0x10077700`, `0x1008D950`, `0x1007B320`, `0x1008A160` and the GC portion of `0x1007AED0`. No direct-deletion sweep is activated or claimed recovered, and the collector-list link that retail performs when the VM or action_init creates an object (common slot +0xC, e.g. NewObject 0x10093714, NewMethod 0x100944FF, action_init 0x10091030) is not performed. |
-| Renderer and input platform seams (owner-requested macOS port; issue #7) | Metal/Cocoa replace Win32 rendering/input services at their host boundaries. Generated RGBA/A8 pixels are retained and uploaded once per live handler registry, with weak cached-definition registry links and fresh RGBA copies because RendDX9 swaps channels in place. Handler/descriptor destruction releases uploads. The native asynchronous key callback supplies the platform input state; the retail Enter predicate itself is shared code. |
-| Expat substitute (owner decision) | Official Expat R_1_95_0 and C callback adapters stand in for the unidentified retail parser revision. The vendored files remain unchanged. Unicode classification and parser internals can differ; see [provenance](../expat/README.md). The DICE XML wrapper is separately recovered; a passing XML fixture does not certify parser equivalence. |
-| Numeric and CRT edges (owner decision 2026-11-09) | The 13 designated numeric/CRT rows retain standard math and native CRT behavior without x87 emulation. Last-bit results, inherited precision/rounding, nonfinite/range behavior, formatting, locale and errors can differ. Other native x87/storage adapters retain their documented limits; ordinary-input agreement is not an equivalence claim. |
-| Hash-capacity mode binding (owner decision) | Native policy selects the normal client 24-bit/nearest mode. The integer capacity results for that mode are recovered, including early large transitions, no minimum-16 clamp and the exponent-32 masked shift. Nonpositive requests retain the native clear adapter until each old dangling-word/new null-word template variant is attributed. Entry widths/ownership remain native. Alternate inherited FP modes are not emulated. See `Code/BF2/External/base/hash_capacity.h`. |
-| Unattributed inventory (owner decision 2026-11-09) | All 104 category-(d) rows retain `unattributed, no recorded reference` as their final inventory disposition. This neither recovers a body nor proves runtime unreachability. No source owner, signature or callable implementation is invented. |
+| 重建版本的原生 ABI（[议题 #7](https://github.com/B2BF/OpenBF2/issues/7)） | 以原生 C++ 接口、成员容器、字符串、虚基类、类型调整辅助函数及分配方式替代 VC7.1 x86 表示。使用共享寄存器存储和独立持有的角色参数适配原版的定长及内嵌存储。函数、类、原型间的强引用以及函数属性对象适配器仍显式写在源码中。这些决策适用于所有宿主上的重建映像，不代表原版对象布局。 |
+| 原生值与宿主适配器（议题 #7） | 对仍有需求的调用方，保留现有的 NULLTYPE 到标签零的映射、宽容的操作数存储方式、带检查的影片类型转换（原版会将找到的脚本对象直接调整到对应角色而不检查，StartDrag 0x10092E68）、原生接收者和环境适配器、定义边界提供器，以及文本范围与字符转换。文本 CRT 转换保留已还原的 C 区域设置下的字节拓宽行为。非 C 区域设置下的 POSIX locale/wchar_t 适配器保留原生转换和错误语义。 |
+| 原生位宽与构建集成（议题 #7 及所有者要求的 macOS 移植） | 哈希条目保留函数对象返回的完整 `size_t` 哈希值，对象和函数标识字符串保留完整指针。x86-64/AArch64 是已知的小端目标。受支持的 C++ 库提供数学函数声明，旧版 OS X 数学宏保持禁用。使用 `tu_util` 比较辅助函数和带限定名的 `::hash` 友元避免与标准库冲突。调试中断使用编译器支持的原语。标准库头文件先于兼容宏引入。 |
+| 原生影片生命周期与回收器（议题 #7，所有者 2026-11-09 决策） | 保持引用计数和脚本对象注册表启用。销毁最后一个播放器时，清除定时器记录、脚本对象图中的边和库的类绑定，释放播放器的引用并重置动作全局变量。若仍有其他播放器存活，则记录日志并跳过全局清理。影片库继续缓存。五项回收器记录仍标为 `chosen`，分别是 `0x10077700`、`0x1008D950`、`0x1007B320`、`0x1008A160` 及 `0x1007AED0` 中的 GC 部分。直接删除对象的清扫流程未启用，也未标为已还原。原版在虚拟机或 action_init 创建对象时会挂接到回收器链表（公共槽 +0xC，例如 NewObject 0x10093714、NewMethod 0x100944FF、action_init 0x10091030），当前未执行这一步。 |
+| 渲染器和输入的平台边界（所有者要求的 macOS 移植，议题 #7） | 在宿主边界由 Metal/Cocoa 代替 Win32 渲染和输入服务。保留生成的 RGBA/A8 像素，每个存活的处理器注册表只上传一次，缓存定义与注册表之间采用弱引用。RendDX9 会原地交换通道，因此每次都用新的 RGBA 副本。销毁处理器或描述符时释放已上传的资源。原生异步按键回调提供平台输入状态，原版 Enter 判定本身仍为共享代码。 |
+| Expat 替代实现（所有者决策） | 使用官方 Expat R_1_95_0 和 C 回调适配器代替尚未确定版本的原版解析器。引入的上游文件保持原样。Unicode 分类和解析器内部可能有差异，见[来源说明](../expat/README.md)。DICE 的 XML 包装层单独还原，XML 夹具通过不代表解析器等价。 |
+| 数值与 CRT 边界情况（所有者 2026-11-09 决策） | 指定的 13 个数值和 CRT 条目保留标准数学库及原生 CRT 行为，不模拟 x87。结果的最低有效位、继承的精度及舍入模式、非有限值及范围行为、格式化、区域设置和错误处理都可能不同。其他原生 x87 和存储适配器沿用各自记录的限制，常规输入下一致不能证明完全等价。 |
+| 哈希容量模式绑定（所有者决策） | 原生策略选择普通客户端的 24 位就近舍入模式。该模式的整数容量结果已还原，包括前段较大的容量跃迁、不强制最小值为 16 及指数为 32 时带掩码的移位。非正值请求继续使用原生清空适配器，直至完成各个旧版残留悬空字和新版置空字模板变体的归属分析。条目位宽及所有权保持原生形式。不模拟其他继承的浮点模式。见 `Code/BF2/External/base/hash_capacity.h`。 |
+| 尚未确定归属的清单条目（所有者 2026-11-09 决策） | 全部 104 条 (d) 类记录的最终处理结果仍为 `unattributed, no recorded reference`。该归类既未还原函数体，也不能证明运行时不可达。不猜测源码归属、签名或可调用实现。 |
 
-Build the client movie image through CMake or
-[swiffplayer.cmd](../../../Build/swiffplayer.cmd); the manifests list the same
-remaining gameswf/base sources. The standalone 2006 SDL Makefiles and tools are
-removed. Keep `gameswf/` and `base/` as siblings and their parent on the include
-path. `compatibility_include.h` remains the integrator configuration and heap
-seam. A dedicated-server build alone does not validate this library.
+通过 CMake 或 [swiffplayer.cmd](../../../Build/swiffplayer.cmd) 构建客户端影片播放映像。两份清单列出的剩余 gameswf/base 源码一致。2006 年独立的 SDL Makefile 和工具已移除。保持 `gameswf/` 和 `base/` 同级，并将父目录加入头文件搜索路径。`compatibility_include.h` 仍负责集成配置及堆分配衔接。单独构建专用服务器无法验证此库。

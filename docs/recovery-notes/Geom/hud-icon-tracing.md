@@ -1,87 +1,76 @@
-# HUD icon lookup tracing
+<a id="hud-icon-lookup-tracing"></a>
 
-The normal client draws 3D map icons through `NameTagRenderer::drawIcons` in
-the native x86 RendDX9 image. Its manifest is `Code/Build/renddx9.cmd`.
-This correction removes three synchronous diagnostic calls that are absent from
-the original renderer: `Effect::getShaderParameter`,
-`DebugLineGraphD3D::setFlag05`, and `DebugLineGraphD3D::addSample`.
-The lookup cache, ownership rules, graph samples, drawing order, ABI, protocol
-and file formats are unchanged.
+# HUD 图标查询跟踪
 
-## Why the Alt toggle matters
+常规客户端通过原生 x86 RendDX9 映像中的 `NameTagRenderer::drawIcons` 绘制三维地图图标。
+其源码清单为 `Code/Build/renddx9.cmd`。
+此次修正移除三处原版渲染器中没有的同步诊断调用，位置分别为 `Effect::getShaderParameter`、
+`DebugLineGraphD3D::setFlag05` 和 `DebugLineGraphD3D::addSample`。查询缓存、所有权规则、图表采样、绘制顺序、ABI、协议及文件格式均不变。
 
-The client maps Alt to `GI3dMap` (action 57), which toggles NametagManager's
-3D-map flag. Hiding these icons skips their draw calls while manager scanning,
-crosshair targeting and line-of-sight work continue. Each drawn icon performs
-seven or eight shader-parameter lookups. Those lookups were logging even on a
-cache hit.
+<a id="why-the-alt-toggle-matters"></a>
 
-The added `RD9_TRACE` path takes a lock, formats the message, sends debugger
-output and writes and flushes `RendDX9Rebuilt.log` on every call. The inspected
-normal-client log from October 3, 2026, 12:27:04 through 12:32:14 contains
-369,787 shader-parameter traces and 95,604 combined graph flag/sample traces.
-The Nametag effect accounts for 223,265 of the lookups. One one-second interval
-contains 4,945 Nametag lookups across 20 graph-frame samples; another interval
-contains nine lookups per frame at about 100 frames per second.
+## 为什么要关注 Alt 切换
 
-This is evidence of substantial work on the affected path, not a controlled
-gameplay comparison: the log contains no timestamped Alt events. Particle
-effects also use the same getter and benefit from removing its trace.
+客户端将 Alt 映射到 `GI3dMap`（动作 57），用于切换 NametagManager 的三维地图标志。
+隐藏图标时会跳过相应绘制调用，管理器扫描、准星目标判定和视线检查仍继续。
+每个绘制出的图标会查询七到八次着色器参数。此前即使缓存命中，这些查询也会记录日志。
 
-## Original evidence
+额外的 `RD9_TRACE` 路径每次调用都会加锁、格式化消息、发送调试器输出、写入并刷新 `RendDX9Rebuilt.log`。
+检查了 2026 年 10 月 3 日 12:27:04 至 12:32:14 的常规客户端日志，
+其中有 369,787 条着色器参数跟踪和共计 95,604 条图表标志或采样跟踪。
+Nametag 特效占 223,265 次查询。其中一个一秒区间内，20 个图表帧样本对应 4,945 次 Nametag 查询。
+另一个区间的帧率约为 100 FPS，每帧查询九次。
 
-The instructions and callers were inspected directly in IDA using the original
-BF2 1.50 x86 Windows images. RendDX9 MD5 is
-`aaf43741c3e1504f8d1498d366f9f4fa`; BF2.exe MD5 is
-`4c843dcee79388341f72c3a7adb1ace6`.
+这证明受影响路径承担了大量工作。由于日志没有带时间戳的 Alt 事件，无法据此作受控的游戏性能比较。
+粒子特效也使用同一读取方法，移除其跟踪同样有益。
 
-| Image and location | Observed behavior |
+<a id="original-evidence"></a>
+
+## 原始证据
+
+在 IDA 中直接检查原版 BF2 1.50 x86 Windows 映像的指令与调用方。
+RendDX9 的 MD5 为 `aaf43741c3e1504f8d1498d366f9f4fa`，BF2.exe 的 MD5 为 `4c843dcee79388341f72c3a7adb1ace6`。
+
+| 映像与位置 | 观察到的行为 |
 | --- | --- |
-| BF2.exe `7590C3–7590ED` | Poll action 57, read the 3D-map flag, negate it and call its setter |
-| RendDX9 `101B1BB0` | Draw icons with the existing shader-parameter lookup sequence |
-| RendDX9 `1001E3A0–1001E40E` | Return an existing parameter or create and cache one; no diagnostic call |
-| RendDX9 `1001E420` | Owning wrapper adds its caller's reference |
-| RendDX9 `10096480–1009648A` | Store and return the graph flag byte; no calls |
-| RendDX9 `100A2520–100A25C9` | Update sample extrema and the ring buffer; no calls |
-| RendDX9 `10130360`, `1012CD50`, `1012E350` | Conditional text rebuilding, distance hysteresis and selection refresh match the current manager |
+| BF2.exe `7590C3–7590ED` | 轮询动作 57，读取三维地图标志，取反后调用设置方法 |
+| RendDX9 `101B1BB0` | 采用现有的着色器参数查询顺序绘制图标 |
+| RendDX9 `1001E3A0–1001E40E` | 返回已有参数或创建并缓存新参数，无诊断调用 |
+| RendDX9 `1001E420` | 持有所有权的包装器为调用方增加引用 |
+| RendDX9 `10096480–1009648A` | 存储并返回图表标志字节，无其他调用 |
+| RendDX9 `100A2520–100A25C9` | 更新样本极值和环形缓冲区，无其他调用 |
+| RendDX9 `10130360`、`1012CD50`、`1012E350` | 按条件重建文本、距离滞回及刷新选择的行为与现有管理器相符 |
 
-RendDX9 is a Windows client image; the dedicated Linux ELF supplies no matching
-renderer implementation. No ELF parity claim is made. This change restores
-absence of extra diagnostic calls, without introducing a new rendering policy.
+RendDX9 是 Windows 客户端映像。Linux 专用服务器 ELF 没有对应的渲染器实现，
+因此不声称与 ELF 一致。本次只恢复原版没有额外诊断调用的状态，未引入新的渲染策略。
 
-## Validation and limits
+<a id="validation-and-limits"></a>
 
-The focused experiment is `Code/Tests/effect_parameter_cache_runtime.cmd`.
-It uses the actual Effect implementation, parameter wrappers and diagnostic
-logger, with isolated output and a strict native x86 link. Its timing measures
-warmed parameter lookups, not GPU rendering or gameplay frame time.
+## 验证与局限
 
-Both baseline and patched runs passed **71/71 checks** for cached handles,
-registry nodes, borrowed/owned references and cached allocation-failure results.
-The baseline explicitly enables the expectation of trace output; normal runs
-assert zero log growth during repeated lookups.
+专项实验为 `Code/Tests/effect_parameter_cache_runtime.cmd`。它使用真实 Effect 实现、参数包装器及诊断日志记录器，
+输出相互隔离，严格链接原生 x86。测得的是预热后的参数查询时间，未测量 GPU 渲染或游戏帧耗时。
 
-| Warm lookups | Baseline time / log growth | Patched time / log growth |
+基准版和修正后版本均通过 **71/71 项检查**，覆盖缓存句柄、注册表节点、借用和拥有的引用，
+以及缓存的分配失败结果。基准版显式启用预期跟踪输出，常规运行则断言重复查询时日志零增长。
+
+| 预热后的查询次数 | 基准版耗时 / 日志增长 | 修正后耗时 / 日志增长 |
 | --- | --- | --- |
-| 1,000 | 17.791 ms / 116,917 bytes | 0.024 ms / 0 bytes |
-| 10,000 | 176.502 ms / 1,181,009 bytes | 0.228 ms / 0 bytes |
+| 1,000 | 17.791 ms / 116,917 字节 | 0.024 ms / 0 字节 |
+| 10,000 | 176.502 ms / 1,181,009 字节 | 0.228 ms / 0 字节 |
 
-These are single local measurements with no timing threshold in the test. The
-baseline source and logs are under `Code/Build/obj_hud_trace_cost`; each run uses
-its own `before` or `after` directory, not the game's log directory.
+以上为本地单次测量，测试未设耗时阈值。基准源码和日志位于 `Code/Build/obj_hud_trace_cost`。
+每次运行使用独立的 `before` 或 `after` 目录，不使用游戏日志目录。
 
-The isolated renderer build passed **126/126 translation units**, strict DLL
-linking and native ABI/import checks, using MSVC x86, C++14, `/MD`, `DEDICATED=0`
-and the native plugin ABI. Logs are under `Code/Build/obj_hud_icon_renderer`.
-There were no warnings in the changed translation units or the link log.
+独立渲染器构建通过 **126/126 个编译单元**、严格 DLL 链接和原生 ABI 及导入检查。
+使用 MSVC x86、C++14、`/MD`、`DEDICATED=0` 及原生插件 ABI。日志位于 `Code/Build/obj_hud_icon_renderer`。
+受改动的编译单元和链接日志中没有警告。
 
-The DLL and matching PDB from `Code/Build/bin_hud_icon_renderer` were staged into
-`cmake-build-debug/bin_client`, with matching SHA-256 hashes. The DLL hash is
-`146b270553eb60288da889819c6b508aeb678243f40ccb69344f4d8a0ffb4fc3`.
-This validates the renderer build and component behavior, not the full client
-executable link or a live game session. Reference game files were not changed.
+将 `Code/Build/bin_hud_icon_renderer` 中的 DLL 及配套 PDB 暂存到 `cmake-build-debug/bin_client`，SHA-256 哈希均相符。
+DLL 的哈希为 `146b270553eb60288da889819c6b508aeb678243f40ccb69344f4d8a0ffb4fc3`。
+此结果验证了渲染器构建及组件行为，未验证完整客户端可执行文件链接或实际游戏会话。参考游戏文件未经更改。
 
-To repeat the patched component check after an isolated renderer build:
+独立构建渲染器后，可用以下命令重复修正后的组件检查。
 
 ```powershell
 $env:BF2_RENDERER_OBJECTS = "$PWD\Code\Build\obj_hud_icon_renderer"
@@ -93,17 +82,12 @@ try {
 }
 ```
 
-The fixture deliberately does not destroy its Effect: `Effect::~Effect` remains
-a named frontier. It also does not exercise the existing effect-rebind,
-nonempty-technique-cache or pending-value-application frontiers, nor the
-unrecovered DebugLineGraph virtual slots (`14`, `20`, `24`, `2C`, `30`, `34`,
-`38`, `48`, `54`, `58`, `5C`, `60`, `64`, hexadecimal byte offsets).
-Their diagnostics remain intact.
-No logging policy or frontier implementation was changed.
+夹具有意不销毁其 Effect，因为 `Effect::~Effect` 仍为具名的未实现边界。
+也未执行现有的特效重新绑定、非空技法缓存、待处理值应用等未实现边界，
+以及尚未还原的 DebugLineGraph 虚函数槽位（`14`、`20`、`24`、`2C`、`30`、`34`、`38`、`48`、`54`、`58`、`5C`、`60`、`64`，均为十六进制字节偏移）。
+其诊断保持完整。未更改日志策略或边界实现。
 
-Only `Code/BF2/RendDX9/Effect.cpp` and
-`Code/BF2/GeomMisc/DebugLineGraphD3d.cpp` change production behavior. The focused
-fixture's `.cpp` and `.cmd` and this note accompany those deletions.
-No live joined-client frame-time comparison has been performed. A gameplay
-retest should use the same map, camera position, resolution and settings while
-comparing visible and hidden 3D icons.
+只有 `Code/BF2/RendDX9/Effect.cpp` 和 `Code/BF2/GeomMisc/DebugLineGraphD3d.cpp` 改变正式行为。
+这些删除操作附带专项夹具的 `.cpp` 和 `.cmd` 文件及本文。
+尚未进行客户端实际加入游戏后的帧耗时比较。
+重新测试游戏时，应在同一地图、相机位置、分辨率和设置下比较显示与隐藏三维图标的情况。

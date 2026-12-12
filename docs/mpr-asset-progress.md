@@ -6,11 +6,25 @@ MPR 在 OpenBF2 Win64 上移植 Project Reality（PR）1.9 的现代阵营，包
 
 PR 1.9 把战斗 HUD 布局放在 `menu_server.zip` 的 `hud/hudsetup` 目录，图标、图集和字体由客户端载入。布局用 `hudBuilder` 创建控件，再把控件绑定到引擎提供的数据。例如，指南针读取人物朝向 `PlayerAngle`，炮塔指向读取 `VehicleTurretAngle`，各座位按本车模板的 `GuiIndex` 选择仪表。MPR 用同一机制显示自己的玩家、武器和载具数据。
 
+`hudBuilder.createCompassNode` 的最后两个参数依次控制刻度循环和位置限位。步兵指南针沿用 PR 的 `1 0`。循环刻度的两端按像素取整，覆盖载具朝向的 ±180° 接缝。
+
+炮塔指向沿用 PR 的 HUD 布局和图集。客户端按 PR 1.9 的做法把炮管相对车体的朝向取反后写入 `VehicleTurretAngle`，与 HUD 控件的旋转方向对应。[原版修复说明](retail-fixes.md#vehicle-hud-turret-indicator-follows-the-barrel)
+
 | 对局场景 | 显示内容 |
 | --- | --- |
 | 步兵 | 底部指南针、体力、八格武器选择、射击模式与备用弹匣。使用弹匣的武器可按住主通讯轮盘键（默认 `Q`）约两秒查看当前弹匣余量。 |
 | 载具 | 炮塔指向、乘员席位、主副武器及弹药。T-90、98 式、WZ551 和 LAV-25 使用对应的 PR 日间瞄具，部分飞机和防空车使用对应仪表。M1A1 的 `T` 轮盘中央使用 PR 的圆形热成像按钮。 |
 | 战术信息 | 小地图、占点进度、聊天、计分板和通讯轮盘使用 PR 风格，读数和命令来自 MPR。语音名单沿用 BF2。 |
+
+步兵通讯轮盘沿用 PR 1.9 的显示条件顺序。父节点先绑定 `RadioInterfaceShow`，再按 `GuiIndex` 为 SMAW 专用轮盘让位。松开 `Q` 时，按钮和文字随父节点一起关闭。
+
+LAV-25 的 `GuiIndex` 40100、40101、40102 与 M1A1 使用同一套 `T` 轮盘布局。队员、队长和指挥官均保留普通外圈，中心只保留专用按钮。旧包更新步骤见 [MPR 配置与菜单](../Mods/mpr/README.md#更新战斗-hud)。
+
+卡坎德的美军出生界面使用 PR 1.9 的「主」「副」按钮。特种、突击、补给、工兵、医护和反坦克六个槽有副套件。美军工兵和重反坦克以 PR 请求套件为准。美军重反的副套件使用 Predator，沿用 BF2 的 Predator 瞄具。MEC 使用 BF2 原版出生套件和武器预览。
+
+英文按钮显示 `STD` 和 `ALT`。换队和回合重置时，客户端按服务端脚本的规则恢复主配装，保留本图可选的副套件。进入新地图时，HUD 先清空前一张图的配装可用标记和图标，再由新图的 `Init.con` 配置。未配置副套件的地图使用原版面板。
+
+按钮沿用 PR 的 `rcon custom`、`rcon select` 和出生槽位命令。服务器按玩家、阵营和槽位保存选择，在出生时发放套件。客户端使用 `rhooks.dll` 原有的 HUD 变量名，卡坎德以原版 `initkit` 的参数顺序注册模板。关卡的 `MprKitPreload.con` 沿用 PR 的 `ObjectSpawner` 配置，在加载地图时预载每套副配装和它引用的武器模型。出生预览和局内武器选择栏分别加载各自的 DDS。美军副配装的 M4、M16A4 和 M249 从 MPR 自有路径读取与 PR 1.9 一致的枪声，以避开 BF2 档案里的同名 WAV。已核对档案挂载、套件模板、音效采样与 HUD 对应关系。音效和其余新增套件的实际操作待游戏内验证。
 
 ### 简体中文
 
@@ -28,7 +42,7 @@ MPR 的可动武器按武器、炮架和本车部件的 `col0` 碰撞面限位�
 
 ## 尸体穿戴装备
 
-MPR 在 `ServerArchives.con` 中启用 `Vars.set corpse-kit-appearance 1`。士兵倒地后，头盔、背心和背包等穿戴装备随身体保留，地面装备包照常可拾取。复苏或尸体移除时会清除保留的外观。卡坎德的 USMC 和俄军都使用各自现有的装备网格，Win64 游戏内效果待验证。[模组配置指南](mod-features.md#在尸体上保留穿戴装备)
+MPR 在 `ServerArchives.con` 中启用 `Vars.set corpse-kit-appearance 1`。士兵倒地后，头盔、背心和背包等穿戴装备随身体保留，地面装备包照常可拾取。复苏或尸体移除时会清除保留的外观。Win64 游戏内效果待验证。[模组配置指南](mod-features.md#在尸体上保留穿戴装备)
 
 ## 美国
 
@@ -84,7 +98,7 @@ PR 请求装备时会给当前人物换装。MPR 可以直接选狙击手、工�
 | LAV-25 轮式步兵战车 | `us_apc_lav25_bf2` | 卡坎德美方 `USAPC_LAV25` 刷车点改用 `mpr_us_lav25` | 已接入 PR 合作模式车型。驾驶员兼炮手，后舱四席。炮镜可切换日间和绿色热像，副开火操作 M240 同轴机枪。 |
 | M1025 悍马机枪车 | `us_jep_hmmwv` | 卡坎德美方 `USJEP_HMMWV` 刷车点及指挥官载具空投改用 `mpr_us_hmmwv` | 已接入五席车型，车顶为有人操作的 M2 机枪，随车小型补给使用 MPR 原生机制。待 Win64 实车验收。 |
 
-本批两车先接卡坎德的征服 16、32、64、合作 16 和单人 16，沿用各图层原有的刷车位置与重生时间。PR 来源、同车型变体和后续地图的替换顺序见[现代 USMC 载具对照](mpr-usmc-vehicles.md)。
+两车接入卡坎德的征服 16、32、64 人、合作 16、32、64 人和单人 16 人图层，沿用各图层配置里的刷车位置与重生时间。PR 来源、同车型变体和后续地图的替换顺序见[现代 USMC 载具对照](mpr-usmc-vehicles.md)。
 
 车首、车尾使用原版 BF2 的上车位置。`F1` 是驾驶位，驾驶员同时操作主炮，右键发射 M240 同轴机枪。按 `F10` 切到车尾追尾视角，也可以按 `C` 循环切换视角。追尾相机沿用原版 M1A2 驾驶位的距离、俯角、瞄点偏移和跟随速度。`X` 仅在车内炮镜视角切换倍率，由 M1A1 的 `zoom.onlyZoomInCockpit` 配置启用。按 `1` 选穿甲弹、`2` 选破甲弹、`3` 选烟幕，武器栏使用 `MprTankHud.tai` 的弹种图标。炮镜使用 PR 准星与遮罩，测距使用 BF2 的原生功能。
 
@@ -96,7 +110,7 @@ M1A1 给两种主炮弹分别绑定了 PR 1.9 的 AI 参数。穿甲弹优先用
 
 LAV-25 炮手使用同一个 `T` 轮盘开关。热像开启时，炮镜显示 PR 的热像准星和激光点。按 `1` 选 M791 穿甲弹、`2` 选 M792 高爆弹、`3` 选 M90 烟幕。穿甲弹和高爆弹各有独立的 AI 模板，分别按 PR 的目标权重和射程选择。M90 按 PR 使用半遮蔽红外烟幕。两种炮弹对悍马车壳的命中材质倍率为 1.5。
 
-MPR 的 HUD 移除了 BF2 通用武器和 M4 的四划线准星。武器专用瞄具、命中提示和装备操作图标仍按各自的 HUD 配置显示。
+MPR 的 HUD 移除了 BF2 通用武器和 M4 的四划线准星。武器专用瞄具、命中提示和装备操作图标仍按各自的 HUD 配置显示。工兵副配装的 M4 EOTech 开镜时切到 PR 的 HUD 索引 `3620`，由 `HudElementsEotech.con` 显示原版红色准星。
 
 **导弹反制**　M1A1 和 LAV-25 沿用原版 AI 的威胁判断。AI 发出反制指令时，会用现有的 `3` 号烟幕发射器在有弹且就绪的情况下齐射一次，随后切回原武器。机器人和玩家共用发射器、弹量与冷却。玩家按 `3` 选烟幕，按 `X` 切换炮镜倍率。自动放烟的实机表现待验证。[模组配置指南](mod-features.md#让载具-ai-自动放烟)
 
@@ -116,7 +130,7 @@ PR 阵营标识为 `USA`。暂无 MPR 接入记录。
 
 ### 现代俄军人物与手模
 
-MPR 的卡坎德将 1 队设为俄罗斯联邦武装力量（`RU`），2 队为 USMC。征服 16、32、64，合作 16 和单人 16 共用这套阵营配置。俄方沿用 1 队的 T-90、BTR-90 和 Vodnik 车位。俄军国旗用于实体旗帜、小地图和计分板。战场语音沿用该图的 BF2 配置。
+卡坎德的征服 16、32、64 人、合作 16、32、64 人和单人 16 人图层均为 MEC 对 USMC。1 队使用 BF2 原版 MEC 名称、旗帜、语音和七套出生装备。俄军资源仍存放在本地资源包中，供其他地图使用。
 
 客户端收录 PR 的六个完整人物网格 `pr_ru_soldier1` 至 `pr_ru_soldier6`、共用的穿戴网格 `ru_kits` 及其材质。六个模型各自包含第三人称身体和第一人称手臂。卡坎德使用默认贴图，另有 `Woodland` 和 `Snow` 贴图供其他地图使用。服务端包包含人物模板和穿戴网格的显示距离配置。
 
@@ -130,7 +144,7 @@ MPR 的卡坎德将 1 队设为俄罗斯联邦武装力量（`RU`），2 队为 
 
 编号 5 随包收录。狙击手使用 `pr_ru_soldier3_light`，反坦克兵使用 `pr_ru_soldier2_heavy`。两个 MPR 模板沿用相应的 PR 人物外观。
 
-### 卡坎德俄军出生装备
+### 俄军出生装备资源
 
 | 出生栏位 | 主武器和专用装备 |
 | --- | --- |
@@ -142,11 +156,23 @@ MPR 的卡坎德将 1 队设为俄罗斯联邦武装力量（`RU`），2 队为 
 | 医疗兵 | AK-74M 1P78、医疗包、复苏针、RDG-2 |
 | 反坦克兵 | AK-74M 1P78、RPG-26、RGO、RDG-2 |
 
-俄军资源包还收录 AKS-74U、机械瞄具 GP-25 版本、SVD 及其架设版、PKP 和额外的烟幕与刺刀变体。卡坎德的七套出生装备使用 PR 的模型、贴图、动作、音效与图标，治疗、供弹和同图共用的 40 毫米弹体接到现有 MPR 配置。地图通过 `run /Objects/Kits/RU/mpr_ru_spawn.inc 1` 绑定阵营和装备。已核对资源挂载和七套装备的模板引用，游戏内加载、开镜和射击待验证。
+俄军资源包还收录 AKS-74U、机械瞄具 GP-25 版本、SVD 及其架设版、PKP 和额外的烟幕与刺刀变体。七套出生装备使用 PR 的模型、贴图、动作、音效与图标。使用俄军的地图可通过 `mpr_ru_spawn.inc` 为指定队号绑定阵营和默认装备。
+
+## 卡坎德合作 32／64 人
+
+日用包从 BF2All64 迁入卡坎德的合作 32／64 人图层、AI 战略区、导航文件和菜单预览。两套图层分别有 7 和 9 个旗点，美军刷车点调用 MPR 的悍马和 LAV-25。来源见 [BF2All64 发布页](https://www.bf-games.net/downloads/2533/bf2-singleplayer-all-in-one-package.html) 和本地安装附带的 `readme_bf2all64.txt`。
+
+同地图的 AI 图层共用 `AIPathFinding`。为匹配 BF2All64 导航数据，`StaticObjects.con` 省去一处建筑碰撞代理和两处铁路栏杆实例。主机菜单由本地 `Info/Strike_at_Karkand.desc` 提供新图层，默认轮换从合作 64 开始。专服已载入这两套合作图层，实际出生和寻路仍待验证。
+
+所有模式默认共用 128 个位置（`[CHOSEN, not recovered]`）。`sv.maxPlayers` 控制真人和 Bot 合计上限。本地房主也占一个位置。地图轮换的 `gpm_coop 64` 选择卡坎德的 64 人布局，不限制房间人数。普通、合作开房页人数滑块上限以及训练、单人模式的默认人数均为 128。配置、菜单补丁和校验值见 [MPR Win64 的 128 人设置](../Mods/mpr/README.md)。
+
+启用 AI 自动补位的对局按 `sv.coopBotCount` 和 `sv.maxPlayers` 中较小的值填充，默认两者都是 128。比如 8 名真人和 120 个 Bot 满员时，第 9 名真人加入前会移除一个 Bot。真人离开后，AI 在下一次更新补位。调低填充目标仍允许更多真人加入，直到达到房间上限。关闭 AI 的模式保留全部真人名额。
+
+Win64 卡坎德专服实测使用本机端口 18993、查询端口 32993 和 `sv.numPlayersNeededToStart 0`。合作 64 图层运行 70 秒，正式客户端加入并进入地图加载。查询名单从 128 个 Bot 变为 1 名真人和 127 个 Bot，客户端断开后恢复到 128 个 Bot。征服 16 图层用 `+ai 1` 也填满 128，征服 64 图层关闭 AI 后保持空房。未验证 128 名真人并发、换图重连或语音。
 
 ## 本地资源包
 
-当前 MPR 0.1 通过运行目录里的 `Start-MPR.cmd` 启动。本机资源包位于 `out/win64-stock-menu-20261208-212827/mods/mpr/`，加载顺序见同目录的 `ServerArchives.con` 和 `ClientArchives.con`。
+当前 MPR 0.1 通过运行目录里的 `Start-MPR.cmd` 启动。本机资源包位于 `out/win64-stock-menu-20261208-212827/mods/mpr/`。仓库的 [Mods/mpr](../Mods/mpr/README.md) 保存配置、脚本和[资源清单](../Mods/mpr/assets.sha256)，加载顺序见 [ServerArchives.con](../Mods/mpr/ServerArchives.con) 和 [ClientArchives.con](../Mods/mpr/ClientArchives.con)。
 
 | 用途 | 资源包 |
 | --- | --- |
@@ -156,7 +182,7 @@ MPR 的卡坎德将 1 队设为俄罗斯联邦武装力量（`RU`），2 队为 
 | 现代 USMC 武器图标及 SMAW 瞄具轮盘 | `mpr_usmc_weapon_hud_client.zip`、`mpr_usmc_weapon_hud_server.zip` |
 | 卡坎德 USMC 的 LAV-25 与 M1025 模型、车辆配置和公共资源 | `content/levels/usmc/vehicles_client.zip`、`content/levels/usmc/vehicles_server.zip`、`content/levels/usmc/vehicles_common.zip` |
 | LAV-25 与 M1025 的车辆 HUD 图像 | `mpr_usmc_vehicles_hud_client.zip` |
-| 卡坎德俄军人物、手模、武器和实体旗帜 | `content/levels/ru/objects_server.zip`、`content/levels/ru/objects_client.zip`、`content/levels/ru/common_server.zip` |
+| 俄军人物、手模、武器和实体旗帜 | `content/levels/ru/objects_server.zip`、`content/levels/ru/objects_client.zip`、`content/levels/ru/common_server.zip` |
 | 俄军武器、旗帜 HUD 图像和英文阵营名称 | `mpr_ru_weapon_hud_client.zip`、`Localization/english/MprRussia.utxt` |
 | 早期 M16A4 ACOG 和沿用的模型贴图、动作与图标 | `mpr_weapons_server.zip`、`mpr_weapons_client.zip`、`mpr_weapon_hud.zip` |
 | M1A1 车体、炮塔和主炮 | `mpr_tank_server.zip`、`mpr_tank_client.zip` |

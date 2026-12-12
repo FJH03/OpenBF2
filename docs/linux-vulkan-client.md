@@ -1,84 +1,80 @@
-# Native Linux Vulkan client
+<a id="native-linux-vulkan-client"></a>
 
-The intentional design is tracked in [issue #36](https://github.com/kr4uzi/OpenBF2/issues/36).
-The target is Steam Deck desktop, vanilla multiplayer and local bots, with Linux ARM64
-included in the build design. Windows and macOS remain separate backends. All new port
-policy is `[CHOSEN, not recovered]`; this work establishes no new retail recovery claims.
+# 原生 Linux Vulkan 客户端
 
-## Current reach
+这项有意选定的设计由[议题 #36](https://github.com/kr4uzi/OpenBF2/issues/36) 跟踪。
+目标为 Steam Deck 桌面模式、原版多人游戏和本地机器人。构建设计也涵盖 Linux ARM64。
+Windows 与 macOS 保持各自独立的后端。所有新增移植策略均属 `[CHOSEN, not recovered]`，
+此项工作不构成新的原版还原结论。
 
-The native Linux x86-64 client runs on Steam Deck desktop. The owner accepted the observed
-Operation Clean Sweep local-bot playtest after the terrain correction, and confirmed the
-menu's overall appearance and corrected cursor. Console appearance was compared with retail;
-both screenshot paths now produce opaque PNGs. The renderer shutdown crash reproduced before
-the upstream PR #37 fix, and both in-map QUIT and return-to-menu QUIT passed afterward.
-The validation record below identifies the runs, limitations and supporting fixtures.
+<a id="current-reach"></a>
 
-The standalone window/presentation check was also visually accepted. It exercises the same
-reduced D3D9 interfaces through typed DXVK Native forwarding: drawing, resize/reset,
-fullscreen, focus, relative mouse capture and screenshots. That boundary check is separate
-from the full-client playtest. Multiplayer, reconnect, map changes, longer post-fix stability,
-physical controllers, Gaming Mode, audible menu acceptance and a full ARM64 client remain
-unvalidated.
+## 目前已验证的范围
 
-The engine-facing subset and the full DXVK SDK are separate types. The boundary verifies
-structure size/alignment, enum values and fixed-width scalar types against the installed
-SDK. `D3DFMT_FORCE_DWORD` is an unused enum-size sentinel with different values in the two
-headers; its value is excluded, while the enum size remains checked. D3D resources keep
-their reference counts and wrapper identity when queried through supported base interfaces.
-The native SDK's stable IID objects are used instead of retaining references to temporary
-`__uuidof` results. The forwarding library stays loaded for the process lifetime.
+原生 Linux x86-64 客户端可在 Steam Deck 桌面模式下运行。修正地形后，所有者验收了实际观察到的
+Operation Clean Sweep 本地机器人试玩，并确认了菜单的整体外观和修正后的光标。
+控制台外观已与原版比对，两条截图路径现在都会生成不透明的 PNG。
+上游 PR #37 修复前复现了渲染器关闭时的崩溃，修复后在地图中直接 QUIT 和返回菜单后 QUIT 均通过。
+下方的验证记录列出了运行情况、局限和辅助夹具。
 
-The shared generator has a separate `--d3d9-only` output directory. D3DX does not forward
-to a Windows DLL. The shared effect compiler, CPU runtime and D3DX effect facade now build
-on Linux, and an SDL/DXVK device check validates their rendered output. Portable D3DX helpers,
-SDL input/windowing, static plugin isolation, audio/video, Python/AI assembly and protected
-profile data are integrated. The shared input-script interpreter drives the SDL host and
-requests labelled PNG captures. Human-authored `mark`/`goto` scenario extensions remain planned
-work. Existing recovery
-frontiers are unchanged. No IDA/Ghidra session was accessible during this work; any new
-recovery or unknown ABI contract still needs direct original-image evidence.
+独立窗口与呈现检查也通过了目视验收。它通过带类型的 DXVK Native 转发层，
+对同一套精简 D3D9 接口执行绘制、调整大小与重置、全屏、焦点、相对鼠标捕获及截图操作。
+这项边界检查与完整客户端试玩分开进行。多人游戏、重连、切换地图、修复后的长期稳定性、实体手柄、
+游戏模式、菜单声音验收及完整 ARM64 客户端仍未验证。
 
-## Local review scope
+面向引擎的接口子集与完整 DXVK SDK 使用独立的类型。边界层会对照已安装的 SDK 验证结构大小和对齐、
+枚举值及固定位宽标量类型。`D3DFMT_FORCE_DWORD` 是未实际使用的枚举大小哨兵，
+在两份头文件中的值不同，因此跳过对其值的检查，仍检查枚举大小。
+通过受支持的基接口查询 D3D 资源时，引用计数和包装对象的身份保持不变。
+代码使用原生 SDK 中稳定的 IID 对象，避免保留对 `__uuidof` 临时结果的引用。
+转发库在进程的整个生命周期内保持加载。
 
-The Linux port starts with five commits on `linux/vulkan-client`, based on
-upstream `main` at `02cc5ac818582689efe3452755f40e5f55edc2c7`: numeric portability;
-SDL host, input, profiles and plugin integration; audio/video; DXVK and portable
-D3DX/effects; then build, launch and validation tooling. These are a dependency-ordered
-review series; full-client validation applies to the complete series.
+共用生成器为 `--d3d9-only` 设置了独立输出目录。D3DX 不转发到 Windows DLL。
+共用特效编译器、CPU 运行时及 D3DX 特效外观层现已可在 Linux 上构建，
+并通过 SDL/DXVK 设备检查验证渲染输出。可移植 D3DX 辅助函数、SDL 输入和窗口管理、静态插件隔离、
+音视频、Python/AI 组件装配以及受保护的配置档案数据均已集成。
+共用输入脚本解释器驱动 SDL 宿主，并请求带标签的 PNG 截图。
+面向手写场景的 `mark`/`goto` 扩展仍在计划中。已有的还原边界保持不变。
+本次工作期间无法访问 IDA/Ghidra 会话。任何新增还原或未知 ABI 契约仍需原始映像的直接证据。
 
-A separate host/input refactor follows those commits. It gives shared code neutral names and
-removes Linux's conversion through Mac key codes. The host architecture below describes its
-internal API changes and the intended platform-specific behavior.
+<a id="local-review-scope"></a>
 
-Use `git diff origin/main...HEAD` for the proposed changes and
-`git log --reverse --oneline origin/main..HEAD` for the review order. The worktree is
-committed, so plain `git diff` is empty. Generated native forwarding files can be
-reviewed alongside `tools/macos/gen_d3d9_forward.py`; they are reproducible source,
-not checked-in build products. Runtime libraries, shader-equivalence manifests,
-reference content, benchmark outputs and screenshots remain under ignored `out/`.
+## 本地审查范围
 
-Upstream's quit fix, widescreen HUD/FOV policy, water-buffer guard and BFHQ groundwork
-are inherited from the base rather than submitted again. The quit fix has no remaining
-Linux-specific production hunk. The native host still uses the existing renderer
-interfaces; no networking protocol or retail content-format change is introduced here.
-Windows/macOS runtime and full Linux ARM64 build/runtime checks remain outstanding, as do
-the broader gameplay acceptance cases listed below.
+Linux 移植始于 `linux/vulkan-client` 分支上的五个提交，基于上游 `main` 的
+`02cc5ac818582689efe3452755f40e5f55edc2c7`。依次涉及数值运算的可移植性，SDL 宿主、输入、
+配置档案与插件集成，音视频，DXVK 与可移植 D3DX/特效，最后是构建、启动与验证工具。
+审查顺序按依赖关系排列，完整客户端验证适用于这组提交的整体。
 
-## Build the presentation check
+随后另有一项宿主与输入重构，给共用代码采用平台中立的名称，并去掉 Linux 经由 Mac 键码转换的中间步骤。
+下文的宿主架构介绍了内部 API 的变化及预期的平台特有行为。
 
-Use a 64-bit Linux C++ compiler, CMake 3.21+, Ninja, Python 3, SDL3 development files and
-an architecture-matched DXVK Native prefix. Configure-time linking checks the latter;
-it does not run DXVK. The tested dependencies are SDL 3.4.20 and DXVK Native 3.1.1:
+用 `git diff origin/main...HEAD` 查看拟议改动，用 `git log --reverse --oneline origin/main..HEAD` 查看审查顺序。
+工作区改动已经提交，因此直接运行 `git diff` 无输出。
+生成的原生转发文件可与 `tools/macos/gen_d3d9_forward.py` 一起审查。
+这些文件是可复现的源码，仓库未签入构建产物。
+运行时库、着色器等价性清单、参考内容、基准测试输出和截图都保留在已忽略的 `out/` 中。
 
-| Source archive | SHA-256 |
+上游退出修复、宽屏 HUD/FOV 策略、水面缓冲区保护和 BFHQ 基础工作均从基线继承，无需再次提交。
+退出修复已无 Linux 特有的正式代码改动。原生宿主仍使用现有渲染器接口，
+这里没有更改网络协议或原版内容格式。Windows/macOS 运行时、完整 Linux ARM64 构建及运行时检查，
+以及下文所列更广泛的游戏验收用例均待完成。
+
+<a id="build-the-presentation-check"></a>
+
+## 构建呈现检查程序
+
+使用 64 位 Linux C++ 编译器、CMake 3.21+、Ninja、Python 3、SDL3 开发文件以及与架构匹配的
+DXVK Native 安装前缀。配置阶段会通过链接检查后者，无需运行 DXVK。
+已测试的依赖为 SDL 3.4.20 和 DXVK Native 3.1.1。
+
+| 源码归档 | SHA-256 |
 | --- | --- |
 | [SDL3-3.4.20.tar.gz](https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20.tar.gz) | `f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f` |
 | [dxvk-native-3.1.1-steamrt-sniper.tar.gz](https://github.com/doitsujin/dxvk/releases/download/v3.1.1/dxvk-native-3.1.1-steamrt-sniper.tar.gz) | `506fa1ea5bb6ce9a89e11436f7ab5191bc0196e8a577e0cf0b16a45bbc9991b7` |
 
-Extract dependencies into a private build directory. `BF2_DXVK_ROOT` names the extracted
-`usr` directory, containing `include/dxvk` and `lib`. Build/install SDL into a private
-prefix, or use your distribution's SDL3 development package:
+将依赖解压到专用构建目录。`BF2_DXVK_ROOT` 指向解压出的 `usr` 目录，其中包含 `include/dxvk` 和 `lib`。
+将 SDL 构建并安装到专用前缀下，也可使用发行版提供的 SDL3 开发包。
 
 ```bash
 cmake -S /path/to/SDL3-3.4.20 -B out/sdl-linux -G Ninja \
@@ -93,45 +89,41 @@ cmake --build out/linux-vulkan-window -j4
 ctest --test-dir out/linux-vulkan-window --output-on-failure
 ```
 
-The root engine configuration can also expose these targets with
-`-DBF2_LINUX_VULKAN_CHECKS=ON` and the same dependency settings. It defaults to OFF.
-Every new engine TU sets `DEDICATED=0` and force-includes `BuildConfig.h` in the
-graphics target; recursive dedicated/Windows discovery sees inert guarded TUs.
+也可在引擎根配置中使用 `-DBF2_LINUX_VULKAN_CHECKS=ON` 加上相同的依赖设置启用这些目标。
+默认值为 OFF。图形目标中每个新增的引擎编译单元都设置 `DEDICATED=0`，并强制包含 `BuildConfig.h`。
+专用服务器和 Windows 的递归发现机制只会看到受条件编译保护、没有实际内容的编译单元。
 
-The initial presentation-only SDL build used `out/linux-vulkan-deps/sdl` and the existing
-`mingw-build` Distrobox. It enabled X11, disabled Wayland and XScreenSaver support because
-their development dependencies were unavailable, and had no real audio backend. That early
-dependency configuration does not describe the later full-client runtime: its staged SDL
-and OpenAL libraries use the desktop PulseAudio service, as described below. Native Wayland
-and Gaming Mode behavior remain unvalidated.
+最初只用于呈现检查的 SDL 构建使用 `out/linux-vulkan-deps/sdl` 和现有的 `mingw-build` Distrobox。
+该构建启用了 X11，因缺少开发依赖而关闭 Wayland 及 XScreenSaver 支持，且没有真正的音频后端。
+后来的完整客户端运行环境采用了不同的依赖配置。如下文所述，暂存的 SDL 和 OpenAL 库使用桌面 PulseAudio 服务。
+原生 Wayland 和游戏模式行为仍未验证。
 
-## Native effects
+<a id="native-effects"></a>
 
-Linux reuses `Platform/Gfx/Effect` and the D3DX facade in `Platform/Gfx/Metal/Effect.cpp`;
-the latter's directory name is historical. vkd3d compiles HLSL to D3D9 bytecode, and
-MojoShader reflects constants, samplers and preshaders without requesting Metal output.
-The dependency build explicitly disables the Metal profile. The engine keeps C++14;
-these isolated effect libraries retain their existing C++17 requirement.
+## 原生特效
 
-Linux uses OpenSSL's SHA-256 and a distinct compiler identity. The effect cache defaults
-to `$XDG_CACHE_HOME/openbf2/FxNative` (when the XDG path is absolute), otherwise
-`$HOME/.cache/openbf2/FxNative`; `BF2_FX_NATIVE_CACHE` overrides it. Imported native `.cfx`
-request envelopes are retargeted to the current compiler identity before lookup.
-The original file formats and gameplay protocol are unchanged. macOS keeps CommonCrypto,
-Metal translation and its existing cache location.
+Linux 复用 `Platform/Gfx/Effect` 及 `Platform/Gfx/Metal/Effect.cpp` 内的 D3DX 外观层，
+后者的目录名源于历史沿用。vkd3d 将 HLSL 编译成 D3D9 字节码，MojoShader 反射常量、采样器和预着色器，
+无需请求 Metal 输出。构建依赖时会显式禁用 Metal 配置。引擎继续使用 C++14，
+这些独立特效库仍要求 C++17。
 
-Use the same pinned sources as the macOS compiler, with the shared repository patches:
+Linux 使用 OpenSSL 的 SHA-256 和独立的编译器标识。
+特效缓存默认位于 `$XDG_CACHE_HOME/openbf2/FxNative`（XDG 路径为绝对路径时），
+否则使用 `$HOME/.cache/openbf2/FxNative`。可用 `BF2_FX_NATIVE_CACHE` 覆盖。
+导入的原生 `.cfx` 请求封装会在查找前改用当前编译器标识。
+原始文件格式和游戏协议不变。macOS 保留 CommonCrypto、Metal 转译及原有缓存位置。
 
-| Source archive | SHA-256 |
+使用与 macOS 编译器相同的固定版本源码，并应用仓库共用的补丁。
+
+| 源码归档 | SHA-256 |
 | --- | --- |
 | [vkd3d-2.1.tar.xz](https://dl.winehq.org/vkd3d/source/vkd3d-2.1.tar.xz) | `7510146aff2adfb4ae07ab890701a607e5ff7c66e57100cfc9f630ec92eeda6a` |
 | [MojoShader ad5dff8](https://github.com/icculus/mojoshader/archive/ad5dff84830c2863c841f4b1f4e3df78c705b383.tar.gz) | `728ff9098115059c4012895b7a85065688c857fdadf9fbc04484fec8c7be3081` |
 
-Build prerequisites are a native Linux C/C++ compiler, CMake, Ninja, make, bison, flex,
-patch, Python 3.9+, pkg-config, WIDL, Perl JSON, Vulkan/SPIR-V headers and OpenSSL development
-files. The vkd3d release archive already includes `configure`; a Git checkout also needs
-autoconf, automake and libtool to run its `autogen.sh`. No source downloads or package
-installation occur in this script:
+构建需要原生 Linux C/C++ 编译器、CMake、Ninja、make、bison、flex、patch、Python 3.9+、
+pkg-config、WIDL、Perl JSON、Vulkan/SPIR-V 头文件和 OpenSSL 开发文件。
+vkd3d 发行归档已含 `configure`。若从 Git 检出，还需要 autoconf、automake 和 libtool 来执行 `autogen.sh`。
+脚本不会下载源码或安装软件包。
 
 ```bash
 python3 tools/linux/build-nativefx.py \
@@ -145,17 +137,16 @@ cmake --build out/linux-effects -j4
 ctest --test-dir out/linux-effects --output-on-failure
 ```
 
-The builder copies and patches the supplied sources in its own output directory. It
-records source/patch hashes, compiler version and flags, and refuses reuse with different
-inputs. Choose a new output directory when any of those change. vkd3d uses native objects
-with LTO disabled so the C archives do not require the same GCC LTO version as the consumer.
-CMake verifies dependency compatibility by linking, including during cross compilation.
-The builder itself is native: run it on an ARM64 Linux system for ARM64 dependencies.
+构建器在自己的输出目录内复制所提供的源码并应用补丁，记录源码与补丁哈希、编译器版本及参数。
+输入不同时会拒绝复用。如任一项发生变化，请选用新的输出目录。
+vkd3d 使用原生目标文件并禁用 LTO，这样 C 静态库就无需与使用方采用相同的 GCC LTO 版本。
+CMake 通过链接验证依赖兼容性，交叉编译时也一样。构建器本身是原生工具，
+构建 ARM64 依赖时需在 ARM64 Linux 系统上运行。
 
-Optional native shader reuse uses locally audited full/trimmed compiler equivalence. It is
-independent of D3DX acceptance, shader-profile promotion and deferred effect publication.
-Build `bf2_fx_equivalence` in the same configuration as the client, then give it a newline-separated
-list of captured `.request` files, an output manifest path and a worker count from 1 to 8:
+可选的原生着色器复用依赖本地审计，以确认完整和裁剪后的编译输入等价。
+此机制与 D3DX 接受条件、着色器配置提升和特效延迟发布互相独立。
+用与客户端相同的配置构建 `bf2_fx_equivalence`，随后提供按行分隔的已捕获 `.request` 文件列表、
+输出清单路径及 1 至 8 个工作线程。
 
 ```sh
 cmake --build out/build/linux-client --target bf2_fx_equivalence
@@ -166,53 +157,48 @@ cmake -S . -B out/build/linux-client \
 cmake --build out/build/linux-client --target bf2_client bf2_linux_client_checks
 ```
 
-The generator compiles both inputs independently, refuses mismatches, omits refused jobs and
-writes an audit beside the manifest. Use captured requests from a successful compilation run;
-this step neither downloads game assets nor establishes retail compiler acceptance. Generated
-evidence stays in a private output directory. The configured manifest is embedded in the build;
-clear `BF2_FX_EQUIVALENCE_MANIFEST` to disable it. Exact full input, compiler fingerprint and
-output bytecode hash must match before reuse. Absent, stale or mismatching evidence and failed
-optional attempts fall back to full compilation. Successful bytecode storage is limited to
-32 MiB and 4,096 entries; retained payload and reuse counts are logged at shutdown. Compiler,
-dependency or configuration changes require another audit. Changing the manifest also changes
-the persistent effect-cache identity, without changing the audit fingerprint itself.
+生成器独立编译两份输入，拒绝不匹配项，跳过被拒绝的任务，在清单旁写出审计记录。
+请使用成功编译过程中捕获的请求。此步骤不会下载游戏资源，也不能证明原版编译器会接受这些请求。
+生成的证据保存在专用输出目录。配置的清单会嵌入构建产物，清空 `BF2_FX_EQUIVALENCE_MANIFEST` 即可停用。
+只有完整输入、编译器指纹和输出字节码哈希精确匹配才会复用。
+证据缺失、过期或不匹配，或可选尝试失败时，都会退回完整编译。
+成功生成的字节码存储上限为 32 MiB 和 4,096 条，关闭时会记录保留的数据量和复用次数。
+编译器、依赖或配置变更后必须重新审计。更改清单也会改变持久化特效缓存标识，但审计指纹本身不变。
 
-The root configuration exposes the CPU checks with `-DBF2_LINUX_EFFECT_CHECKS=ON` and the
-same dependency path. To also build the manually run GPU check, add
-`-DBF2_LINUX_FX_DEVICE_CHECK=ON`, `-DBF2_DXVK_ROOT=...` and your SDL3 prefix. Then run:
+根配置使用 `-DBF2_LINUX_EFFECT_CHECKS=ON` 和相同的依赖路径启用 CPU 检查。
+如还要构建需手动运行的 GPU 检查程序，请添加 `-DBF2_LINUX_FX_DEVICE_CHECK=ON`、
+`-DBF2_DXVK_ROOT=...` 和 SDL3 安装前缀，再运行下列命令。
 
 ```bash
 out/linux-effects/bf2_linux_fx_device /absolute/path/to/private-test-effect-cache
 ```
 
-This opens a hidden 64×64 SDL window, creates a real D3DX effect, binds a texture, changes
-its color parameter twice, reads the resulting pixels back from DXVK and checks render-state
-restoration. It also checks an imported request bearing another backend's identity.
-It requires a working graphical session and Vulkan driver; it is deliberately outside the
-default CPU CTest suite. No game content, server or socket is involved.
+该程序打开一个隐藏的 64×64 SDL 窗口，创建真实的 D3DX 特效，绑定纹理，两次更改颜色参数，
+从 DXVK 回读结果像素，并检查渲染状态是否恢复。它还检查带有另一后端标识的导入请求。
+程序需要可用的图形会话和 Vulkan 驱动，因此有意排除在默认 CPU CTest 套件之外。
+此过程不涉及游戏内容、服务器或套接字。
 
-The existing `BF2_HITCH_TRACE` instrumentation also records Linux effect requests,
-compiler waits and device shader creation. Its Metal-specific categories remain unused;
-these timings do not claim GPU timestamps or DXVK pipeline timing. The shared warm-up
-counters build with the facade, but the client-level warm-up flow is not wired on Linux yet.
+现有的 `BF2_HITCH_TRACE` 插桩也会记录 Linux 特效请求、等待编译器的时间及设备着色器创建过程。
+Metal 专用类别仍未使用。这些计时数据不能代表 GPU 时间戳或 DXVK 管线耗时。
+共用预热计数器与外观层一起构建，但 Linux 尚未接入客户端级预热流程。
 
-Validation on this checkout: all four combined CPU/forwarding CTests pass, including
-169 shared runtime assertions, both standalone with GCC 14.2 and through the root build
-with GCC 16.2. The root `bf2` strict link and `dice_py_check_run` also pass after integration.
-The GPU check passes on RADV VANGOGH 26.2.5: expected BGR
-pixels `(191, 128, 64)` and `(64, 32, 191)`, with state restored. Separate cold and reused
-effect-cache runs pass; their request trace reports compilation then a cache hit. DXVK
-reported an unreadable shader-cache header in the reuse run, so that run establishes only
-effect-cache reuse, not a fully warm GPU cache. These initial checks preceded the full-client
-menu and local-map validation recorded below.
+本次检出的验证结果为四项 CPU 与转发综合 CTest 均通过，含 169 条共用运行时断言。
+使用 GCC 14.2 单独构建和通过根项目使用 GCC 16.2 构建时均通过。
+集成后，根项目 `bf2` 严格链接及 `dice_py_check_run` 也通过。
+GPU 检查在 RADV VANGOGH 26.2.5 上通过，得到了预期 BGR 像素 `(191, 128, 64)`
+与 `(64, 32, 191)`，状态已恢复。特效缓存冷启动和复用两次运行均通过，请求跟踪先记录编译，随后记录缓存命中。
+复用时 DXVK 报告无法读取着色器缓存头，因此该次运行只证实了特效缓存复用，无法证明 GPU 缓存已完全预热。
+这些初步检查早于下文记录的完整客户端菜单与本地地图验证。
 
-The shared CPU fixture's obsolete abort expectation was updated to the current documented
-`Refused` exception contract. The production refusal behavior is unchanged.
+共用 CPU 夹具中已过时的中止预期已更新为当前文档规定的 `Refused` 异常契约。
+正式代码中的拒绝行为保持不变。
 
-## Build and run the full client
+<a id="build-and-run-the-full-client"></a>
 
-The `linux-client` preset uses a native x86-64 or ARM64 compiler. Supply architecture-matched
-DXVK Native and the effect compiler dependencies described above:
+## 构建并运行完整客户端
+
+`linux-client` 预设使用原生 x86-64 或 ARM64 编译器。
+请提供架构匹配的 DXVK Native 及上文所述特效编译器依赖。
 
 ```sh
 cmake --preset linux-client -B out/build/linux-client \
@@ -222,91 +208,83 @@ cmake --build out/build/linux-client --target bf2_client -j 6
 cmake --build out/build/linux-client --target bf2_linux_client_checks -j 6
 ```
 
-`tools/linux/Containerfile` provides the build packages. Engine and portable helper TUs remain
-C++14; the existing isolated effect compiler/runtime targets use C++17. The executable,
-`libdice_py.so` and `libaidll.so` are written to the build's `bin_linux` directory.
-`bf2_client.build.json` records the linked binary hash, compiler, architecture and source state.
+`tools/linux/Containerfile` 提供构建所需软件包。引擎和可移植辅助代码的编译单元保持 C++14，
+现有的独立特效编译器和运行时目标使用 C++17。
+可执行文件、`libdice_py.so` 和 `libaidll.so` 写到构建目录中的 `bin_linux`。
+`bf2_client.build.json` 记录链接后二进制文件的哈希、编译器、架构及源码状态。
 
-Linux uses `host::ClientHost` with an SDL implementation. Cocoa implements the same contract
-on macOS; Linux never defines `__APPLE__`. Native ELF plugins are prelinked with their own host-service
-globals. Private COMDAT signatures are renamed too, so plugin destructors and RTTI cannot be
-coalesced across images. A host-plus-two-plugins runtime fixture checks that isolation.
+Linux 使用 `host::ClientHost` 的 SDL 实现。macOS 上由 Cocoa 实现同一契约。
+Linux 从不定义 `__APPLE__`。原生 ELF 插件各自与自身的宿主服务全局变量预链接。
+私有 COMDAT 签名也会重命名，防止跨映像合并插件析构函数和 RTTI。
+一项由一个宿主和两个插件组成的运行时夹具会检查这种隔离。
 
-### Shared host and input
+<a id="shared-host-and-input"></a>
 
-`Platform/Host/ClientHost.h` defines the application, window, cursor, clipboard and input
-contract in `dice::hfe::host`. `CocoaHost.mm` and `SDLHost.cpp` provide its private backend
-implementation. `rendererWindowHandle()` borrows the content `NSView*` on macOS or the
-`SDL_Window*` on Linux. Cocoa-only test hooks and native inspection stay in the macOS backend.
+### 共用宿主和输入
 
-Host keyboard events carry BF2's existing DIK physical-key codes; UTF-16 text arrives separately.
-SDL scancodes map directly to DIK. `MacKeyMap` handles only Apple kVK/ISO/JIS conversions,
-including the existing Mac F13–F15 policy. Shared key metadata supplies Win32 message codes
-and fallback labels, with Option/Command/Clear overrides on macOS. Layout character lookup
-accepts DIK, so shared devices and menu code never translate through Apple key codes.
+`Platform/Host/ClientHost.h` 在 `dice::hfe::host` 中定义应用、窗口、光标、剪贴板和输入契约。
+`CocoaHost.mm` 与 `SDLHost.cpp` 提供私有后端实现。`rendererWindowHandle()` 在 macOS 上借用内容视图
+`NSView*`，在 Linux 上借用 `SDL_Window*`。Cocoa 专用测试钩子和原生检查留在 macOS 后端。
 
-`NativeInputDeviceManager`, `NativeKeyboardDevice`, `NativeMouseDevice` and
-`NativeGameControllerDevice` retain the engine interfaces, factory IDs and sampling behavior.
-The shared window-message adapter consumes normalized events. Cocoa normalizes its Backspace,
-keypad Enter and Command shortcuts before dispatch; Ctrl+C remains U+0003, not Enter. Linux
-uses Control for shortcuts; Super does not act as Command. Saved bindings and named input script
-commands keep their existing meanings. Numeric test-script keys are backend-specific: Linux
-`key 0xNN` now names DIK directly, while macOS retains kVK. Use named keys in portable scripts;
-none of the repository's Linux scripts relies on the former numeric Mac tokens. Linux text
-expansion searches all 256 DIKs, including printable extended keypad keys. These are intentional
-native host changes under issue #36; no recovered layouts, network protocols or content formats change.
+宿主键盘事件携带 BF2 现有的 DIK 物理键码，UTF-16 文本单独传入。
+SDL 扫描码直接映射到 DIK。`MacKeyMap` 只处理 Apple 的 kVK/ISO/JIS 转换，包含现有 Mac F13–F15 策略。
+共用按键元数据提供 Win32 消息码和备用标签，macOS 会覆盖 Option/Command/Clear 对应项。
+布局字符查询接受 DIK，共用设备和菜单代码不再借助 Apple 键码中转。
 
-Host/input refactor validation:
+`NativeInputDeviceManager`、`NativeKeyboardDevice`、`NativeMouseDevice` 与
+`NativeGameControllerDevice` 保持引擎接口、工厂 ID 及采样行为。共用窗口消息适配器接收规范化后的事件。
+Cocoa 在分派前规范化退格键、小键盘回车和 Command 快捷键。Ctrl+C 仍为 U+0003，不会当作回车。
+Linux 用 Control 处理快捷键，Super 不充当 Command。保存的绑定和具名输入脚本命令含义不变。
+测试脚本的数字键码取决于后端。Linux 的 `key 0xNN` 现在直接指 DIK，macOS 保留 kVK。
+跨平台脚本请使用具名按键。仓库的 Linux 脚本均不依赖以前的 Mac 数字键码。
+Linux 展开文本时搜索全部 256 个 DIK，包括可打印的扩展小键盘键。
+这些是议题 #36 下有意进行的原生宿主改动，已还原的布局、网络协议及内容格式均不变。
 
-- GCC 14 client strict link and integrated checks: 33 passed, one existing binary128 check
-  skipped on x86-64. `linux_host_script_layout` exercises the real interpreter with a synthetic
-  keyboard layout whose printable characters exist only at DIK 141, 179 and Shift+181.
-- Native dedicated-server and `dice_py_check` targets build with the existing Distrobox
-  toolchain. This check does not claim a new dedicated-server runtime or Python runtime test.
-- The portable keymap/Cocoa-text/window-message fixture passes as an AArch64 binary under
-  QEMU (GCC 14.2, QEMU 10.0.13). This establishes CPU-boundary coverage, not ARM64 graphics.
-- Client run `20261116T181350Z-6e760c6c` loaded Operation Clean Sweep, spawned, typed and edited
-  a console command, used keypad Enter, walked and turned, disconnected and confirmed the
-  game menu's Quit. It exited 0 after 76.19 seconds, with 2,187 traced frames and 781,512 KiB
-  peak RSS. It used copied content on port 16698, 1280×800, `+restart 1`, the saved eight-sample
-  setting and opt-in scripted input. Console and movement captures were inspected. Concurrent
-  compilation makes this a functional check, not a performance comparison. The subsequent
-  extended-key search change is covered by the interpreter regression above.
-- [CI run 43982705017](https://github.com/kr4uzi/OpenBF2/actions/runs/43982705017)
-  at `471975829b86ea8584af041efecf6fbb6588ad3e` passed the Windows x86/x64 build
-  jobs and both macOS architecture build jobs, including client/server links and
-  their configured image checks, plus Windows aggregation and universal macOS
-  application build/tests/packaging. The native shader-equivalence helper is excluded
-  from engine discovery and belongs only to its effect-compiler target.
-  These build results do not establish Windows/macOS gameplay acceptance.
-- Live keyboard-layout variations,
-  UI rebinding, physical-controller behavior and a new human focus/capture review were not
-  exercised. Synthetic tests cover the shared focus and captured-mouse message rules.
+宿主与输入重构的验证结果如下。
 
-Logs are `out/linux-vulkan-client/host-refactor-final-checks.log` and
-`out/linux-vulkan-server-check/host-refactor-distrobox-build.log`; ARM64 fixture artifacts are
-under `out/linux-audio-agent/native-host-arm64/`. Host test hooks retain
-`macos-client-window`; scripted input retains `client-test-automation-replaced`, and Cocoa
-activation/fullscreen workarounds retain `macos-options-validated`. This refactor retires none
-of those boundaries.
+- GCC 14 客户端严格链接和集成检查通过 33 项，在 x86-64 上跳过 1 项已有的 binary128 检查。
+  `linux_host_script_layout` 让真实解释器使用合成键盘布局，可打印字符只出现在
+  DIK 141、179 和 Shift+181。
+- 原生专用服务器和 `dice_py_check` 目标使用现有 Distrobox 工具链构建成功。
+  此项检查不代表已重新测试专用服务器或 Python 的运行时。
+- 可移植键位表、Cocoa 文本与窗口消息夹具作为 AArch64 二进制程序在 QEMU 下通过
+  （GCC 14.2、QEMU 10.0.13）。结果只覆盖 CPU 边界，未验证 ARM64 图形功能。
+- 客户端运行 `20261116T181350Z-6e760c6c` 加载了 Operation Clean Sweep，
+  完成出生、输入并编辑控制台命令、按小键盘回车、步行和转向、断开连接及在游戏菜单内确认 Quit。
+  运行 76.19 秒后以 0 退出，跟踪 2,187 帧，RSS 峰值 781,512 KiB。
+  该次使用复制的内容、端口 16698、1280×800、`+restart 1`、已保存的八重采样设置和显式启用的脚本输入。
+  已检查控制台和移动截图。因同时有编译任务，此次只作功能检查，无法用于性能比较。
+  后来新增的扩展键搜索由上述解释器回归检查覆盖。
+- [CI 运行 43982705017](https://github.com/kr4uzi/OpenBF2/actions/runs/43982705017)
+  对应 `471975829b86ea8584af041efecf6fbb6588ad3e`，通过了 Windows x86/x64 和 macOS 两种架构的构建任务，
+  包括客户端和服务器链接及各自配置的映像检查，还通过了 Windows 汇总和 macOS 通用应用构建、测试与打包。
+  原生着色器等价性辅助工具已排除在引擎源码发现范围之外，仅属于特效编译器目标。
+  这些构建结果不能证明 Windows/macOS 的游戏体验已通过验收。
+- 未测试实际键盘布局变化、界面重新绑定和实体手柄行为，也未重新进行人工焦点及捕获审查。
+  合成测试覆盖共用焦点规则和鼠标捕获后的消息规则。
 
-GCC builds disable devirtualization for the reconstructed native images. Their explicit-self
-tables are viewed through current C++ interfaces; GCC otherwise optimizes a fixture's call into
-`__cxa_pure_virtual`. The native ABI and saved-dispatch checks gate the client build.
+日志为 `out/linux-vulkan-client/host-refactor-final-checks.log` 和
+`out/linux-vulkan-server-check/host-refactor-distrobox-build.log`，ARM64 夹具产物位于
+`out/linux-audio-agent/native-host-arm64/`。宿主测试钩子保留 `macos-client-window`，
+脚本输入保留 `client-test-automation-replaced`，Cocoa 激活和全屏变通措施保留 `macos-options-validated`。
+此项重构未撤销这些边界中的任何一个。
 
-Profiles and the instance lock use `$XDG_DATA_HOME/OpenBF2`, falling back to
-`$HOME/.local/share/OpenBF2`. Protected passwords/CD keys retain the existing native `OBF2`
-version-1 encrypted blob format: AES-256-CBC with padding and HMAC-SHA256, with a random
-64-byte key in `ProtectedData.key` (mode 0600). Linux uses OpenSSL and preserves the native
-decode-failure path for Windows DPAPI blobs. Tests use synthetic secrets and isolated directories.
+GCC 构建会为重建的原生映像禁用去虚拟化。现有 C++ 接口用于访问显式传入自身指针的表，
+否则 GCC 会把一处夹具调用优化为 `__cxa_pure_virtual`。构建客户端需通过原生 ABI 和已保存分派检查。
 
-Run only against a separate content copy for validation. The current local copy is
-`out/linux-vulkan-content`; it includes `mods`, `python`, `Settings`, `pylib-2.3.4.zip` and
-`00000000.256`, and omits the owner's profiles and Windows binaries. Its
-`.openbf2-linux-test-content.json` records the source and test port; the copied
-`mods/bf2/Settings/ServerSettings.con` selects port **16697**. The launcher checks that this
-port is unused, checks any saved default-profile server configuration, and passes it explicitly
-as `+port`; it never permits 16567. The original installation stays read-only.
+配置档案和实例锁使用 `$XDG_DATA_HOME/OpenBF2`，备用路径为 `$HOME/.local/share/OpenBF2`。
+受保护的密码和 CD 密钥沿用原生 `OBF2` 第 1 版加密数据块格式，使用带填充的 AES-256-CBC 和 HMAC-SHA256。
+随机生成的 64 字节密钥保存在 `ProtectedData.key` 中（权限 0600）。
+Linux 使用 OpenSSL，保留原生实现遇到 Windows DPAPI 数据块时的解码失败路径。
+测试使用合成凭据和独立目录。
+
+验证时只能针对单独复制的内容运行。当前本地副本是 `out/linux-vulkan-content`，
+包含 `mods`、`python`、`Settings`、`pylib-2.3.4.zip` 和 `00000000.256`，
+不含所有者的配置档案和 Windows 二进制文件。
+其中 `.openbf2-linux-test-content.json` 记录来源及测试端口，复制的
+`mods/bf2/Settings/ServerSettings.con` 选用端口 **16697**。
+启动器检查端口是否空闲，检查已保存的默认档案服务器配置，并通过 `+port` 显式传入端口。
+它绝不允许使用 16567。原始安装保持只读。
 
 ```sh
 python3 tools/linux/client.py out/build/linux-client/bin_linux/bf2_client \
@@ -315,39 +293,36 @@ python3 tools/linux/client.py out/build/linux-client/bin_linux/bf2_client \
   --purpose 'Menu: check labels, navigation, clipping, colors, input alignment and audio'
 ```
 
-`--runtime /absolute/path/to/private/lib` adds a matching runtime library directory. The local
-Deck validation uses `out/linux-vulkan-runtime/lib`, containing the build's SDL3, JPEG and
-OpenAL libraries plus missing dependencies. `tools/linux/stage-runtime.py` records their
-package versions and hashes; it does not replace the system's libc, C++ runtime or graphics
-driver. This local Distrobox runtime uses `SDL_AUDIODRIVER=pulseaudio` and
-`ALSOFT_DRIVERS=pulse`; playback-device checks passed against the desktop service without
-opening a microphone.
+`--runtime /absolute/path/to/private/lib` 添加匹配的运行时库目录。
+本地 Deck 验证使用 `out/linux-vulkan-runtime/lib`，其中含此次构建的 SDL3、JPEG、OpenAL 库及缺少的依赖。
+`tools/linux/stage-runtime.py` 记录软件包版本和哈希值，不替换系统 libc、C++ 运行时或图形驱动。
+该本地 Distrobox 运行时使用 `SDL_AUDIODRIVER=pulseaudio` 和 `ALSOFT_DRIVERS=pulse`。
+播放设备检查通过桌面服务完成，未打开麦克风。
 
-Each launch prints its directory under `out/linux-vulkan-client-runs`. F12 queues a PNG in
-that run's `captures` directory. The renderer saves the actual swap-chain backbuffer before
-Present and records success/failure and readback time in `captures.jsonl` and the hitch trace.
-The frame summary excludes capture frames from its ordinary frame-time distribution.
-`--seconds N` bounds a diagnostic run; its timeout is recorded and does not count as normal
-shutdown. `--warm-cache PATH` reuses a previous cache, and `--detail detailed` enables the
-DXVK diagnostic overlay. GPU timings and unmeasured upload/wait attribution remain unknown.
-`--skip-intros` selects the existing `+restart 1` path for repeated menu diagnostics. That
-path also skips intro-driven Bink sound initialization, so it cannot validate movie audio;
-use a normal launch for audio acceptance and keep the two startup paths separate in comparisons.
-`--singleplayer-map Operation_Clean_Sweep` requests the existing command-line local-bot path
-with `sp1`, 16 players and the saved default offline profile. It requires that map's copied
-`server.zip` to contain `GameModes/sp1/16/GamePlayObjects.con`, and retains the validated test
-port. It does not change saved video settings. A first manual offline login is required to
-create the local profile; the launcher does not forward account passwords.
-The launcher owns the client process group and cleans up descendants on exit or interruption.
-Its runs describe one client process; a mod-switch relaunch needs a separate validation run.
+每次启动都会打印本次运行在 `out/linux-vulkan-client-runs` 下的目录。
+按 F12 会将 PNG 截图请求排入队列，保存到本次运行的 `captures` 目录。
+渲染器在 Present 前保存实际交换链后台缓冲区，并在 `captures.jsonl` 和卡顿跟踪中记录成败及回读时间。
+帧摘要的常规帧耗时分布排除截图帧。`--seconds N` 限制诊断运行时长，超时会记录，不算正常关闭。
+`--warm-cache PATH` 复用先前缓存，`--detail detailed` 启用 DXVK 诊断叠加层。
+GPU 耗时及未经测量的上传和等待归因仍未知。
+`--skip-intros` 选择现有 `+restart 1` 路径，便于重复诊断菜单。
+该路径也会跳过片头触发的 Bink 声音初始化，无法验证影片音频。
+验收音频时请正常启动，做比较时分开处理这两条启动路径。
+`--singleplayer-map Operation_Clean_Sweep` 请求现有的命令行本地机器人路径，
+使用 `sp1`、16 人和已保存的默认离线档案。复制的该地图 `server.zip` 中必须含有
+`GameModes/sp1/16/GamePlayObjects.con`，并沿用已验证的测试端口。此选项不改变已保存的视频设置。
+首次必须手动离线登录以创建本地档案，启动器不会转发账号密码。
+启动器管理客户端进程组，在退出或中断时清理后代进程。
+每次运行只记录一个客户端进程，切换模组后重新启动需要单独验证。
 
-The menu acceptance check covers readable text, navigation and settings, image colors and
-blending, input alignment, background/button audio, transitions and saved captures. Startup,
-compilation and test success do not grant this acceptance.
+菜单验收检查文字可读性、导航和设置、图像颜色及混合、输入对齐、背景和按钮音效、转场及保存的截图。
+启动、编译和测试成功均不能代替此项验收。
 
-## Human window and presentation review
+<a id="human-window-and-presentation-review"></a>
 
-From this checkout, launch the already-built check in the existing container:
+## 人工审查窗口与呈现效果
+
+在此工作区中，使用现有容器启动已构建的检查程序。
 
 ```bash
 distrobox enter mingw-build -- python3 tools/linux/presentation.py \
@@ -356,402 +331,342 @@ distrobox enter mingw-build -- python3 tools/linux/presentation.py \
   --power-note 'Record plugged-in/battery status, power limit and display refresh rate'
 ```
 
-This test uses no game content, networking or server ports. It does not touch the reference
-installation or the widescreen work under `out/hud-widescreen`. All later client/server
-tests must use copied content roots and an explicitly unused port other than **16567**.
+本测试不使用游戏内容、网络或服务器端口，不会接触参考安装，也不会影响 `out/hud-widescreen` 下的宽屏工作。
+之后的所有客户端或服务器测试都必须使用复制的内容根目录，并明确选用 **16567** 以外的空闲端口。
 
-Review these checks manually:
+请手动执行以下检查。
 
-1. Confirm the initial 1280×800 client area, a moving red/green/blue triangle and white
-   markers on all four edges. Look for clipping, incorrect colors, tearing and flicker.
-2. Resize repeatedly. Confirm the markers stay at the new edges and animation stays responsive.
-3. Press **F11** to enter and leave fullscreen; minimize/restore and switch focus away/back.
-4. Press **F6** for relative mouse capture. Losing focus releases capture; F6 enables it again.
-   Confirm the pointer returns normally after release and exit.
-5. Press **F12** at each problematic state to save a BMP, then **Escape** to exit.
-6. Record observations with the run ID and screenshot frame number. Human acceptance remains
-   pending for a new build until the visuals and timing evidence have been reviewed together.
+1. 确认初始客户区为 1280×800，红绿蓝三色三角形在移动，四条边均有白色标记。
+   留意裁切、颜色错误、撕裂和闪烁。
+2. 反复调整大小。确认标记紧贴新边缘且动画仍响应流畅。
+3. 按 **F11** 进入和退出全屏，最小化再恢复窗口，将焦点移出再移回。
+4. 按 **F6** 启用相对鼠标捕获。失去焦点时会释放捕获，可按 F6 再次启用。
+   确认释放和退出后指针正常恢复。
+5. 遇到每种异常状态时按 **F12** 保存 BMP，再按 **Escape** 退出。
+6. 记录观察结果、运行 ID 和截图帧号。新构建须结合画面和计时证据审查后，才能完成人工验收。
 
-Failures of the device, reset, screenshot or presentation return a nonzero process status.
-A bounded `--frames N` run only bounds the test; it never grants acceptance.
+设备、重置、截图或呈现失败时进程返回非零状态码。
+`--frames N` 仅限制测试帧数，不能据此认定验收通过。
 
-## Standalone presentation captures and profiling
+<a id="standalone-presentation-captures-and-profiling"></a>
 
-Each invocation creates `out/linux-vulkan-runs/<UTC timestamp>-<unique id>/`, containing:
+## 独立呈现检查的截图与性能分析
 
-- `run.json`: binary hash, source commit/dirty status, architecture, launch times, settings,
-  relevant environment, cache state, driver/power notes and process result.
-- `frames.csv`: shared SDL timestamps, frame intervals, CPU draw/present/readback durations,
-  screenshot markers, dimensions and process peak RSS. Present duration is a CPU measurement,
-  not GPU time. RSS is a high-water value, not current memory use.
-- `events.log`, DXVK logs and `frame-<number>.bmp` screenshots, correlated by run ID,
-  frame number and the same SDL clock. This clock begins at SDL initialization.
-- `summary.json`: interval distributions and hitch rows. Startup and intervals containing
-  screenshot readback are excluded from the ordinary interval summary but retained in the raw CSV.
+每次调用都会创建 `out/linux-vulkan-runs/<UTC timestamp>-<unique id>/`，内容如下。
 
-The default light run has no DXVK HUD. `--detail detailed` enables the HUD's device, timing,
-pipeline/compiler and resource counters. Compare it with an otherwise equivalent light run;
-the capture loop itself also has measurement overhead. `--warm-cache <previous-run>/cache`
-reuses that cache; without it both DXVK and Mesa receive a new empty cache directory.
-Reused cache contents are recorded as unverified, not assumed fully warm.
+- `run.json` 记录二进制哈希、源码提交和工作区改动状态、架构、启动时间、设置、
+  相关环境、缓存状态、驱动和电源备注及进程结果。
+- `frames.csv` 记录共用 SDL 时间戳、帧间隔、CPU 绘制、呈现和回读耗时、截图标记、
+  尺寸及进程 RSS 峰值。Present 耗时测的是 CPU 时间，不能代表 GPU 时间。
+  RSS 是历史最高值，不能代表当前内存用量。
+- `events.log`、DXVK 日志及 `frame-<number>.bmp` 截图通过运行 ID、帧号和同一 SDL 时钟关联。
+  该时钟从 SDL 初始化时开始计时。
+- `summary.json` 记录间隔分布和卡顿行。常规间隔摘要排除启动阶段及含截图回读的间隔，
+  原始 CSV 仍保留这些记录。
 
-GPU timestamps, CPU call stacks, upload timing and synchronization attribution remain unknown
-in this initial check. For a detailed GPU investigation, capture the same executable under
-RenderDoc using the run's recorded command, directory and environment, then repeat without
-RenderDoc. Record the external trace filename and run ID. The local investigation below used
-RenderDoc 1.46; it is not a build dependency. A visual finding should record the observed defect, associated
-timing/resource evidence, suspected cause, proposed change and repeatable verification.
+默认的轻量运行不显示 DXVK HUD。`--detail detailed` 启用 HUD 的设备、计时、管线和编译器以及资源计数器。
+请与其他条件相同的轻量运行比较，采集循环本身也有测量开销。
+`--warm-cache <previous-run>/cache` 复用该缓存。省略时，DXVK 和 Mesa 都会得到全新的空缓存目录。
+复用的缓存内容记录为未经验证，不假定已充分预热。
 
-## Full-client captures and profiling
+此初步检查尚未确定 GPU 时间戳、CPU 调用栈、上传耗时及同步开销归因。
+若要深入调查 GPU，请使用运行记录里的命令、目录和环境，在 RenderDoc 下捕获同一可执行文件，
+再脱离 RenderDoc 重跑。记录外部跟踪文件名及运行 ID。下文的本地调查使用 RenderDoc 1.46，
+构建无需依赖它。记录画面问题时应包含观察到的缺陷、相关计时或资源证据、疑似原因、建议改动和可重复执行的验证步骤。
 
-`tools/linux/client.py` writes a separate `out/linux-vulkan-client-runs/<run-id>/` directory.
-Its `run.json` identifies the executable, source/build state, invocation, copied content,
-isolated profile location, cache and instrumentation settings, duration and exit reason.
-`client.log` contains startup and runtime diagnostics; `bf2_client_d3d9.log` records DXVK's
-selected device, driver and presentation parameters.
+<a id="full-client-captures-and-profiling"></a>
 
-The manifest snapshots allowlisted saved `VideoSettings` commands before and after each run,
-separately from requested dimensions and actual DXVK presenter evidence. Saved settings do not
-prove which settings were applied. Available sysfs power fields include AC/battery state, CPU
-governor, GPU policy and power caps with units; missing fields stay unknown. The launcher reads
-no account/password files. Graphics override configuration is identified by hashes, and cache
-file counts/sizes describe contents without asserting that every shader or pipeline is warm.
+## 完整客户端的截图与性能分析
 
-`hitches.log` uses the shared hitch tracer's steady clock, beginning at tracer initialization.
-Its `F` rows record frame intervals, in-game status and six main-loop wall-time sections
-(pre, update, script, objects, render and tail). `R`/`B` rows describe effect requests/builds;
-`N` rows correlate script labels and capture events. These are CPU wall durations, including
-waits; they are not GPU timings or sampled CPU stacks.
+`tools/linux/client.py` 为每次运行单独写入 `out/linux-vulkan-client-runs/<run-id>/` 目录。
+其中 `run.json` 记录可执行文件、源码及构建状态、调用方式、复制的内容、独立档案位置、缓存及插桩设置、
+持续时间与退出原因。`client.log` 包含启动和运行诊断，`bf2_client_d3d9.log` 记录 DXVK 所选设备、驱动与呈现参数。
 
-PNG files and `captures.jsonl` live under `captures/`. The capture record states the Present
-counter, label, success or failure and readback/encoding duration. `summary.json` excludes the
-first interval and capture intervals from its ordinary distribution while retaining all
-intervals over 50 ms. It does not remove startup transitions after the first frame or imply
-that a run measured steady-state gameplay. Human observations should cite the run ID and
-capture filename. A timed diagnostic exit, normal quit and user interruption are distinct
-fields in `run.json`.
+清单在每次运行前后为允许列表内已保存的 `VideoSettings` 命令生成快照，
+与请求的尺寸和 DXVK 呈现器的实际证据分开记录。已保存的设置不能证明哪些设置真正生效。
+可用的 sysfs 电源字段包括交流供电或电池状态、CPU 调频策略、GPU 策略及带单位的功率上限。
+缺失的字段仍记为未知。启动器不读取账号或密码文件。图形覆盖配置通过哈希识别。
+缓存文件数量和大小只描述内容，不保证每个着色器或管线均已预热。
+
+`hitches.log` 使用共用卡顿跟踪器的单调时钟，从跟踪器初始化时开始计时。
+`F` 行记录帧间隔、是否处于游戏内及主循环六个阶段的实际经过时间
+（pre、update、script、objects、render 和 tail）。`R`/`B` 行描述特效请求和构建，
+`N` 行关联脚本标签和截图事件。这里记录的是 CPU 侧包含等待的实际耗时，不能代表 GPU 计时或 CPU 采样栈。
+
+PNG 文件和 `captures.jsonl` 位于 `captures/` 下。截图记录包含 Present 计数、标签、成败及回读和编码耗时。
+`summary.json` 的常规分布排除首个间隔和截图间隔，同时保留所有超过 50 ms 的间隔。
+它不会排除首帧之后的启动过渡过程，也不能据此认定运行测到的是稳定游戏阶段。
+人工观察应注明运行 ID 和截图文件名。`run.json` 用不同字段区分定时诊断退出、正常退出和用户中断。
+
+<a id="linux-arm64"></a>
 
 ## Linux ARM64
 
-The graphics boundary has no x86 calling-convention or pointer-width assumptions; it requires
-a 64-bit Linux toolchain and checks native D3D layouts. On Linux ARM64 use the same configure
-command with ARM64-built SDL3 and DXVK Native. The downloaded Steam Runtime DXVK binary is
-x86-64 and must not be reused on ARM64. For a source build, the pinned DXVK release exposes
-`native_sdl3`, `native_sdl2`, `native_glfw` and the `enable_d3d*` Meson options; see its
-[build definition](https://github.com/doitsujin/dxvk/blob/v3.1.1/meson.build) and
-[options](https://github.com/doitsujin/dxvk/blob/v3.1.1/meson_options.txt).
+图形边界不预设 x86 调用约定或指针宽度。它需要 64 位 Linux 工具链，并检查原生 D3D 布局。
+在 Linux ARM64 上采用相同的配置命令，搭配针对 ARM64 构建的 SDL3 及 DXVK Native。
+下载的 Steam Runtime DXVK 二进制文件为 x86-64 版本，不得在 ARM64 上复用。
+若从源码构建，固定版本的 DXVK 提供 `native_sdl3`、`native_sdl2`、`native_glfw` 和 `enable_d3d*`
+等 Meson 选项，见其[构建定义](https://github.com/doitsujin/dxvk/blob/v3.1.1/meson.build)
+与[选项](https://github.com/doitsujin/dxvk/blob/v3.1.1/meson_options.txt)。
 
-Linux client images select the existing numeric adapters with `BF2_NATIVE_X87`. Linux ARM64's
-binary128 `long double` selects software 80-bit arithmetic, as Apple ARM64's binary64 does;
-using the host type directly would change intermediate rounding. Native/software x87
-differential and BitStream boundary checks pass on x86-64, including format-selection checks
-for both binary64 and binary128. The binary128 constructor now converts directly into software
-x87 precision instead of first narrowing to `double`. GCC 14 AArch64 binaries running under
-QEMU passed 33,344 GCC reference conversions across all four rounding modes, direct conversion
-boundaries, numeric/BitStream checks and the native saved-dispatch/vtable fixtures. These are
-focused cross-build and emulation results. No full ARM64 client/dependency bundle, physical
-ARM64 graphics runtime or gameplay has been validated. Reusing macOS ARM64 code does not prove Linux ELF loading, plugin ABI,
-graphics-driver behavior or gameplay. Do not describe this checkpoint as tested ARM64 support.
+Linux 客户端映像通过 `BF2_NATIVE_X87` 选择现有数值适配器。
+Linux ARM64 的 binary128 `long double` 和 Apple ARM64 的 binary64 一样，选用软件实现的 80 位运算。
+直接使用宿主类型会改变中间结果的舍入。原生与软件 x87 差分检查和 BitStream 边界检查已在 x86-64 上通过，
+包括对 binary64 和 binary128 的格式选择检查。
+binary128 构造函数现在直接转为软件 x87 精度，省去先缩窄到 `double` 的步骤。
+GCC 14 构建的 AArch64 二进制文件在 QEMU 下通过了涵盖全部四种舍入模式的 33,344 项 GCC 参考转换、
+直接转换边界、数值和 BitStream 检查以及原生已保存分派和虚函数表夹具。
+这些只是特定交叉构建与模拟运行的结果。尚未验证完整的 ARM64 客户端和依赖包、
+实体 ARM64 图形运行环境或游戏体验。复用 macOS ARM64 代码无法证明 Linux ELF 加载、
+插件 ABI、图形驱动行为或游戏体验符合要求。请勿将此阶段描述为已验证支持 ARM64。
 
-## Validation record
+<a id="validation-record"></a>
 
-Validation on Linux x86-64 with GCC 14.2 (full client) and GCC 16.2 (standalone checks/server):
+## 验证记录
 
-- C++14 strict link of `bf2_linux_presentation` and `bf2_linux_forward_contract`: passed,
-  both standalone and through the root CMake option.
-- Generated native source consistency and SDK ownership/forwarding checks: passed.
-- Isolated `linux-x64` build of `bf2`, native `libaidll.so`, `libdice_py.so` and
-  `dice_py_check`, with `BF2_LINUX_STATIC_RUNTIME=OFF`: passed. The Python check ran
-  successfully (40 builtins, pointer roundtrip, zlib and ephemeral loopback UDP).
-- Python syntax, capture-summary percentile checks and `git diff --check`: passed.
-- Full native `bf2_client` strict link: passed. Of 32 integrated Linux CTests, 31 passed and
-  the binary128-only conversion check correctly skipped on x86-64. These cover
-  ABI dispatch, plugin isolation, forwarding, effects, D3DX, host/script input, audio lifecycle
-  and refusal paths, protected profiles, mixed-case asset archives, launcher lifecycle and
-  native/software numeric boundaries, runtime image geometry, cursor visibility and audited
-  shader reuse/fallbacks, AA probe assembly goldens and packed effect colors. The binary128 check passed
-  separately under AArch64 QEMU.
-- Real-device D3DX checks passed for managed/default textures, cube/volume mip transfers, BC1,
-  multisample resolve, PNG/JPEG roundtrips, render-to-surface, mesh normals and line pixels.
-- Existing numerical suites with the Linux native selection passed: 1,120,088 native and
-  1,120,088 software-x87 checks; 651 portable checks per mode; 11 BitStream boundary checks
-  per mode. These ran on x86-64 and do not establish ARM64 execution.
-- Audio validation decoded the 3,396-frame menu movie and compared output with FFmpeg; movie
-  audio comparison reached 135 dB SNR. Lifecycle/failure tests also passed under AddressSanitizer.
-  Both menu movies' frames 1, 30 and 100 matched FFmpeg's decoded YUV exactly and produced
-  varied grayscale RGB images. Direct Bink file opens now share the Linux case-insensitive
-  path resolver, fixing skipped `Dice.bik`, `Legal.bik` and `Intro.bik`. The manual
-  `bf2_linux_bink_path_check` target passed normal and AddressSanitizer runs against a supplied
-  movie: case/separator variants decode identically; missing, ambiguous and invalid files fail.
-- Full-client run `20261115T230948Z-cec6bcc2` reached the welcome/menu draw loop and recorded
-  4,374 frames. Its 60-second diagnostic timer ended the run; exit 0 is not a normal-quit proof.
-- Separate clean-profile run `20261115T231801Z-63f7442c` captured the welcome screen and quit
-  through the shared script: 9.94 seconds, 552 frames, exit 0 without timeout. Its PNG is
-  `captures/present-00000514-menu-start.png`. Capture readback/encoding took 137.15 ms; frame
-  514 is excluded from the ordinary frame distribution. Median interval was 10.00 ms and
-  p99 12.98 ms. The run includes startup/movie transitions, with a 609.70 ms interval after
-  the first frame; this is not a steady-menu or gameplay benchmark. Peak process RSS was
-  255,284 KiB. Visual acceptance was pending at this stage.
-- Repeating startup with saved high-quality settings exposed an `FSQuadDrawer` technique
-  failure: the shared validator incorrectly required Metal output on Linux. It now requires
-  MSL only on Metal. A real-device regression fails against the preserved pre-fix archive and
-  passes after the fix, including fresh/cache/imported techniques, pixels and state restoration.
-- Saved-profile cold run `20261115T233839Z-6e4f153a` and reused-cache run
-  `20261115T233945Z-1816476f` both captured the login screen and quit normally. They recorded
-  21 compiled effects and 21 effect-cache hits respectively; the previous DXVK assertion did
-  not recur. Cold: 10.54 s, 552 frames, median 10.01 ms, p99 14.78 ms, peak RSS 290,464 KiB.
-  Reused: 9.53 s, 612 frames, median 10.00 ms, p99 13.91 ms, peak RSS 177,512 KiB. The largest
-  non-capture interval after the first frame fell from 600.84 ms to 98.66 ms. These short runs
-  include startup/movie transitions. Sysfs reported AC connected, CPU powersave, GPU auto and
-  15 W caps; GPU execution timings remain unknown. Human menu acceptance was pending at this stage.
-- Scripted offline-account selection in `20261115T234023Z-4ec01ca4` reached the main menu,
-  captured it and quit normally after 811 frames, but exposed a uniformly gray movie background.
-  The movie and other dynamically loaded images generated no geometry because the rectangle's
-  `m_new_shape` flag was uninitialized. The Linux caller now initializes it to false under the
-  issue-discussed intentional policy; the recovered constructor and other platforms are unchanged.
-  The production `loadMovie` regression fails before the fix and passes afterward. The existing
-  `swf-runtime-image-owner` lifetime boundary is retained.
-- Forwarded D3D textures do not share C++ RTTI identity with the engine-facing subset types.
-  D3DX helper type queries now use `GetType` and the public texture interfaces. This fixes default
-  mip generation for loaded menu DDS images. GPU regressions cover 2D fill, all cube faces,
-  volume filtering and generated BC3 DDS mips; actual copied `blank.png`/`playNow.png` assets
-  now load successfully.
-- Post-fix run `20261116T054851Z-2cc2d829` captured the movie background and loaded Play Now
-  image, then quit normally after 315 frames. It used `+restart 1` to skip intros and does not
-  validate movie audio. Its image is `captures/present-00000304-main-menu.png`. The normal
-  untimed review run `20261116T054930Z-fb43aa12` was opened for the owner, who reported that
-  the menu looked good but the normal and busy cursors were missing. Audio acceptance remains
-  pending. Earlier review prompts referred to windows that had already closed.
-- Cursor loading now resolves physical path casing before opening files. The menu requests
-  lowercase paths while the copied assets contain `FlashMenu/Cursor`; failed loads previously
-  caused each menu frame to hide the cursor, with mouse motion temporarily showing the system
-  pointer. A dummy-SDL regression fails before the fix and passes afterward for normal/busy
-  images, hotspots, Windows separators, visibility without motion, explicit hiding and restore.
-  This uses the existing issue-discussed Linux asset path policy. The owner confirmed that
-  the cursor is visible in `20261116T061149Z-384ff578`; busy animation was not separately reviewed.
-- In `20261116T054930Z-fb43aa12`, the owner selected Operation Clean Sweep and reached
-  "Optimizing shaders", geometries 62%. The process exited with status 1 after the native
-  compiler rejected `vsFullMRTtangent` in `skinnedmesh.fx` for excessive temporary registers;
-  the subsequent missing `DrawShadowMap` technique was fatal. It was not a launcher timeout.
-  The exact captured source, defines and includes compile with the original D3DX compiler
-  in an isolated offline Wine prefix. That comparison is compiler evidence only; Wine's D3D9
-  validator does not establish native Windows device validation. Native compiler allocation
-  failed because patch 0009 compared uninitialized bytes outside scalar constant values,
-  preventing reuse of identical relative matrix loads. Patch 0016 compares only declared
-  components at their scalar width, preserving bit distinctions such as signed zero and NaN
-  payloads. The failing two-bone shader drops from 33 temporary registers to 10; the one-bone
-  variant drops from 32 to 9. Both compile with their requested `vs_1_1` header. They still
-  exceed that legacy profile's instruction-slot limit, so compilation alone does not establish
-  strict D3D9 profile validity or working DXVK rendering. The run's 5,071 main-loop frame rows
-  precede map loading and do not measure the loading loop or gameplay.
-- With patch 0016, the complete failed request compiles to 116 shader records and 21 techniques.
-  The synthetic relative-load regression fails against the old compiler and passes with the fix.
-  DXVK readback also passes with asymmetric matrices and changed index pairs: BGR `(76,62,66)`
-  then `(69,55,57)`. This checks the arithmetic and actual device path, without claiming strict
-  legacy instruction-slot compliance.
-- Owner run `20261116T061149Z-384ff578` completed map loading, entered the game loop and later
-  quit normally: 315.30 seconds, 17,323 traced frames, peak RSS 924,436 KiB. The owner reported
-  a long shader-optimization pause and terrain transparency/geometry problems. Loading frame
-  2149 lasted 123.310 seconds, including 113.158 seconds in effect requests. Of 1,465 requests,
-  1,358 compiled synchronously; generated `rashaderbm` effects accounted for 94.408 seconds.
-  Request time includes capture, lookup, preprocessing, compilation, reflection and publication;
-  it is not pure compiler CPU time. Device shader creation took 0.286 seconds; GPU execution
-  and pipeline timings remain unknown. The changed compiler identity correctly made prior
-  effect-cache entries cold.
-- Reusing the unchanged build/cache in `20261116T062025Z-f4389a44` gave 1,441 cache hits and
-  42 cached refusals, zero compilations, and 1.081 seconds in effect requests. Startup plus
-  automatic map loading occupied the first 13.268-second frame. It then waited at Join Game
-  until the diagnostic timeout; that wait is not loading time. The cold run used manual menu
-  navigation and the warm run used `+restart 1` with command-line hosting, so their total
-  durations are not a controlled benchmark. Every cold-compiled effect key was a hit on reuse.
-- Renderer capture `20261116T062804Z-420677b0/captures/present-00003488-terrain-spawn.png`
-  shows a successful MEC Control Center spawn with missing/displaced ground and water visible
-  beneath it. The retail game under isolated Proton, with the same map/team/area and port 16697,
-  produces solid ground in `out/linux-wine-comparison/retail-game-control-center.png`. Camera
-  positions differ; these are diagnostic captures, not a matched pose or accepted visual baseline.
-  Pale foliage occurs in both views and is not independently established as a regression.
-  Reference installation/profile data were not modified. Subsequent diagnostic launches use
-  `+restart 1` at the owner's request; movie-audio acceptance still requires a normal launch.
-- A RenderDoc frame from `20261116T071445Z-7d7a1237` preserves the failing scene in
-  `out/linux-host-agent/renderdoc/captures/native_frame3189.rdc`. Representative terrain
-  vertices agree with the captured shader's position arithmetic within 0.0001221 clip units;
-  matching early/final pass vertices are bit-identical. At pixel `(850,360)`, terrain event
-  1544 writes color at depth 0.999711 but leaves stored depth at 1.0. Later sky event 1738
-  passes at depth 0.99999994 and replaces that color. The earlier terrain pass has no depth
-  attachment; the final terrain pass correctly requests no depth writes. The scratch color
-  target has one sample while the main color/depth surfaces have eight. DXVK 3.1.1
-  `D3D9DeviceEx::BindFramebuffer` omits a depth attachment with a different sample count.
-  Pixel history and before/after images are in
-  `out/linux-host-agent/renderdoc/pixel-history/`. Capture/replay timings are not load-time
-  or gameplay performance measurements. An isolated terrain-quality-1 run also reproduces
-  missing ground; the owner's saved quality-3 profile was preserved.
-- The native `D3DXAssembleShader` helper omitted the probe vertex shader's `DCL_POSITION0`
-  declaration. Original D3DX9_25 emits eight DWORDs, while the helper emitted five. The
-  probe therefore read an entirely black image and latched `disableMultisample=1` despite
-  the eight-sample device, selecting the incompatible scratch target. The helper now retains
-  the original declaration; recovered renderer and terrain code are unchanged. A focused
-  old/new DXVK draw/resolve/readback comparison changed from zero to 512,480 nonblack pixels,
-  including 2,398 partially covered edge pixels. The rebuilt client's real startup probe
-  produces the same histogram and keeps `disableMultisample=0`. The assembly golden fails
-  against the old helper and passes after the fix; shared Metal translation remains
-  byte-identical, though macOS runtime has not been tested. The general assembler frontier
-  remains. See issue #36, `out/linux-d3dx-agent/aa-oracle/` and
-  `out/linux-audio-agent/aa-probe/observations-fixed.json` for public-API oracle and runtime
-  evidence. Integrated eight-sample scene run `20261116T082959Z-ed287ee3` shows solid ground
-  in `captures/present-00003436-terrain-spawn.png` and exits normally after 39.35 seconds,
-  1,954 traced frames and peak RSS 834,532 KiB. The camera differs from the earlier captures;
-  this verifies the reproduced defect without granting the wider world-rendering milestone.
-  The correction is in `Code/BF2/Platform/Gfx/Metal/D3DXMath.cpp`; regression coverage is in
-  `Code/Tests/linux_d3dx/assembly.cpp` and the shared
-  `Code/Tests/macos_d3dx_helpers/main.cpp`, with Linux CMake check wiring updated.
-- Cold-compilation analysis found 2,810 shader jobs but 792 distinct trimmed inputs. All audited
-  full/trimmed outcomes and bytecode match with the current compiler. Generic trimming is unsafe:
-  it can remove side-effecting global initializers or hide errors in unused functions. Issue #36
-  therefore discusses an optional exact-input equivalence manifest guarded by a compiler
-  fingerprint and expected bytecode hash, independently of D3DX acceptance/refusal policy.
-  The bounded opt-in implementation and positive/negative regressions pass. The production
-  audit contains 2,809 exact-input rows; its compiler fingerprint remains unchanged when that
-  manifest is enabled, while the persistent cache identity changes.
-- Controlled loading comparison used the same input script and game arguments, including
-  `+restart 1`, automatic Operation Clean Sweep sp1/16 hosting on port 16697, a 1280x800 window,
-  quality 3 and saved 8-sample AA. Baseline/optimized profiles match within each cache condition.
-  Startup plus map loading to Join Game took 120.519 seconds baseline versus 48.715 seconds
-  optimized with empty effect/DXVK/Mesa caches: a 59.6% reduction in these individual runs.
-  Inclusive effect-request time fell from 106.909 to 36.169 seconds. The optimized run audited
-  2,810 jobs, compiled 792 trimmed inputs and reused 2,018, with zero fallback failures and
-  1,733,728 bytes retained. Warm runs took 12.114 and 12.045 seconds, with zero synchronous
-  compilations and about 0.726 seconds in effect requests. All four runs captured the loaded
-  Join Game screen and quit normally. Peak RSS was 891,780/849,312 KiB cold and
-  785,456/788,324 KiB warm for baseline/optimized respectively. Evidence and reproduction
-  details are in `out/linux-vulkan-load-benchmark/comparison.json`. These are single sequential
-  measurements, not statistical gameplay benchmarks. Filesystem cache and continuous thermals
-  were not controlled; recorded power settings were AC power, 15 W GPU cap and powersave CPU
-  governors. Both cold runs began with saved 3440x1440@99Hz; both warm runs used the game's
-  subsequent saved 1280x800@90Hz, with explicit 1280x800 windowed arguments in every run.
-  Reuse changes are in `Code/BF2/Platform/Gfx/Effect/NativeEquivalence.{h,cpp}` and
-  `Native.{h,cpp}`, `tools/linux/nativefx-equivalence.cpp`,
-  `Code/Tests/linux_fx/equivalence.cpp`, their CMake wiring and the explicit syntax gate.
-- The owner subsequently confirmed that Operation Clean Sweep loads and plays correctly,
-  with the terrain defect resolved. This is human acceptance of the observed local-map
-  playtest, not multiplayer reconnect, map-change or full platform certification.
-- Progress captures exposed a screenshot-only alpha defect. The same-frame built-in
-  `screen000.png` and `screen000.jpg` differ in viewers because PNG retained incidental
-  backbuffer alpha; transparent terrain-shaped regions revealed the viewer background.
-  The owner's SteamOS capture and side-by-side comparison distinguish this from visible
-  game geometry. Both Linux screenshot paths now stage opaque X8R8G8B8 pixels:
-  `Code/BF2/Platform/Linux/FrameCapture.cpp` for F12 and the Linux arm of
-  `Code/BF2/RendDX9/RendDX9Draw.cpp` for built-in Print Screen. General D3DX surface/texture
-  export still retains alpha. The built-in capture later became opaque on every platform (retail
-  fix "Screenshots are saved opaque instead of with the back buffer's alpha"). The manual
-  `bf2_linux_capture` target (enable `BF2_LINUX_CAPTURE_DEVICE_CHECK`) exercises actual
-  capture, resolve and PNG output with one and eight samples. Old code fails its alpha
-  check; fixed output preserves every resolved RGB byte and has no alpha channel, while
-  direct D3DX export retains the fixture's 2,304 nonopaque pixels. Logs are in
-  `out/linux-audio-agent/capture-{before-,}device.log`. Full-client run
-  `20261116T095644Z-66abcb55` also produced opaque RGB PNGs through both paths, then quit
-  normally after 46.67 seconds. This used a separate state directory and port 16698,
-  without controlling the owner's process or replacing its executable during testing.
-- The native console's background was fully transparent because
-  `Code/BF2/Platform/Gfx/Metal/Effect.cpp` converted its RGBA TextureFactor expression from
-  only the first component. Original D3DX9_25 state-manager callbacks publish 0xcc000000
-  for `(0,0,0,0.8)`. The native adapter now packs proven TextureFactor/FogColor float4 forms
-  using the original clamping and binary32 rounding behavior. Scalar conversions and
-  compiler/cache identities are unchanged. Eight original color cases and twelve byte-boundary
-  cases pass through the real native effect callback path in
-  `Code/Tests/linux_fx/packed_colors.cpp`; the previous adapter fails. A broader 765-case
-  original-runtime boundary audit establishes the single-precision arithmetic, as discussed
-  in issue #36. The corrected scalar control is exactly representable in the existing
-  float preshader; arbitrary large-integer preshader fidelity is outside this change.
-  The isolated retail run on port 16698 shows a pale translucent, full-width 244-pixel panel
-  with black text in `out/linux-wine-console-comparison/retail-console-{empty,query}.png`.
-  Native run `20261116T095842Z-69521258` matches that panel appearance and displays the
-  `renderer.drawfps` query and its result in `captures/present-00003628-console-query.png`.
-  The scene poses differ, so this is a console appearance comparison, not a pixel-matched
-  world-rendering baseline. Both screenshot paths produced RGB PNGs without alpha in this
-  run, which exited normally after 46.48 seconds and 2,326 frames (peak RSS 801,636 KiB).
-  Native font, dimensions and recovered console drawing order are unchanged. The tested
-  executable SHA256 is `41bd9231d53cc44934d2689d65e93603a2e9906bc091fc8393e186f1eba65701`;
-  it is retained at `out/linux-vulkan-review-client/bf2_client` as the pre-quit-fix baseline.
-- The owner's earlier run `20261116T083217Z-b702db9c` lasted 4,612.10 seconds (about
-  77 minutes), returned to the menu, then exited with SIGSEGV during renderer shutdown.
-  The saved stack reaches `rendererReleaseD3DDevice()`; core storage is inaccessible,
-  so the precise object state in that incident is unavailable. The old executable and
-  companion libraries are retained under
-  `out/linux-vulkan-owner-session-20261116T083217Z-b702db9c/`, and the saved stack and
-  analysis are in `out/linux-host-agent/owner773118-{coredump-info.txt,shutdown.md}`.
-  Earlier short runs used script/window quit, which bypasses renderer teardown; their
-  exit status does not validate the game's QUIT path.
-- Adopted the saved-depth-surface release from [PR #37](https://github.com/kr4uzi/OpenBF2/pull/37),
-  merge `1c1bc384511e5b5d8409201e308ec13202b88afa`, following the intentional fix discussed
-  in [issue #35](https://github.com/kr4uzi/OpenBF2/issues/35#issuecomment-6899384399).
-  `Code/BF2/RendDX9/BF2Render.cpp` now releases the reference returned by
-  `GetDepthStencilSurface` after restoring it. This is `[CHOSEN, not recovered]`, not a new
-  reconstruction claim; ordering, repeated AA queries, interfaces and layouts are unchanged.
-  The forwarding reference model and final device-release diagnostics remain unchanged.
-  The shared omission retained one surface reference per multisampled frame; on DXVK the
-  externally referenced surface keeps the device alive without adding a new device reference
-  on every frame. `Code/Tests/linux_d3dx/device.cpp` now checks the public-device consequence:
-  three balanced eight-sample brackets keep device references at 1 and final Release returns 0;
-  the omission control leaves 2 device references and final Release returns 1, then cleans up
-  its retained surfaces. The manual GPU suite passed (`out/linux-audio-agent/overlay-device.log`).
-  The native client also compiled and strictly linked successfully.
-- Actual game-menu QUIT checks used Operation Clean Sweep, 800x600 windowed, saved eight-sample
-  antialiasing, isolated profiles, copied content and port 16698. Both scripts drive the existing
-  input interpreter and click YES; neither uses the script `quit` command. The baseline
-  `20261116T103428Z-e5ec390b` reproduced SIGSEGV during renderer shutdown after 75.87 seconds.
-  With the fix, quitting in-map (`20261116T103556Z-732999f4`, 32.21 seconds, 1,331 frames) and
-  disconnecting to the main menu before quitting (`20261116T103711Z-2b9f49be`, 41.34 seconds,
-  2,506 frames) both exited 0 and completed renderer deinitialization without timeout or
-  interruption. Scripts are `out/linux-quit-{in-map,after-map}.input`; screenshots and logs
-  are in those run directories. Durations are not a performance comparison: caches differed.
-  Two preceding Xvfb attempts ended with display I/O errors before gameplay, so acceptance
-  uses the real desktop's non-focusable scripted windows. The owner's concurrent port-16697
-  playtest was not controlled or stopped; that pre-fix run (`20261116T102919Z-d048449a`)
-  independently ended at the same renderer-shutdown point with SIGSEGV after 184.08 seconds.
-  The validated executable SHA256 is
-  `ae7afd810753c7ad628de3659b341640ae936d53c8640f22c2c63441c5f8dc6f`, installed atomically at
-  `out/linux-vulkan-client/bin_linux/bf2_client` for subsequent launches; the earlier binary
-  remains available for comparison. These checks establish both short quit paths;
-  the 77-minute session has not been repeated with the fix, and Windows/macOS were not rebuilt.
-- Windows generator and test-fixture output compared with the pre-change generator:
-  identical. The checked-in Windows generated files were already stale relative to the
-  current subset headers; they were not regenerated in this change.
-- Manual graphics run `20261115T190846Z-8a55db9f`: exit 0, three saved BMPs, owner reported
-  "All looked correct" for window, colors, resize/fullscreen, focus and screenshots.
-  The cold-cache light capture contains 4,168 frames over 42.64 seconds on RADV VANGOGH
-  26.2.5. Median interval: 10.00 ms; p99: 11.25 ms. Its one interval over 50 ms is
-  773.62 ms at startup (frame 2), predominantly in the preceding Present call. Peak process
-  RSS: 126,772 KiB. This is presentation-test timing, not a game performance result;
-  power settings and GPU timing remain unknown, and no warm-cache comparison was made.
-- Not run: MSVC x86 full syntax/all-TU gates, MSVC x64 strict link, macOS build,
-  full Linux ARM64 build/runtime, complete world-scene review, multiplayer/reconnect/map-change
-  tests or longer stability tests after the quit fix.
+以下验证在 Linux x86-64 上进行，完整客户端使用 GCC 14.2，独立检查和服务器使用 GCC 16.2。
 
-Changes cover the D3D9 subset and generated DXVK forwarding boundary; portable D3DX/effects;
-SDL window/input and shared scripts/captures; ELF plugin isolation; audio/video, Python and AI
-assembly; physical asset paths and protected profiles; Linux selection of existing numeric
-adapters and direct binary128 conversion; and opt-in build, dependency, launcher and test tools.
-No recovery frontier has been retired; the dependency loader and unsupported resource
-dispatch still fail loudly. Human acceptance covers the standalone window and observed
-Operation Clean Sweep local gameplay; broader gameplay and platform validation remain open.
+- `bf2_linux_presentation` 与 `bf2_linux_forward_contract` 的 C++14 严格链接通过，
+  单独构建和使用根项目 CMake 选项均成功。
+- 生成的原生源码一致性检查及 SDK 所有权和转发检查通过。
+- 在 `BF2_LINUX_STATIC_RUNTIME=OFF` 下，`bf2`、原生 `libaidll.so`、`libdice_py.so` 及
+  `dice_py_check` 的独立 `linux-x64` 构建通过。Python 检查运行成功，覆盖 40 个内置项、指针往返、
+  zlib 和临时端口上的本机环回 UDP。
+- Python 语法、采集摘要百分位数检查和 `git diff --check` 均通过。
+- 原生完整 `bf2_client` 严格链接通过。32 项 Linux 集成 CTest 中 31 项通过，
+  仅适用于 binary128 的转换检查在 x86-64 上按预期跳过。
+  覆盖范围包括 ABI 分派、插件隔离、转发、特效、D3DX、宿主与脚本输入、音频生命周期与拒绝路径、
+  受保护的配置档案、混合大小写资源归档、启动器生命周期、原生与软件数值边界、运行时图像几何、
+  光标可见性、经审计的着色器复用与回退、抗锯齿探测汇编基准和打包的特效颜色。
+  binary128 检查已在 AArch64 QEMU 下单独通过。
+- 真机 D3DX 检查通过，覆盖托管和默认纹理、立方体和体纹理的多级渐远层传输、BC1、
+  多重采样解析、PNG/JPEG 往返、渲染到表面、网格法线及线条像素。
+- 现有数值套件使用 Linux 原生选择后通过，含原生及软件 x87 各 1,120,088 项检查，
+  每种模式各 651 项可移植检查和 11 项 BitStream 边界检查。
+  这些检查在 x86-64 上运行，无法证明 ARM64 的执行情况。
+- 音频验证解码了共 3,396 帧的菜单影片，并将输出与 FFmpeg 比较，影片音频信噪比达到 135 dB。
+  生命周期和失败测试在 AddressSanitizer 下也通过。两部菜单影片的第 1、30 和 100 帧都与
+  FFmpeg 解码的 YUV 完全一致，并生成了具有灰度变化的 RGB 图像。直接打开 Bink 文件现已共用 Linux
+  不区分大小写的路径解析器，修复了跳过 `Dice.bik`、`Legal.bik` 和 `Intro.bik` 的问题。
+  手动目标 `bf2_linux_bink_path_check` 针对所提供影片的常规运行及 AddressSanitizer 运行均通过。
+  不同大小写和分隔符形式解码结果相同，文件缺失、存在歧义或无效时均失败。
+- 完整客户端运行 `20261115T230948Z-cec6bcc2` 到达欢迎页与菜单绘制循环，记录 4,374 帧。
+  60 秒诊断定时器结束了该次运行，退出码 0 无法证明正常退出。
+- 另一次使用干净档案的运行 `20261115T231801Z-63f7442c` 截取欢迎画面，并通过共用脚本退出。
+  耗时 9.94 秒，共 552 帧，退出码为 0，未超时。PNG 为 `captures/present-00000514-menu-start.png`。
+  截图回读和编码耗时 137.15 ms，第 514 帧不计入常规帧分布。帧间隔中位数为 10.00 ms，p99 为 12.98 ms。
+  运行包含启动和影片过渡，首帧后的间隔达 609.70 ms，不能作为菜单稳定阶段或游玩的基准。
+  进程 RSS 峰值为 255,284 KiB。此阶段尚待目视验收。
+- 使用已保存的高画质设置重复启动后发现 `FSQuadDrawer` 技法失败。
+  共用验证器在 Linux 上错误要求 Metal 输出，现改为仅在 Metal 上要求 MSL。
+  真机回归检查在保留的修复前归档上失败，修复后通过，覆盖新建、缓存和导入的技法、像素及状态恢复。
+- 使用已保存档案的冷启动 `20261115T233839Z-6e4f153a` 及复用缓存的运行
+  `20261115T233945Z-1816476f` 都截取登录画面并正常退出。前者编译 21 个特效，后者特效缓存命中 21 次，
+  先前 DXVK 断言未复现。冷启动耗时 10.54 s，共 552 帧，中位数 10.01 ms，p99 为 14.78 ms，
+  RSS 峰值 290,464 KiB。复用缓存耗时 9.53 s，共 612 帧，中位数 10.00 ms，p99 为 13.91 ms，
+  RSS 峰值 177,512 KiB。首帧后不含截图的最大间隔从 600.84 ms 降至 98.66 ms。
+  这两次短时运行含启动及影片过渡。sysfs 报告交流电已接入，CPU 为 powersave，GPU 为 auto，
+  功率上限 15 W。GPU 执行时间仍未知。此阶段尚待人工验收菜单。
+- `20261115T234023Z-4ec01ca4` 通过脚本选择离线账号，进入主菜单并截图，811 帧后正常退出，
+  但发现影片背景为整片灰色。矩形的 `m_new_shape` 标记未初始化，导致影片和其他动态加载图像未生成几何数据。
+  Linux 调用方现按议题讨论过的策略将其初始化为 false，已还原的构造函数及其他平台保持不变。
+  正式 `loadMovie` 回归检查在修复前失败，修复后通过。保留已有的 `swf-runtime-image-owner` 生命周期边界。
+- 转发的 D3D 纹理与面向引擎的子集类型不共享 C++ RTTI 类型标识。
+  D3DX 辅助函数查询类型时现使用 `GetType` 和公开纹理接口，修复了菜单 DDS 图像加载后的默认多级渐远纹理生成。
+  GPU 回归检查覆盖 2D 填充、立方体全部面、体纹理过滤和生成的 BC3 DDS 多级渐远纹理。
+  实际复制的 `blank.png`/`playNow.png` 资源现在可成功加载。
+- 修复后运行 `20261116T054851Z-2cc2d829` 截取了影片背景及加载好的 Play Now 图像，
+  在 315 帧后正常退出。此次以 `+restart 1` 跳过片头，未验证影片音频。
+  图像为 `captures/present-00000304-main-menu.png`。随后为所有者打开了不限时的正常审查运行
+  `20261116T054930Z-fb43aa12`。所有者反馈菜单外观不错，但普通和忙碌光标都没显示。
+  音频仍待验收。此前审查提示指向的窗口当时已经关闭。
+- 加载光标时，现在会先解析磁盘上的实际路径大小写，再打开文件。
+  菜单请求小写路径，而复制的资源含 `FlashMenu/Cursor`。此前加载失败导致菜单每帧都隐藏光标，
+  移动鼠标则会短暂显示系统指针。使用 SDL 虚拟后端的回归检查在修复前失败，修复后通过，
+  覆盖普通及忙碌图像、热点、Windows 分隔符、不移动时的可见性、显式隐藏及恢复。
+  此改动采用议题中已讨论的 Linux 资源路径策略。
+  所有者在 `20261116T061149Z-384ff578` 中确认光标可见，忙碌动画未单独审查。
+- 在 `20261116T054930Z-fb43aa12` 中，所有者选择 Operation Clean Sweep，
+  进度到达“Optimizing shaders”，几何体 62%。原生编译器因临时寄存器过多拒绝 `skinnedmesh.fx` 中的
+  `vsFullMRTtangent`，随后缺失 `DrawShadowMap` 技法引发致命错误，进程以状态码 1 退出。
+  启动器没有超时。在隔离的离线 Wine 前缀下，使用原版 D3DX 编译器可编译捕获的完全相同的源码、
+  宏定义和包含文件。该比较只提供编译器证据，Wine 的 D3D9 验证器无法证明原生 Windows 设备会验证通过。
+  原生编译器分配失败是由于补丁 0009 比较了标量常量值范围外的未初始化字节，使相同的矩阵相对加载无法复用。
+  补丁 0016 只按标量宽度比较已声明的分量，保留带符号零和 NaN 载荷等位级差异。
+  原先失败的双骨骼着色器所需临时寄存器从 33 个降到 10 个，单骨骼变体从 32 个降至 9 个。
+  两者都能用请求的 `vs_1_1` 头编译，但仍超出该旧规范的指令槽上限。
+  仅凭编译无法证明严格符合 D3D9 规范或能在 DXVK 上正常渲染。
+  此次运行的 5,071 条主循环帧记录都出现在加载地图前，未测量加载循环或游戏过程。
+- 应用补丁 0016 后，先前失败的完整请求能编译出 116 条着色器记录及 21 个技法。
+  合成的相对加载回归检查在旧编译器上失败，修复后通过。
+  使用非对称矩阵及改变的索引对时，DXVK 回读也通过，BGR 依次为 `(76,62,66)` 和 `(69,55,57)`。
+  这验证了算术运算与真实设备路径，未声称严格符合旧版指令槽限制。
+- 所有者运行 `20261116T061149Z-384ff578` 完成地图加载，进入游戏循环，随后正常退出。
+  共 315.30 秒，跟踪 17,323 帧，RSS 峰值 924,436 KiB。
+  所有者反馈着色器优化期间长时间停顿，并发现地形透明和几何问题。
+  加载帧 2149 持续 123.310 秒，其中特效请求用时 113.158 秒。
+  1,465 个请求中有 1,358 个同步编译，生成的 `rashaderbm` 特效占 94.408 秒。
+  请求时间包括捕获、查找、预处理、编译、反射和发布，不能视作纯编译器 CPU 时间。
+  设备着色器创建耗时 0.286 秒。GPU 执行和管线耗时仍未知。
+  编译器标识更改后，先前的特效缓存项按预期失效。
+- `20261116T062025Z-f4389a44` 复用未变的构建及缓存，命中缓存 1,441 次，命中已缓存的拒绝 42 次，
+  编译次数为零，特效请求耗时 1.081 秒。启动及自动加载地图占据首帧的 13.268 秒，
+  随后在 Join Game 处等待，直到诊断超时。这段等待不计入加载时间。
+  冷启动时手动操作菜单，热启动时用 `+restart 1` 和命令行开服，两次总时长无法作受控基准比较。
+  冷启动编译的每个特效键在复用时都命中。
+- 渲染器截图 `20261116T062804Z-420677b0/captures/present-00003488-terrain-spawn.png`
+  显示玩家在 MEC Control Center 成功出生，但地面缺失或错位，可见下方水面。
+  在隔离的 Proton 环境中以相同地图、队伍、区域和端口 16697 运行原版游戏，
+  `out/linux-wine-comparison/retail-game-control-center.png` 显示地面完整。
+  相机位置不同，这些截图只能用于诊断，尚未匹配视角或验收为视觉基准。
+  两个画面都有偏白的植被，尚未独立证实是回归问题。
+  参考安装及档案数据未经修改。后续诊断启动依所有者要求使用 `+restart 1`，
+  影片音频验收仍需正常启动。
+- `20261116T071445Z-7d7a1237` 的 RenderDoc 帧将问题场景保存在
+  `out/linux-host-agent/renderdoc/captures/native_frame3189.rdc`。
+  代表性地形顶点与捕获着色器的位置计算结果相差不超过 0.0001221 个裁剪空间单位。
+  早期及最终渲染阶段对应顶点逐位相同。像素 `(850,360)` 处，地形事件 1544 在深度 0.999711 写入颜色，
+  但存储的深度仍为 1.0。随后天空事件 1738 在深度 0.99999994 通过测试，替换了该颜色。
+  早期地形渲染阶段没有深度附件，最终地形渲染阶段按预期请求关闭深度写入。
+  临时颜色目标只有一个采样，主颜色和深度表面均为八个采样。
+  DXVK 3.1.1 的 `D3D9DeviceEx::BindFramebuffer` 会省略采样数不同的深度附件。
+  像素历史及前后图像见 `out/linux-host-agent/renderdoc/pixel-history/`。
+  捕获及重放耗时不能代表加载时间或游戏性能。单独使用地形质量 1 运行时也复现了地面缺失，
+  所有者保存的质量 3 档案保持不变。
+- 原生 `D3DXAssembleShader` 辅助函数遗漏了探测顶点着色器的 `DCL_POSITION0` 声明。
+  原版 D3DX9_25 输出八个 DWORD，该函数只输出五个。探测因此读到全黑图像，
+  即使设备有八个采样也锁定 `disableMultisample=1`，从而选用了不兼容的临时目标。
+  该函数现已保留原声明，已还原的渲染器和地形代码保持不变。
+  针对新旧实现进行 DXVK 绘制、解析与回读比较后，非黑像素从零变为 512,480 个，
+  其中 2,398 个是部分覆盖的边缘像素。重建客户端在实际启动时探测得到相同直方图，并保持 `disableMultisample=0`。
+  汇编基准检查在旧函数上失败，修复后通过。共用 Metal 转译结果仍逐字节相同，尚未测试 macOS 运行时。
+  通用汇编器边界仍然存在。公开 API 基准和运行时证据见议题 #36、`out/linux-d3dx-agent/aa-oracle/`
+  及 `out/linux-audio-agent/aa-probe/observations-fixed.json`。
+  集成的八重采样场景运行 `20261116T082959Z-ed287ee3` 在
+  `captures/present-00003436-terrain-spawn.png` 中显示完整地面，39.35 秒后正常退出，
+  跟踪 1,954 帧，RSS 峰值 834,532 KiB。相机与之前截图不同。
+  这验证了已复现的缺陷，尚不足以验收范围更大的世界渲染里程碑。
+  修正在 `Code/BF2/Platform/Gfx/Metal/D3DXMath.cpp`，回归检查位于
+  `Code/Tests/linux_d3dx/assembly.cpp` 及共用的 `Code/Tests/macos_d3dx_helpers/main.cpp`，
+  Linux CMake 检查也已相应更新。
+- 冷编译分析发现有 2,810 个着色器任务，但裁剪后的不同输入只有 792 份。
+  使用当前编译器时，所有经审计的完整与裁剪输入的结果及字节码均一致。
+  通用裁剪并不安全，可能删除有副作用的全局初始化器，或掩盖未使用函数中的错误。
+  因此议题 #36 讨论了可选的精确输入等价性清单，通过编译器指纹和预期字节码哈希加以约束，
+  独立于 D3DX 接受或拒绝策略。带上限、需显式启用的实现及正反回归检查均通过。
+  正式审计含 2,809 条精确输入记录。启用该清单时编译器指纹不变，持久缓存标识会改变。
+- 受控加载比较采用相同的输入脚本和游戏参数，包括 `+restart 1`、在端口 16697 自动开设
+  Operation Clean Sweep sp1/16、1280x800 窗口、质量 3 及已保存的八重采样抗锯齿。
+  每种缓存条件下，基准与优化版本的配置档案相匹配。清空特效、DXVK 和 Mesa 缓存后，
+  从启动到地图加载至 Join Game，基准版耗时 120.519 秒，优化版耗时 48.715 秒，
+  这两次独立运行的用时减少了 59.6%。特效请求总耗时从 106.909 秒降至 36.169 秒。
+  优化版审计了 2,810 个任务，编译 792 个裁剪输入，复用 2,018 个，回退失败为零，保留 1,733,728 字节。
+  热启动耗时分别为 12.114 秒和 12.045 秒，同步编译次数均为零，特效请求耗时约 0.726 秒。
+  四次运行都截取了加载完成的 Join Game 画面并正常退出。
+  基准版和优化版的峰值 RSS 在冷启动时分别为 891,780/849,312 KiB，热启动时为 785,456/788,324 KiB。
+  证据和复现细节见 `out/linux-vulkan-load-benchmark/comparison.json`。
+  这些是按顺序各测一次的结果，不足以构成统计意义上的游戏基准。
+  未控制文件系统缓存和持续运行期间的温度。记录的电源设置为交流供电、GPU 上限 15 W、CPU 调频策略 powersave。
+  两次冷启动的初始保存设置均为 3440x1440@99Hz，两次热启动均用游戏随后保存的 1280x800@90Hz。
+  每次都显式传入 1280x800 窗口参数。
+  复用相关改动位于 `Code/BF2/Platform/Gfx/Effect/NativeEquivalence.{h,cpp}`、
+  `Native.{h,cpp}`、`tools/linux/nativefx-equivalence.cpp`、`Code/Tests/linux_fx/equivalence.cpp`、
+  相应 CMake 配置和显式语法检查中。
+- 所有者随后确认 Operation Clean Sweep 可正常加载和游玩，地形缺陷已经解决。
+  人工验收只涵盖实际观察到的本地地图试玩，未覆盖多人重连、地图切换或整个平台的认证。
+- 进度截图暴露了只出现在截图中的 alpha 缺陷。同一帧的内置 `screen000.png` 与 `screen000.jpg`
+  在查看器中显示不同，因为 PNG 保留了后台缓冲区中附带的 alpha，地形形状的透明区域露出了查看器背景。
+  所有者的 SteamOS 截图和并排比较证实此现象有别于游戏中可见的几何问题。
+  两条 Linux 截图路径现都暂存不透明 X8R8G8B8 像素。
+  F12 使用 `Code/BF2/Platform/Linux/FrameCapture.cpp`，内置 Print Screen 使用
+  `Code/BF2/RendDX9/RendDX9Draw.cpp` 的 Linux 分支。常规 D3DX 表面或纹理导出仍保留 alpha。
+  后来所有平台的内置截图都改为不透明（原版修复“Screenshots are saved opaque instead of with the back buffer's alpha”）。
+  手动目标 `bf2_linux_capture`（启用 `BF2_LINUX_CAPTURE_DEVICE_CHECK`）在单采样和八重采样下执行实际截图、
+  解析和 PNG 输出。旧代码无法通过 alpha 检查。修复后的输出保留每个解析后的 RGB 字节，不含 alpha 通道，
+  而直接通过 D3DX 导出时仍保留夹具的 2,304 个非不透明像素。日志见
+  `out/linux-audio-agent/capture-{before-,}device.log`。
+  完整客户端运行 `20261116T095644Z-66abcb55` 也通过两条路径生成不透明 RGB PNG，并于 46.67 秒后正常退出。
+  该次使用独立状态目录和端口 16698，测试期间未控制所有者的进程，也未替换其可执行文件。
+- 原生控制台的背景完全透明，原因是 `Code/BF2/Platform/Gfx/Metal/Effect.cpp`
+  仅用第一个分量转换 RGBA TextureFactor 表达式。
+  对于 `(0,0,0,0.8)`，原版 D3DX9_25 的状态管理器回调会发布 0xcc000000。
+  原生适配器现按原版限幅和 binary32 舍入行为打包已证实的 TextureFactor/FogColor float4 形式。
+  标量转换及编译器与缓存标识不变。在 `Code/Tests/linux_fx/packed_colors.cpp` 中，
+  八个原版颜色用例和十二个字节边界用例均通过真实的原生特效回调路径，旧适配器则失败。
+  如议题 #36 所述，范围更广的 765 个原版运行时边界用例审计证实采用单精度算术。
+  修正后的标量对照值可用现有浮点预着色器精确表示，任意大整数的预着色器保真度不在此次改动范围内。
+  端口 16698 上的独立原版运行在 `out/linux-wine-console-comparison/retail-console-{empty,query}.png`
+  中显示了浅色半透明、全宽、244 像素高的黑字面板。原生运行 `20261116T095842Z-69521258`
+  的面板外观与之相符，在 `captures/present-00003628-console-query.png` 中可见 `renderer.drawfps` 查询及其结果。
+  两场景视角不同，只用于比较控制台外观，无法作为像素对齐的世界渲染基准。
+  该次运行的两条截图路径都生成无 alpha 的 RGB PNG，46.48 秒、2,326 帧后正常退出，RSS 峰值 801,636 KiB。
+  原生字体、尺寸和已还原的控制台绘制顺序不变。
+  受测可执行文件的 SHA256 为 `41bd9231d53cc44934d2689d65e93603a2e9906bc091fc8393e186f1eba65701`，
+  保存在 `out/linux-vulkan-review-client/bf2_client`，用作退出修复前的基准。
+- 所有者先前的运行 `20261116T083217Z-b702db9c` 持续 4,612.10 秒（约 77 分钟），
+  返回菜单后在关闭渲染器时因 SIGSEGV 退出。保存的调用栈到达 `rendererReleaseD3DDevice()`，
+  由于无法访问核心转储存储区，不能获取当时对象的精确状态。
+  旧可执行文件和配套库保留在 `out/linux-vulkan-owner-session-20261116T083217Z-b702db9c/`，
+  保存的调用栈和分析见 `out/linux-host-agent/owner773118-{coredump-info.txt,shutdown.md}`。
+  之前的短时运行使用脚本或窗口退出，绕过了渲染器拆卸，退出状态无法验证游戏的 QUIT 路径。
+- 按照[议题 #35](https://github.com/kr4uzi/OpenBF2/issues/35#issuecomment-6899384399) 讨论的有意修复，
+  采用 [PR #37](https://github.com/kr4uzi/OpenBF2/pull/37) 释放已保存深度表面的改动，
+  合并提交为 `1c1bc384511e5b5d8409201e308ec13202b88afa`。
+  `Code/BF2/RendDX9/BF2Render.cpp` 现在恢复深度表面后释放 `GetDepthStencilSurface` 返回的引用。
+  这是 `[CHOSEN, not recovered]`，未提出新的还原结论。执行顺序、重复抗锯齿查询、接口及布局保持不变，
+  转发层引用模型和最终设备释放诊断也保持不变。
+  共用代码中原有的遗漏使每个多重采样帧遗留一个表面引用。
+  在 DXVK 上，外部引用的表面让设备维持存活，但不会每帧新增一个设备引用。
+  `Code/Tests/linux_d3dx/device.cpp` 现在检查公开设备接口上可见的结果。
+  三轮配对完整的八重采样操作使设备引用数保持为 1，最终 Release 返回 0。
+  故意漏掉释放的对照组留有 2 个设备引用，最终 Release 返回 1，随后清理保留的表面。
+  手动 GPU 套件通过（`out/linux-audio-agent/overlay-device.log`），原生客户端编译和严格链接也成功。
+- 实际游戏菜单 QUIT 检查使用 Operation Clean Sweep、800x600 窗口、已保存的八重采样抗锯齿、
+  独立档案、复制内容及端口 16698。两份脚本均驱动现有输入解释器点击 YES，未使用脚本 `quit` 命令。
+  基准运行 `20261116T103428Z-e5ec390b` 在 75.87 秒后于渲染器关闭阶段复现 SIGSEGV。
+  修复后，在地图内退出（`20261116T103556Z-732999f4`，32.21 秒，1,331 帧）
+  以及先断开连接返回主菜单再退出（`20261116T103711Z-2b9f49be`，41.34 秒，2,506 帧）
+  均以 0 退出且完成渲染器反初始化，未超时或中断。脚本为 `out/linux-quit-{in-map,after-map}.input`，
+  截图和日志在相应运行目录中。缓存不同，无法用持续时间比较性能。
+  此前两次 Xvfb 尝试均在进入游戏前因显示 I/O 错误结束，因此验收采用真实桌面中不获取焦点的脚本控制窗口。
+  未控制或停止所有者同时在端口 16697 进行的试玩。该次修复前的运行（`20261116T102919Z-d048449a`）
+  在 184.08 秒后独立地在同一渲染器关闭位置因 SIGSEGV 而结束。
+  已验证的可执行文件 SHA256 为
+  `ae7afd810753c7ad628de3659b341640ae936d53c8640f22c2c63441c5f8dc6f`，
+  已原子安装到 `out/linux-vulkan-client/bin_linux/bf2_client` 供后续启动，先前的二进制文件仍保留供比对。
+  这些检查证实了两条短时退出路径。尚未在修复后重复 77 分钟的会话，也未重新构建 Windows/macOS。
+- 将 Windows 生成器和测试夹具输出与改动前生成器的输出比较，结果相同。
+  仓库中签入的 Windows 生成文件相对于当前子集头文件本就已过时，此次未重新生成。
+- 手动图形运行 `20261115T190846Z-8a55db9f` 以 0 退出，保存三张 BMP。
+  所有者对窗口、颜色、大小调整与全屏、焦点及截图反馈“一切看起来都正常”（“All looked correct”）。
+  在 RADV VANGOGH 26.2.5 上进行的冷缓存轻量采集持续 42.64 秒，共 4,168 帧。
+  帧间隔中位数 10.00 ms，p99 为 11.25 ms。唯一超过 50 ms 的间隔出现在启动时（第 2 帧），
+  为 773.62 ms，主要耗在前一次 Present 调用中。进程 RSS 峰值为 126,772 KiB。
+  此处仅测量呈现检查耗时，无法代表游戏性能。电源设置及 GPU 计时仍未知，也未进行热缓存比较。
+- 未运行 MSVC x86 完整语法和全编译单元检查、MSVC x64 严格链接、macOS 构建、
+  完整 Linux ARM64 构建和运行、完整世界场景审查、多人游戏、重连、地图切换测试，以及退出修复后的长期稳定性测试。
 
-Relevant retained boundaries include `macos-d3dx-assembler`, `macos-dds-mip-skip`,
-`macos-mesh-point-reps` and `macos-mesh-semantics` in the shared helper sources, the unsupported
-Bink RDFT/Bink2 decoder paths, and native editor process-tool stops. The new
-`linux-quality-calibration` marker keeps the conservative CPU-family multiplier explicit;
-automatic quality is not a calibrated Linux hardware benchmark. Linux system mixer controls
-remain unavailable. Voice codec quality changes are tested; PCM rate/frame-size changes require
-reopening devices. Physical controller behavior, Gaming Mode and audible menu acceptance remain
-unvalidated.
+改动涵盖 D3D9 子集和生成的 DXVK 转发边界、可移植 D3DX 和特效、SDL 窗口和输入、
+共用脚本与截图、ELF 插件隔离、音视频、Python 和 AI 组件装配、资源物理路径及受保护的配置档案、
+Linux 对已有数值适配器的选择和 binary128 直接转换，以及可按需启用的构建、依赖、启动器和测试工具。
+没有移除任何还原边界，依赖加载器和不受支持的资源分派仍会明确报错并失败。
+人工验收涵盖独立窗口及实际观察到的 Operation Clean Sweep 本地游玩，范围更广的游戏与平台验证仍待完成。
 
-| Milestone | Status and acceptance boundary |
+仍保留的相关边界包括共用辅助源码中的 `macos-d3dx-assembler`、`macos-dds-mip-skip`、
+`macos-mesh-point-reps` 与 `macos-mesh-semantics`，不受支持的 Bink RDFT/Bink2 解码路径，
+以及原生编辑器进程工具中的中止点。
+新增的 `linux-quality-calibration` 标记明确保留按 CPU 家族选取的保守倍率，
+自动画质判断尚未经 Linux 硬件基准校准。Linux 系统混音器控制仍不可用。
+语音编解码质量变更经过测试。更改 PCM 采样率或帧大小需要重新打开设备。
+实体手柄行为、游戏模式和菜单音效仍未验收。
+
+| 里程碑 | 状态及验收边界 |
 | --- | --- |
-| Window and presentation | Standalone boundary visually accepted by owner; full BF2 client links and creates its window. |
-| Menu | Owner reported good overall appearance and confirmed the corrected cursor. Complete visual/audio review remains pending. |
-| World rendering | Shader loading and terrain defects fixed; owner confirmed Operation Clean Sweep looks correct and plays. Console appearance compared with retail; screenshot-only alpha defect fixed. |
-| Playable client | Owner confirmed local-map gameplay. The shutdown crash reproduced before upstream PR #37's fix; both in-map and return-to-menu QUIT paths passed afterward. Multiplayer, reconnect, map changes and longer stability remain unvalidated. |
+| 窗口与呈现 | 所有者已目视验收独立边界，完整 BF2 客户端可链接并创建窗口。 |
+| 菜单 | 所有者反馈整体外观良好，并确认光标已修正。完整画面和音频审查仍待进行。 |
+| 世界渲染 | 已修复着色器加载及地形缺陷，所有者确认 Operation Clean Sweep 画面和游玩正常。控制台外观已与原版比较，已修复只影响截图的 alpha 缺陷。 |
+| 可玩客户端 | 所有者确认本地地图可玩。上游 PR #37 修复前复现了关闭时崩溃，修复后在地图内 QUIT 和返回菜单后 QUIT 都通过。多人游戏、重连、切换地图以及长期稳定性仍未验证。 |
 
-Continue the existing shared input-script interpreter and `mark NAME` / `goto NAME` workflow.
-Do not introduce another gameplay harness. Camera-before-chat recording, authoritative pose
-correlation, convergence checks and human-approved first replays remain planned work. No
-gameplay visual baselines have been created or accepted by this checkpoint.
+继续使用现有共用输入脚本解释器及 `mark NAME` / `goto NAME` 工作流。
+不要再引入另一套游戏测试框架。聊天前相机记录、权威姿态关联、收敛检查及需人工认可的首次重放仍在计划中。
+截至此阶段尚未创建或验收任何游戏画面基准。

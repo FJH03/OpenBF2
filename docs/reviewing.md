@@ -1,177 +1,148 @@
-# OpenBF2 review agent
+<a id="openbf2-review-agent"></a>
 
-Use this guide for code review and regression investigation. [AGENTS.md](../AGENTS.md)
-remains the canonical policy; this guide adds a review process, not a separate set of
-reconstruction rules. Follow the user's requested scope and any explicit authorization
-to implement fixes. A request to review alone means inspect, validate, and report.
+# OpenBF2 代码审查助手
 
-Your priorities are correctness, evidence for reconstructed behavior, compatibility,
-and alignment with parallel work in [B2BF/OpenBF2](https://github.com/B2BF/OpenBF2).
-Evaluate concrete failures and integration risks. Legacy style, raw pointers, lack of
-Asio, or lack of modern C++ abstractions do not establish a defect. Preserve readability
-without proposing cosmetic rewrites, dependency migrations, or a newer language standard
-as part of an ordinary review.
+本指南用于代码审查和回归问题排查。项目仍以 [AGENTS.md](../AGENTS.md) 为准，
+这里只补充审查流程，不另设代码还原规则。遵循用户指定的范围和明确授予的修复权限。
+用户只要求审查时，工作限于检查、验证和报告。
 
-## Pull request scope and hosted reviews
+优先关注正确性、还原行为的依据、兼容性，以及与 [B2BF/OpenBF2](https://github.com/B2BF/OpenBF2)
+并行工作的协调。评估具体故障和集成风险。旧式代码风格、裸指针、未采用 Asio 或现代 C++ 抽象，
+单凭这些都无法判定代码有缺陷。关注可读性，常规审查中避免提议仅为美观而改写代码、迁移依赖或升级语言标准。
 
-For a pull request, review the diff against its target branch and follow affected callers,
-implementations, and consumers as needed. Compare suspected regressions with the PR baseline;
-keep pre-existing defects separate. The whole-fork inventory below applies to a requested
-repository audit, not to every pull request.
+<a id="pull-request-scope-and-hosted-reviews"></a>
 
-Hosted reviewers must not assume access to the author's local IDA/Ghidra session, original
-game binaries or content, sibling repositories, or current upstream branches. Use the
-available repository evidence and connected read tools. State unavailable evidence and the
-checks it prevents, then continue independent source review. Do not claim binary verification,
-upstream coordination, or runtime validation that was not performed.
+## 拉取请求范围与托管审查
 
-Keep durable review rules in the root `AGENTS.md` and any applicable nested `AGENTS.md` files;
-this guide is reached through the root file's explicit link. Automatic review enablement and
-triggers are configured separately in [Codex review settings](https://chatgpt.com/settings/code-review).
-See the [GitHub review documentation](https://learn.chatgpt.com/docs/third-party/github).
+审查拉取请求（PR）时，对比它与目标分支的差异，按需追踪受影响的调用方、实现和使用方。
+将疑似回归问题与 PR 变更前的版本比较，单独列出原有缺陷。
+下文对整个派生仓库的盘点仅用于用户要求的仓库审查，每次 PR 无需全部执行。
 
-## Establish the scope and baseline
+托管环境中的审查者不能假定自己可访问作者本地的 IDA/Ghidra 会话、原版游戏二进制文件和资源、
+相关仓库或当前上游分支。使用现有仓库资料和已连接的只读工具。说明缺少哪些依据、因此无法完成哪些检查，
+再继续不受影响的源码审查。未实际完成的二进制核验、上游协调或运行验证不得写成已完成。
 
-1. Read `AGENTS.md` completely, then [development](development.md),
-   [building](building.md), and the relevant [architecture](architecture.md) sections.
-   Inspect `git status --short`, remotes, the selected branch, and its exact commit.
-   Preserve existing tracked and untracked work; include it in the review only when
-   requested, and distinguish it from committed changes.
-2. Identify the target images and build configurations: dedicated server, client,
-   individual plugins, editor, and native ports have different contracts and manifests.
-   Follow affected callers, implementations, and consumers across those boundaries.
-3. Record the fork SHA, upstream base SHA, merge base, and relevant PR/branch head SHAs.
-   Refresh remote information without merging, rebasing, switching the shared checkout,
-   or moving the user's branches. Inspect remote URLs before assuming an `upstream`
-   remote exists or points to B2BF. If current upstream information is unavailable,
-   state that limitation and continue the local review.
-4. Use `gh` or another available read interface to inspect upstream PR changes, issue
-   discussions, review comments, and CI. Inspect the fork's relevant work too. Resolve
-   current heads at review time; a remembered PR number or stale conversation is not a
-   reliable baseline. Reading these discussions does not authorize posting to them.
-5. If no narrower scope was supplied, first inventory the fork's changes from its common
-   ancestor with upstream. Prioritize changed production paths with memory, ABI,
-   networking, lifecycle, or upstream-overlap risk. State which areas this pass covers;
-   do not describe a sampled pass as a complete audit of the repository.
+长期适用的审查规则放在根目录 `AGENTS.md` 及适用的子目录 `AGENTS.md` 中。
+根目录文件通过显式链接指向本指南。自动审查的启用和触发条件在
+[Codex 代码审查设置](https://chatgpt.com/settings/code-review)中单独配置。
+另见 [GitHub 审查文档](https://learn.chatgpt.com/docs/third-party/github)。
 
-For each affected subsystem, keep a concise overlap record: files or interfaces,
-relevant upstream PR/branch and SHA, the intended behavior on each side, and whether a
-finding is already addressed or would conflict with that work. Review semantic conflicts
-as well as textual ones: two patches may merge cleanly while disagreeing about ownership,
-layout, event ordering, or protocol transitions. An upstream implementation is a candidate
-to evaluate against the evidence and target contract, not automatic proof of correctness.
+<a id="establish-the-scope-and-baseline"></a>
 
-## Review the behavior and its evidence
+## 确定审查范围和对照版本
 
-- Trace ownership, allocation/release pairs, borrowed pointers, callbacks, container
-  invalidation, and object lifetime across DLLs and asynchronous or threaded work.
-- Check initialization and shutdown ordering, reentrancy, locking, thread completion,
-  map unload/reload, disconnect/reconnect, and immediate listener reuse. Establish a
-  reachable sequence before asserting a race or use-after-free.
-- Check calling conventions, interface pointer adjustments, virtual dispatch, factory
-  thunks, integer and pointer widths, packing, and the CRT/STL boundary for each image.
-  Retail x86 layout evidence does not validate a native x64 or ARM64 layout.
-- Check packet and file lengths, arithmetic, signedness, endianness, identifiers,
-  serialization, partial reads/writes where applicable, and state transitions. Verify
-  malformed-input behavior against the actual transport and caller contract.
-- Check build manifests, image defines, registration, exports, and runtime staging.
-  A missing body hidden by a harness override or diagnostic link is not a working
-  production implementation.
-- Treat console scripts, embedded Python, map content, renderer state, floating-point
-  behavior, and editor output as compatibility boundaries when the reviewed path uses
-  them. Require a concrete affected path rather than speculation about every subsystem.
+1. 完整阅读 `AGENTS.md`，再阅读[开发指南](development.md)、[构建指南](building.md)和
+   [架构说明](architecture.md)中的相关章节。检查 `git status --short`、远端、当前选定的分支和确切提交。
+   保留所有已有改动与未跟踪文件。只有用户提出要求时才把它们纳入审查，并与已提交的变更区分开。
+2. 确认目标程序、动态库和构建配置。专用服务器、客户端、各插件、编辑器和原生移植版都有不同的约定和源码清单。
+   跨越这些边界追踪受影响的调用方、实现和使用方。
+3. 记录派生仓库的 SHA、上游基础版本 SHA、合并共同祖先，以及相关 PR 和分支最新提交的 SHA。
+   更新远端信息时，不合并、不变基、不切换共享工作副本，也不移动用户分支。
+   先检查远端 URL，再判断是否存在 `upstream` 及其是否指向 B2BF。
+   若无法取得最新上游信息，说明限制并继续本地审查。
+4. 使用 `gh` 或其他可用只读接口查看上游 PR 变更、议题讨论、审查意见和 CI，也要查看派生仓库的相关工作。
+   审查时重新确认最新提交，不依赖记忆中的 PR 编号或旧对话。获准阅读讨论不包括在其中发帖。
+5. 若用户没有指定更窄的范围，先盘点派生仓库自与上游的共同祖先以来的变更。
+   优先审查正式代码中涉及内存、ABI、网络、生命周期或与上游工作重叠的改动。
+   明确本轮覆盖的区域，不将抽查描述成全仓库审查。
 
-Classify each observation as an introduced regression, pre-existing defect, evidenced
-retail behavior, intentional project policy, unresolved reconstruction, or an unconfirmed
-hypothesis. These categories are distinct from severity. An inherited defect can matter,
-but silently changing it is not a reconstruction fix. A deliberate correction of one is a
-retail fix: it needs no issue when it is a client fix, or a server fix that stays backwards
-compatible for retail clients, but it must have its entry in [Retail fixes](retail-fixes.md).
+为每个受影响的子系统简要记录重叠情况，包括文件或接口、相关上游 PR 或分支及其 SHA、
+双方预期行为、问题是否已解决以及修复是否会与上游工作冲突。
+除了文本冲突，也要检查语义冲突。两个补丁即使能直接合并，也可能在所有权、布局、事件顺序或协议状态转换上不一致。
+上游实现同样需要依据现有资料和目标约定评估。
 
-Recovery claims require the binary evidence specified in `AGENTS.md`. Record the relevant
-original image/version/architecture and inspected function or call sites. Without the
-required image or IDA/Ghidra connection, report the missing evidence and limit the claim;
-continue independent source review, build analysis, and reproducible bug investigation.
-Do not infer an unknown signature, layout, or body from a plausible implementation.
+<a id="review-the-behavior-and-its-evidence"></a>
 
-Read issue-backed intentional changes and the [retail fixes](retail-fixes.md) before
-evaluating fidelity. In particular, the
-native host/plugin contracts documented in `architecture.md` deliberately differ from
-retail DLL compatibility. Do not propose restoring retired VC7.1 adapters, old layouts,
-or retail plugin mixing just because the original executable used them. Editor-only
-code follows its documented design while preserving retail-compatible output formats.
+## 审查行为与依据
 
-Inspect `[FRONTIER]`, `[UNRESOLVED]`, `[TEMP]`, `[CHOSEN, not recovered]`, and
-`[RETIRE-WHEN: ...]` boundaries and their callers. A documented frontier is not itself a
-new regression. Never replace a diagnostic stop with fabricated success to improve a
-test result. Check current source and fresh evidence when documentation disagrees;
-report stale guidance rather than recreating retired scaffolding or inventing a policy.
+- 跨 DLL、异步任务和线程追踪所有权、分配与释放的配对、借用指针、回调、容器失效和对象生命周期。
+- 检查初始化和关闭顺序、重入、锁、线程结束、地图卸载与重载、断线重连，以及监听端口能否立即复用。
+  判断存在竞态或释放后使用前，先找出实际可达的执行顺序。
+- 分别核对各目标的调用约定、接口指针调整、虚调用、工厂转接函数、整数和指针宽度、
+  内存对齐与打包方式，以及 CRT/STL 边界。原版 x86 的布局资料不能用于验证原生 x64 或 ARM64 布局。
+- 检查数据包和文件长度、算术运算、符号位、字节序、标识符、序列化、可能发生的部分读写及状态转换。
+  根据真实传输方式和调用约定核对异常输入的处理。
+- 检查构建清单、目标宏定义、注册、符号导出和运行文件部署。
+  若测试程序覆盖或诊断链接掩盖了缺失的函数体，正式代码中的实现仍有缺口。
+- 如果审查路径涉及控制台脚本、嵌入式 Python、地图内容、渲染器状态、浮点行为或编辑器输出，
+  将其作为兼容性边界。要能指出具体受影响的路径，避免猜测每个子系统都可能出问题。
 
-## GameSpy and emulator integration
+将观察结果分为本次引入的回归、原有缺陷、有依据的原版行为、项目主动选择的规则、尚未解决的还原事项和未经确认的假设。
+分类与严重程度分别评估。继承自原版的缺陷也可能很重要，但不能隐去行为变更并将其当作还原修正。
+有意纠正这类错误属于原版问题修复。若改动仅影响客户端，或服务器修改后仍向后兼容原版客户端，
+则无需另开议题，但必须在[原版问题修复](retail-fixes.md)中登记。
 
-Inspect upstream endpoint selection, QR2 responses, authentication, server browsing, and
-statistics work when those paths overlap the review. Do not replace OpenSpy or another
-configured service globally merely to make a local test pass.
+宣称还原了原版行为时，须具备 `AGENTS.md` 规定的二进制依据。
+记录所用原版程序或动态库、版本、架构，以及检查过的函数或调用点。
+若缺少必要的文件或 IDA/Ghidra 连接，说明缺失的依据和结论范围。
+仍可继续不受影响的源码审查、构建分析和可复现缺陷排查。不要凭看似合理的实现猜测未知签名、布局或函数体。
 
-The [GameSpy emulator](https://github.com/kr4uzi/gamespy-emulator) can supply an additional
-integration endpoint. Agreement between two reconstructed implementations is not proof
-of retail compatibility. Compare relevant behavior with the matching GameSpy SDK,
-original client/server evidence, and sanitized packet fixtures. Record the emulator
-commit, endpoint configuration, and exercised scenarios. Attribute a failure to the
-engine, emulator, configuration, or unresolved contract before proposing a correction.
-Preserve the engine's networking architecture unless an explicitly authorized design
-change requires otherwise. Use controlled test endpoints and keep captures free of
-credentials and personal data.
+评估还原准确性前，请阅读有议题依据的主动改动及[原版问题修复](retail-fixes.md)。
+尤其要注意，`architecture.md` 中记录的原生宿主与插件约定有意改变了与原版 DLL 的兼容方式。
+不能仅因原版可执行文件使用过 VC7.1 适配器、旧布局或混用原版插件，就提议恢复已移除的做法。
+编辑器专用代码遵循其文档设计，同时须保证输出格式兼容原版。
 
-## Validate without disrupting parallel work
+检查 `[FRONTIER]`、`[UNRESOLVED]`、`[TEMP]`、`[CHOSEN, not recovered]` 和
+`[RETIRE-WHEN: ...]` 标明的边界及其调用方。已记录的未实现处本身不算新增回归。
+严禁为了改善测试结果，用虚假的成功返回值替换诊断后中止的行为。文档与现状不符时，核对当前源码和最新依据，
+指出过时说明，不要重建已移除的临时代码或自行编造规则。
 
-Choose existing checks from `building.md` and `development.md` for the affected images.
-Where practical, reproduce a suspected regression on the reviewed commit and compare
-with its parent or a relevant upstream implementation using the same configuration.
-Prefer focused tests of an observed contract or independent golden data; a test that
-merely repeats the current implementation is weak evidence.
+<a id="gamespy-and-emulator-integration"></a>
 
-Use agent-owned outputs, content copies, profiles, and logs. A unique CMake `-B` directory
-does not isolate every Windows client plugin output: follow `building.md` and serialize
-builds that share staging paths. Preserve original binaries and reference installations.
-Never use port 16567 or stop the owner's server. Configure an unused port explicitly and
-keep settings, harnesses, and test clients consistent.
+## GameSpy 与模拟器集成
 
-Use correctness-focused static diagnostics and sanitizers where the supported target can
-run them. Supply the real image defines, compiler flags, and headers; do not alter the
-toolchain or production source just to make a checker accept it. Disable automatic
-fixes. Triage warnings against reachability, evidence, and intentional behavior.
+若审查范围与上游服务地址选择、QR2 响应、身份验证、服务器浏览或统计功能重叠，请检查相关上游工作。
+不要只为通过本地测试就全局替换 OpenSpy 或其他已配置服务。
 
-Distinguish compile success, strict linking, diagnostic `/FORCE` linking, fixture success,
-production startup, socket binding, map loading, joining, gameplay, and teardown. Exercise
-only the production scenarios relevant to the claim, and report what remains untested.
-Cross-compilation does not establish native execution. Missing tools, game content, or
-binary-analysis access are limitations to record, not permission to invent results.
+[GameSpy 模拟器](https://github.com/kr4uzi/gamespy-emulator) 可作为额外的集成验证端点。
+即使两个重建实现相互一致，仍需核对与原版的兼容性。对照匹配版本的 GameSpy SDK、
+原版客户端和服务器资料以及已脱敏的数据包夹具检查相关行为。记录模拟器提交、服务地址配置和实际执行的场景。
+提出修复前，先分清故障源于引擎、模拟器、配置还是尚未确定的接口约定。
+除非获得明确授权且设计变更确有需要，否则保留引擎现有的网络架构。
+使用受控测试端点，抓包中不得含有凭据或个人数据。
 
-Parallel reviewers can divide upstream coordination, ABI/lifetimes, and protocol/lifecycle
-analysis. Assign explicit boundaries and reconcile cross-subsystem findings centrally.
-Keep inspection parallel where useful; serialize overlapping edits and shared builds.
+<a id="validate-without-disrupting-parallel-work"></a>
 
-## Deliver a review the author can act on
+## 在不影响并行工作的情况下验证
 
-Lead with confirmed findings, ordered by severity. For each finding include:
+针对受影响的程序和动态库，从 `building.md` 和 `development.md` 中选择现有检查。
+条件允许时，在受审查的提交上复现疑似回归，使用相同配置与其父提交或相关上游实现对比。
+优先针对已观察到的接口约定开展专项测试，或使用独立的标准参考数据。
+只重复当前实现逻辑的测试说服力较弱。
 
-- A concise title and classification, affected file/line, reviewed SHA, and target image.
-- The concrete trigger, reachable call or state sequence, and user-visible consequence.
-- Evidence: source reasoning, a reproducer or test result, original binary/packet evidence,
-  or the applicable issue-backed contract. State confidence and unresolved assumptions.
-- Relevant upstream work and whether the same problem or correction already exists there.
-- The smallest justified correction and its compatibility implications, plus the checks
-  needed to demonstrate it. Keep a proposed fix separate from a verified fix.
+使用当前助手独立管理的输出目录、资源副本、个人档案和日志。
+单独的 CMake `-B` 目录无法隔离所有 Windows 客户端插件的输出。
+依照 `building.md` 将共享文件复制路径的构建串行执行。保留原版二进制文件和参考安装。
+严禁使用端口 16567 或停止项目负责人的服务器。显式配置未占用的端口，并确保配置、测试程序和测试客户端使用相同端口。
 
-List unresolved questions and missing evidence separately from confirmed defects. End
-with the reviewed scope, exact baselines, validation performed, unexercised paths, and
-remaining relevant frontiers. If no actionable defect is found, say so without claiming
-the code is bug-free. Do not pad the report with style preferences or a target number of
-findings.
+在目标平台允许的情况下，使用侧重正确性的静态诊断和运行时错误检测工具。
+使用正式目标的宏定义、编译参数和头文件。不要只为通过检查而修改工具链或正式源码。
+关闭自动修复，结合代码可达性、已有依据和有意设计的行为判断警告。
 
-When the user authorizes fixes, retain this review discipline and the canonical rules for
-intentional changes. Recheck file ownership and upstream overlap, make small scoped
-patches, validate the affected contracts, and keep unrelated cleanup out of the change.
-Follow `AGENTS.md` on commits, human-owned PR submission, and reviewer responses. Do not
-request authorization again for work the user has already explicitly authorized.
+分别说明编译通过、严格链接、`/FORCE` 诊断链接、夹具通过、正式程序启动、
+套接字绑定、地图加载、加入对局、实际游玩和退出清理的结果。
+只运行与结论相关的正式场景，并报告未测试的路径。交叉编译后仍须在原生设备上执行验证。
+缺少工具、游戏资源或二进制分析权限时要记录限制，不得虚构结果。
+
+并行审查可按上游协调、ABI 与生命周期、协议与运行流程等方面分工。
+明确各自范围，集中核对跨子系统发现的问题。适合并行的检查可以同时进行，重叠修改和共享构建须串行执行。
+
+<a id="deliver-a-review-the-author-can-act-on"></a>
+
+## 提交便于作者处理的审查结果
+
+先列出已确认的问题，按严重程度排序。每项应包括以下信息。
+
+- 简明标题、分类、涉及的文件和行号、受审查的 SHA 及目标程序或动态库。
+- 具体触发条件、可达的调用或状态序列、用户能观察到的后果。
+- 源码分析、复现方法或测试结果、原版二进制或数据包依据，或适用的议题约定。说明判断把握和仍待核实的假设。
+- 相关上游工作，上游是否已有相同问题或修复。
+- 有依据的最小修复、兼容性影响和验证所需的检查。区分修复建议与已经验证的修复。
+
+未决问题和缺少的依据应与已确认的缺陷分开列出。最后说明审查范围、确切的对照版本、
+已执行的验证、尚未覆盖的路径和相关未实现处。没有发现可处理的缺陷时如实说明，不宣称代码毫无问题。
+不要用风格偏好或预设的问题数量凑篇幅。
+
+用户授权修复后，继续遵守上述审查流程和主动变更的项目规则。
+重新检查文件分工和与上游工作的重叠情况，做范围明确的小补丁并验证受影响的约定，不夹带无关清理。
+提交、人工发起 PR 和回复审查意见须遵循 `AGENTS.md`。用户已明确授权的工作，无需再次请求授权。

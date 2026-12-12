@@ -1,47 +1,33 @@
+<a id="openbf2"></a>
+
 # OpenBF2
 
-OpenBF2 reconstructs the Battlefield 2 1.50 engine from the shipped Windows and Linux
-binaries. The goal is a stable & secure dedicated server, modern client(that works on modern operating systems) and proper editor.
-It should be indistinguishable from retail and provide all the features retail did.
+OpenBF2 以《战地 2》1.50 正式发行的 Windows 和 Linux 二进制文件为依据，重建游戏引擎。项目旨在提供稳定、安全的专用服务器、能在现代操作系统上运行的客户端，以及功能完备的编辑器。重建后的引擎应具备原版的全部功能，使用体验也应与原版一致。
 
-This is an independent reconstruction in progress. Parts of the engine remain incomplete;
-successful compilation or a diagnostic executable does not establish a playable game.
+这是一个独立项目，重建工作仍在进行。部分引擎功能尚未完成。即使编译成功或生成了诊断用的可执行文件，也不能据此判定游戏已经可玩。
 
-## Start here
+<a id="start-here"></a>
 
-- [Getting started](docs/getting-started.md): toolchains, build targets, and runtime setup.
-- [Engine architecture](docs/architecture.md): image boundaries, source layout, and lifecycle.
-- [Development guide](docs/development.md): recovery evidence, code conventions, and validation.
-- [Documentation index](docs/README.md): public engineering guides and contribution workflow.
-- [Reconstruction progress](docs/progress.md): generated function inventories and client review coverage.
+## 从这里开始
 
-## Contributing
+- [入门指南](docs/getting-started.md)介绍工具链、构建目标和运行环境配置。
+- [引擎架构](docs/architecture.md)说明各二进制模块的边界、源码布局和生命周期。
+- [开发指南](docs/development.md)说明还原所需的证据、代码规范和验证要求。
+- [文档索引](docs/README.md)汇集公开的工程指南和贡献流程。
+- [重建进度](docs/progress.md)列出自动生成的函数清单和客户端审查覆盖情况。
 
-Make sure to name precisely which retail gap your PR fills. If this is an extension on top
-of retail make sure to link the issue in which this was discussed.
+<a id="contributing"></a>
 
-Read [AGENTS.md](AGENTS.md) before changing the tree; it contains the repository's working
-rules and validation requirements. Reconstructed code defaults to the observed engine behavior;
-record uncertain boundaries and validate the image you changed. Keep concise contracts and
-important quirks beside the code. Engineering guides live under [docs](docs/README.md).
+## 参与贡献
 
-Non-retail fixes, improvements and features are welcome only when a linked issue already
-contains discussion of the proposed approach before implementation begins. This includes
-editor-only work. AI may assist with these changes. Link the issue in the change description
-or documentation, and in source comments where needed to explain an intentional departure.
-Clearly distinguish the new behavior from recovered code.
+请在拉取请求（PR）中准确说明这次改动补齐了哪项原版功能或行为。扩展原版功能时，请附上讨论过该方案的议题链接。
 
-Fixes of incorrect retail behavior are the exception. A client fix, or a server fix that stays
-backwards compatible for retail clients, needs no separate issue: list it in
-[docs/retail-fixes.md](docs/retail-fixes.md) in the same PR.
+修改仓库前，请阅读 [AGENTS.md](AGENTS.md)，了解工作规则和验证要求。还原代码时，默认保留实际观察到的引擎行为。记录尚未确认的边界，验证本次改动涉及的二进制模块。在对应代码旁简要说明接口约定和重要的特殊行为。工程指南统一存放在 [docs](docs/README.md) 目录下。
 
-Agents working on recovered engine implementations must have IDA or Ghidra connected and
-accessible with the relevant original Battlefield 2 1.50 binaries loaded. If the tool or
-required evidence is missing, stop that recovery work rather than guess. Intentional changes
-can follow the issue-discussed design, with original-binary verification where needed for
-affected behavior and compatibility contracts.
+对于偏离原版行为的修复、改进和新功能，必须在开始实现前通过关联议题讨论拟采用的方案。仅涉及编辑器的改动也遵循此流程。可以使用 AI 辅助开发。请在变更说明或文档中附上议题链接。若有必要解释为何有意偏离原版，也请在源码注释中附上链接。明确区分新增行为与还原的行为。
 
-Agents must not create or submit pull requests or reply to reviewer questions. The human
-author must fully understand every submitted code change, its evidence and its validation.
-The human submits the pull request, answers review questions and takes responsibility for
-the contribution. See the [development guide](docs/development.md) for the full workflow.
+修正原版错误行为时有一项例外。客户端修复，以及能与原版客户端保持向后兼容的服务器修复，均无须单独开议题。请在同一份 PR 中将修复记录到 [docs/retail-fixes.md](docs/retail-fixes.md)。
+
+智能体还原引擎实现时，必须能连接并使用 IDA 或 Ghidra，且工具中已加载相应的《战地 2》1.50 原版二进制文件。若缺少工具或必要证据，须暂停相关还原工作，禁止猜测。对于有意改变原版行为的工作，可以按照议题中讨论的设计实现。受影响的行为和兼容性约定如需核实，应查验原版二进制文件。
+
+智能体不得创建或提交拉取请求，也不得回复审查者的问题。人类作者必须充分理解提交的每一项代码改动、相应证据和验证结果。作者本人负责提交拉取请求、回答审查问题，并对贡献内容承担责任。完整流程见[开发指南](docs/development.md)。

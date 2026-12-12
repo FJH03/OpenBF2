@@ -1,21 +1,18 @@
-# c-arm64-client: the renderer-ON macOS client for arm64
+<a id="c-arm64-client-the-renderer-on-macos-client-for-arm64"></a>
 
-This package cross-compiles the full macOS client, renderer ON, for arm64 with Apple clang
-on the Intel build Mac, and builds a bundle for the owner's M2. All changes are
-`[CHOSEN, not recovered]` port code behind platform `#if`s. No MSVC x86 arm changed.
-Nothing here has run on Apple silicon. The bundle is how that run happens. The rend track's A1
-refresh (below) rebuilt it at the rend-track head and added scripted and hand-play loopback
-runs; the earlier sections record the original package.
+# c-arm64-client —— 启用渲染器的 arm64 版 macOS 客户端
 
-Base: `mac-metal` 9844a04, branch `mac/c-arm64-client`. Toolchain: Apple clang 17.0.0
-(clang-1700.6.3.2), macOS 15.7.7 SDK, Unix Makefiles, RelWithDebInfo, C++14.
+本工作包在负责构建的 Intel Mac 上用 Apple clang 为 arm64 交叉编译启用渲染器的完整 macOS 客户端，并为项目所有者的 M2 制作运行包。所有改动均为标记了 `[CHOSEN, not recovered]` 的移植代码，置于平台 `#if` 条件编译分支中。未改动 MSVC x86 分支。此处的内容尚未在 Apple 芯片上运行，需要通过该运行包完成实机验证。渲染开发线的 A1 更新（见下文）基于该开发线最新提交重新构建，并加入脚本和手动游玩的回环测试。前几节记录原始工作包。
 
-## Build steps (original package)
+基于 `mac-metal` 9844a04，分支为 `mac/c-arm64-client`。工具链为 Apple clang 17.0.0（clang-1700.6.3.2）、macOS 15.7.7 SDK、Unix Makefiles、RelWithDebInfo、C++14。
 
-For the current route, see "A1: rebuild at the rend-track head" below.
+<a id="build-steps-original-package"></a>
 
-There is no separate preset. The `macos-x64` preset with an architecture override is the
-documented S1a/S2.10 route:
+## 构建步骤（原始工作包）
+
+当前流程见下文「A1 基于渲染开发线最新提交重新构建」。
+
+没有独立预设。采用 S1a/S2.10 文档中记录的流程，使用 `macos-x64` 预设并覆盖目标架构。
 
 ```sh
 cmake --preset macos-x64 -B out/build/c-arm64-client-arm64 \
@@ -33,75 +30,58 @@ bash Code/Tests/macos_c_arm64/package.sh out/build/c-arm64-client-arm64 \
   <s2-fx-runtime worktree>/out/m2/s2-fx-runtime/cache
 ```
 
-Result: every target builds and links strictly. All 12 staged Mach-O files are thin
-arm64 and ad-hoc linker-signed (`codesign -v` passes). `bf2_client` is 25.3 MB, `bf2`
-14.2 MB, `libaidll.dylib` 1.1 MB and `libdice_py.dylib` 1.8 MB. The client's only
-non-system dependency is `@rpath/libdice_py.dylib` (rpath `@loader_path`). The vtable
-audit gate checks 118 pairs with the arm64 compile flags: 0 failures.
+所有目标均已构建并严格链接。打包的 12 个 Mach-O 文件全是 arm64 单架构文件，由链接器进行临时签名（`codesign -v` 通过）。`bf2_client` 为 25.3 MB，`bf2` 为 14.2 MB，`libaidll.dylib` 为 1.1 MB，`libdice_py.dylib` 为 1.8 MB。客户端唯一的非系统依赖为 `@rpath/libdice_py.dylib`（运行时搜索路径 `@loader_path`）。虚表审查使用 arm64 编译标志检查了 118 对接口和实现，失败数为 0。
 
-## Fixes
+<a id="fixes"></a>
 
-| Commit | Change | Why |
+## 修复项
+
+| 提交 | 改动 | 原因 |
 | --- | --- | --- |
-| 05913a7 | `Menu/{BF2HudManager,BF2HudManagerChatInput,BfListBoxData,BfNewListBoxNode,HudQuestionManager}.cpp`, `Geom/ParticleSystem/ParticleSystemManager.cpp`: include `emmintrin.h`/`xmmintrin.h` only under `_WIN32 && !_M_IX86` (it was `!_M_IX86`). | Only their Windows x64 arms use SSE. On arm64 the header is an `#error`. The vtable audit's ParticleSystemManager probe failed first. MSVC x86 and x64 see the same preprocessor result as before. |
-| 05913a7 | `Menu/HudVehicleInformation.cpp` (POSIX arm): `bf2x87::abs` instead of `std::fabs` on a `bf2x87::Real`. | `Real` is `ExtendedFloat` on arm64, and `std::fabs` has no overload for it. On Intel `Real` is `long double`, and `abs` is the same `std::fabs`. |
-| 05913a7 | `CMakeLists.txt` `bf2_vtable_audit`: when `CMAKE_HOST_SYSTEM_PROCESSOR` is not in `CMAKE_OSX_ARCHITECTURES`, the gate runs the static audit and does not try to execute `bf2_native_vtable_check`. | An Intel host cannot run an arm64 binary. The static half still gates every arm64 build. The native half ships in the M2 bundle. Native and universal trees are unchanged. |
-| 4272ca6 | `Platform/X87Compat.h` adds `bf2x87::lowUInt32` (64-bit truncation, low 32 bits). macOS arms use it in `ServerGameLogic.cpp` (`sgl_setParam` "tickets") and gameswf (`>>>` in `gameswf_action.h`, `fromCharCode`, `textColor` ×2, `borderColor`, `backgroundColor`, TextFormat `color`). | A negative `double` cast to `unsigned` wraps on x86 (PE `_ftol2` and x86-64 `cvttsd2si`: -1 gives 0xFFFFFFFF). arm64 `fcvtzu` saturates it to 0. These sites take unclamped script values. Other arms are unchanged. |
-| e82fb62 | `X87Compat.h` (Intel arm): `(std::isfinite)(value)`. | gameswf's `base/tu_math.h` defines a function-like `isfinite` macro. The new gameswf include broke four Intel TUs (found by the layout comparison below, fixed and rechecked). |
-| 6baa94d | `Code/Tests/macos_c_arm64/{package.sh,run.sh,README.txt}` | The M2 bundle. |
+| 05913a7 | `Menu/{BF2HudManager,BF2HudManagerChatInput,BfListBoxData,BfNewListBoxNode,HudQuestionManager}.cpp`、`Geom/ParticleSystem/ParticleSystemManager.cpp` 仅在 `_WIN32 && !_M_IX86` 下包含 `emmintrin.h`/`xmmintrin.h`（原为 `!_M_IX86`）。 | 只有 Windows x64 分支使用 SSE。arm64 上该头文件会触发 `#error`。首次失败的是虚表审查中的 ParticleSystemManager 探针。MSVC x86 和 x64 的预处理结果与原先相同。 |
+| 05913a7 | `Menu/HudVehicleInformation.cpp` 的 POSIX 分支改用 `bf2x87::abs` 代替 `std::fabs` 处理 `bf2x87::Real`。 | arm64 上的 `Real` 为 `ExtendedFloat`，而 `std::fabs` 没有匹配的重载。在 Intel 上，`Real` 为 `long double`，`abs` 仍是同一个 `std::fabs`。 |
+| 05913a7 | `CMakeLists.txt` 中的 `bf2_vtable_audit` 在 `CMAKE_HOST_SYSTEM_PROCESSOR` 不属于 `CMAKE_OSX_ARCHITECTURES` 时仅执行静态审查，不尝试运行 `bf2_native_vtable_check`。 | Intel 主机无法运行 arm64 二进制文件。每次 arm64 构建仍需通过静态检查。原生检查随 M2 运行包提供。原生和通用构建树不变。 |
+| 4272ca6 | `Platform/X87Compat.h` 新增 `bf2x87::lowUInt32`（按 64 位截断，取低 32 位）。macOS 分支在 `ServerGameLogic.cpp`（`sgl_setParam` 的「tickets」）和 gameswf（`gameswf_action.h` 中的 `>>>`、`fromCharCode`、`textColor` ×2、`borderColor`、`backgroundColor`、TextFormat 的 `color`）中使用它。 | 负 `double` 转为 `unsigned` 时在 x86 上会回绕（PE 的 `_ftol2` 和 x86-64 的 `cvttsd2si` 都将 -1 转成 0xFFFFFFFF）。arm64 的 `fcvtzu` 会将其饱和到 0。这些位置接收未限制范围的脚本值。其他分支保持不变。 |
+| e82fb62 | `X87Compat.h` 的 Intel 分支使用 `(std::isfinite)(value)`。 | gameswf 的 `base/tu_math.h` 定义了函数式宏 `isfinite`。新增加的 gameswf 头文件包含导致四个 Intel 翻译单元编译失败（在下文的布局比较中发现，已修复并复查）。 |
+| 6baa94d | `Code/Tests/macos_c_arm64/{package.sh,run.sh,README.txt}` | M2 运行包。 |
 
-Intel check of the touched TUs: all seven fix-1 TUs, `ServerGameLogic.cpp` and the four
-gameswf TUs compile for x86_64 in `out/build/c-arm64-client` (renderer ON). After the
-`isfinite` fix, the layout tool's x86_64 pass over all 1,112 TUs has 0 failures. No full
-x86_64 relink was done in this package.
+在 Intel 上检查了改动涉及的翻译单元。修复 1 涉及的全部七个翻译单元、`ServerGameLogic.cpp` 及四个 gameswf 翻译单元都能在 `out/build/c-arm64-client` 中面向 x86_64 编译（启用渲染器）。修复 `isfinite` 后，布局工具在 x86_64 上对全部 1,112 个翻译单元的检查失败数为 0。本工作包未对 x86_64 进行完整重新链接。
 
-## arm64 sizes
+<a id="arm64-sizes"></a>
 
-`tools/macos/layout_diff_arm64.py` compiles each of the 1,112 unique engine, client,
-renderer, Swiff, audio, AI and GameSpy TUs from the compile database twice, for arm64
-and for x86_64, with `-fdump-record-layouts-simple`. It compares every record that both
-dumps contain: 290,012 record layouts in all, including sizes, alignments, field
-offsets and base offsets. Python, zlib and Vorbis are excluded.
+## arm64 下的大小
 
-- **Project records: 0 differences.** Every BF2/RendDX9/Swiff/AI/GameSpy struct and class
-  has the same size, alignment and offsets on arm64 as on x86_64. So the measured native
-  (LP64) branches of the 1,240 size/offset assertions hold on arm64 unchanged. No
-  assertion needed an arm64 branch, and none fired in the arm64 build.
-- libc++ internals only (22 types): `long double` (16 → 8 bytes), the
-  `chrono::duration<long double>` family, `__struct_double`, `aligned_storage<24>`
-  (`max_align_t` alignment 16 → 8), `std::function` (48 → 32 bytes), and
-  `basic_string` field offsets. On arm64 libc++ uses the alternate string layout:
-  same 24-byte size, different internal order. No project record embeds one of the
-  types that change size. Nothing in the tree reads string internals; PR #55 replaced
-  the vc71 containers.
+`tools/macos/layout_diff_arm64.py` 对编译数据库中 1,112 个互不重复的引擎、客户端、渲染器、Swiff、音频、AI 和 GameSpy 翻译单元各编译两次，分别面向 arm64 和 x86_64，并传入 `-fdump-record-layouts-simple`。工具比较两份输出共有的每个记录类型，共 290,012 个布局，比较项包括大小、对齐、字段偏移和基类偏移。排除 Python、zlib 和 Vorbis。
 
-## Static checks of arm64 behavior
+- **项目记录类型的差异数为 0。** BF2、RendDX9、Swiff、AI 和 GameSpy 的每个结构体及类在 arm64 和 x86_64 上都有相同的大小、对齐和偏移。因此，1,240 个大小或偏移断言中已测量的原生（LP64）分支可直接用于 arm64。没有断言需要单独增加 arm64 分支，也没有断言在 arm64 构建中触发。
+- 仅 libc++ 内部有差异（22 个类型），涉及 `long double`（16 → 8 字节）、`chrono::duration<long double>` 系列、`__struct_double`、`aligned_storage<24>`（`max_align_t` 的对齐从 16 变为 8）、`std::function`（48 → 32 字节）及 `basic_string` 的字段偏移。arm64 上的 libc++ 采用另一种字符串布局，大小仍为 24 字节，内部顺序不同。项目记录类型中未嵌入任何大小发生变化的类型。源码树中没有读取字符串内部表示的代码，PR #55 已替换 vc71 容器。
 
-| Area | Result |
+<a id="static-checks-of-arm64-behavior"></a>
+
+## arm64 行为的静态检查
+
+| 项目 | 结果 |
 | --- | --- |
-| `char` signedness | Signed on both (`__CHAR_UNSIGNED__` undefined for `-arch arm64` and `-arch x86_64`). `wchar_t` is 4 bytes and signed on both. No difference. |
-| `long double` | arm64: 8 bytes, 53-bit mantissa. x86_64: 16 bytes, 64-bit mantissa. All 9 S2.10 files that use `long double` select `bf2x87::Real` under `__APPLE__`. The remaining `long double` text is in non-Apple arms or X87Compat. There are no `strtold`, `*l` libm calls or `%Lf`, and no project struct contains a `long double` (layout check). |
-| `__BIGGEST_ALIGNMENT__` | 16 on x86_64, 8 on arm64. It affects only libc++ `max_align_t` users (above). malloc is 16-byte aligned on both. |
-| Float-to-unsigned conversion | New AST scan (`tools/macos/float_to_unsigned_scan.py`): 49 explicit or implicit FloatingToIntegral casts to 32/64-bit unsigned types in project code. 33 are clamped quantizers (25 network/player codecs) or Metal/effect conversions of non-negative or clamped values (8). For those, NaN also gives 0 on both architectures, so nothing differs. The 8 script-reachable unclamped sites are fixed (4272ca6). Left unchanged (8): `DestroyableObjectNetworkable.cpp:168` (hit points plus max wreck hit points; non-negative unless the armor invariant breaks), `SupplyDepot.cpp:241` (ammo ≥ 0; -1 is handled before), the settings-driven delays in `ServerGameLogic.cpp:459/516/750` and `GameClient.cpp:1723`, `EndOfRoundInfo.cpp:244`, and `CocoaHost.mm:27`. |
-| Float-to-signed out of range | Not scanned site by site. x86_64 gives INT_MIN, arm64 saturates, NaN gives 0. The S2.10 41-file inventory already routes x87 conversions through `bf2x87::integer`. The remaining plain `int` casts of in-range values are equal. The scanner can be pointed at signed types if a site shows up. (Retail MSVC `_ftol2` wraps through 64 bits, so x86_64 already differs from retail there. That is not arm64-specific.) |
-| Unaligned access | BitStream is byte-wise with exact-buffer reads (S2.10 threads). The zip reader is minizip `unzip.c`, which reads byte by byte through `unzlocal_getByte`. `SWConnection` uses `memcpy`. The mesh and terrain builders (`StaticMeshMaterial`, `SkinnedMesh`, `QuadPatch`, `BundledMeshTemplate`, `LightmapGeneration`) cast into their own vertex and stat buffers. ARMv8 permits unaligned ordinary loads and stores to Normal memory, and Metal shared or write-combined buffers are Normal memory. Only exclusive/atomic accesses fault, and S2.10 showed that no atomic target aliases packed or file data. No fix needed. |
-| Memory ordering | Every engine thread was checked. `Core/Thread` is published and joined through `pthread_create`/`pthread_join`. NetServer, AutoRecorder, the Music/Win32System worker, GameSpy and Python are S2.10 atomics. `VoipServerInternalHookThread::m_stopFlag` is written and read under its shared mutex. `CheckServerAliveThread::run` is an empty frontier. The Metal bridge has no completion handlers: it waits synchronously with `waitUntilCompleted`. Cocoa/GameController callbacks run on the main thread, which also pumps them. OpenAL is called from the engine threads only. There are no lock-free queues, `volatile` flag handoffs or barrier intrinsics outside the S2.10 inventory. No new issue. |
-| Calling convention / ABI | NativeVtable adapters and `sr_getRandomCreditsName` call free functions with the compiler-supplied sret. AAPCS64 (x8) and SysV both treat member and free functions the same way, so the static-slot dispatch is valid on arm64. The runtime proof is `bf2_native_vtable_check` on the M2. There are no casts to variadic function-pointer types. `va_list` (`char*` on arm64) is never reused without `va_copy` in engine code, and Python already has its `VA_LIST_IS_ARRAY` override. |
-| CPU probes / timers | `__rdtsc`/CPUID sit only in `_WIN32` arms. `System.cpp` and `RagDollTemplate.cpp` read `cntvct_el0` on `__aarch64__`. `VideoOptions` uses sysctl (S2.10). Note: `hw.cpufrequency` does not exist on Apple silicon, so `cpuBenchmarkSpeed` would stop at the `macos-arm-quality-calibration` frontier if quality detection is reached. |
-| Page size | 16 KB on arm64. No hard-coded 4096 page size with mmap/mprotect. dlmalloc uses `sysconf`. |
-| Metal on Apple GPUs | The depth format falls back to `Depth32Float_Stencil8` when `depth24Stencil8PixelFormatSupported` is false (always false on Apple GPUs). BC is checked through `supportsBCTextureCompression`. Shared/private storage only, no managed resources. |
-| Integer division by zero | x86 traps (SIGFPE), arm64 returns 0. A latent divide-by-zero would not crash on the M2. Not fixable statically. Listed so that an M2-only "works" is not over-read. |
+| `char` 的符号性 | 两者均为有符号类型（`__CHAR_UNSIGNED__` 在 `-arch arm64` 和 `-arch x86_64` 下都未定义）。`wchar_t` 在两者上均为 4 字节的有符号类型。没有差异。 |
+| `long double` | arm64 为 8 字节、53 位尾数，x86_64 为 16 字节、64 位尾数。S2.10 中使用 `long double` 的全部 9 个文件都在 `__APPLE__` 下选择 `bf2x87::Real`。剩余的 `long double` 字样出现在非 Apple 分支或 X87Compat 中。没有 `strtold`、libm 的 `*l` 调用或 `%Lf`，项目结构体中也没有 `long double`（已做布局检查）。 |
+| `__BIGGEST_ALIGNMENT__` | x86_64 上为 16，arm64 上为 8。只影响上述 libc++ 中使用 `max_align_t` 的位置。两者的 malloc 均按 16 字节对齐。 |
+| 浮点转无符号整数 | 新的 AST 扫描（`tools/macos/float_to_unsigned_scan.py`）在项目代码中找到 49 处显式或隐式转换为 32/64 位无符号类型的 FloatingToIntegral 转换。其中 33 处是有范围限制的量化器（25 处网络或玩家编解码器），或对非负值、有范围限制的值进行的 Metal 或效果转换（8 处）。在这些位置，两种架构遇到 NaN 也都得到 0，因此没有差异。已修复脚本可触及且未限制范围的 8 处（4272ca6）。保留原样的 8 处为 `DestroyableObjectNetworkable.cpp:168`（生命值加残骸最大生命值，除非破坏装甲不变量，否则非负）、`SupplyDepot.cpp:241`（弹药量 ≥ 0，-1 已提前处理）、`ServerGameLogic.cpp:459/516/750` 和 `GameClient.cpp:1723` 中由设置控制的延时、`EndOfRoundInfo.cpp:244` 及 `CocoaHost.mm:27`。 |
+| 浮点转有符号整数时越界 | 未逐处扫描。x86_64 得到 INT_MIN，arm64 饱和到边界值，遇到 NaN 得到 0。S2.10 的 41 个文件清单中，x87 转换已通过 `bf2x87::integer` 执行。其余对范围内数值直接转为 `int` 的操作结果相同。若发现相应位置，可将扫描器改为针对有符号类型。（原版 MSVC `_ftol2` 通过 64 位回绕，因此 x86_64 在这里也已与原版不同。此差异并非 arm64 特有。） |
+| 非对齐访问 | BitStream 按字节操作并精确读取缓冲区（S2.10 线程工作）。ZIP 读取器是 minizip 的 `unzip.c`，通过 `unzlocal_getByte` 逐字节读取。`SWConnection` 使用 `memcpy`。网格和地形构建器（`StaticMeshMaterial`、`SkinnedMesh`、`QuadPatch`、`BundledMeshTemplate`、`LightmapGeneration`）对自身顶点和统计缓冲区做类型转换。ARMv8 允许对 Normal 内存进行普通的非对齐加载和存储，Metal 的共享或写合并缓冲区都属于 Normal 内存。只有独占或原子访问会发生异常。S2.10 已表明，原子操作的目标均不与紧凑布局数据或文件数据共用地址。无需修复。 |
+| 内存顺序 | 已检查引擎的所有线程。`Core/Thread` 通过 `pthread_create`/`pthread_join` 发布和等待线程结束。NetServer、AutoRecorder、Music/Win32System 工作线程、GameSpy 和 Python 均采用 S2.10 的原子操作。`VoipServerInternalHookThread::m_stopFlag` 在共用互斥锁保护下读写。`CheckServerAliveThread::run` 是尚无实现的边界。Metal 桥接层没有完成处理程序，使用 `waitUntilCompleted` 同步等待。Cocoa/GameController 回调和处理它们的事件循环均在主线程运行。只有引擎线程调用 OpenAL。S2.10 清单之外没有无锁队列、通过 `volatile` 标志交接数据或使用屏障内建函数的情况。没有新问题。 |
+| 调用约定与 ABI | NativeVtable 适配器和 `sr_getRandomCreditsName` 通过编译器提供的 sret 调用自由函数。AAPCS64（x8）和 SysV 对成员函数和自由函数的处理方式相同，因此静态槽位分发在 arm64 上有效。运行时需通过 M2 上的 `bf2_native_vtable_check` 验证。没有强制转换为可变参数函数指针的情况。引擎代码复用 `va_list`（在 arm64 上为 `char*`）时都使用了 `va_copy`，Python 也已有 `VA_LIST_IS_ARRAY` 覆盖。 |
+| CPU 探测与计时器 | `__rdtsc`/CPUID 仅位于 `_WIN32` 分支。`System.cpp` 和 `RagDollTemplate.cpp` 在 `__aarch64__` 上读取 `cntvct_el0`。`VideoOptions` 使用 sysctl（S2.10）。注意，Apple 芯片上不存在 `hw.cpufrequency`，因此若执行画质检测，`cpuBenchmarkSpeed` 会停在 `macos-arm-quality-calibration` 边界。 |
+| 页大小 | arm64 为 16 KB。使用 mmap/mprotect 时没有硬编码 4096 页大小。dlmalloc 使用 `sysconf`。 |
+| Apple GPU 上的 Metal | 当 `depth24Stencil8PixelFormatSupported` 为 false 时，深度格式回退到 `Depth32Float_Stencil8`（在 Apple GPU 上该属性始终为 false）。通过 `supportsBCTextureCompression` 检查 BC。只使用共享和私有存储，没有托管资源。 |
+| 整数除零 | x86 触发异常（SIGFPE），arm64 返回 0。潜在的除零问题在 M2 上不会引起崩溃。无法静态修复。此处列出是为了避免仅凭 M2 运行正常就过度解读。 |
 
-Seen on the way, not arm64-specific: `NetClient::startReceiveThread` creates its thread
-only on `_WIN32`, so a threaded POSIX client connection logs "clientReceiveThread was not
-created successfully". Python 2.3.4's `socketmodule.c:3027` `inet_ntop` has a one-byte
-`memset` overflow (`sizeof(ip) + 1`, warned by clang). Both are left to their owners.
+排查时还发现两个与 arm64 无关的问题。`NetClient::startReceiveThread` 仅在 `_WIN32` 上创建线程，因此启用线程的 POSIX 客户端连接会记录「clientReceiveThread was not created successfully」。Python 2.3.4 的 `socketmodule.c:3027` 中，`inet_ntop` 存在 `memset` 多写一个字节的溢出（`sizeof(ip) + 1`，clang 已警告）。两者均留给各自负责人处理。
 
-## A1: rebuild at the rend-track head
+<a id="a1-rebuild-at-the-rend-track-head"></a>
 
-Rend track milestone A1, branch `rend/arm64` at rend-track
-3ad79c51, built on the Intel Mac (macOS 15.7.7, Apple clang 17.0.0, CMake 4.4.2). There is still
-no `macos-arm64` preset. The route is the `macos-x64` preset with an architecture override:
+## A1 基于渲染开发线最新提交重新构建
+
+渲染开发线的里程碑 A1 使用 `rend/arm64` 分支，基于 rend-track 的 3ad79c51，在 Intel Mac 上构建（macOS 15.7.7、Apple clang 17.0.0、CMake 4.4.2）。仍然没有 `macos-arm64` 预设，采用 `macos-x64` 预设并覆盖架构。
 
 ```sh
 sh tools/macos/nativefx/build.sh arm64                 # -> out/build/nativefx-arm64
@@ -120,280 +100,183 @@ BF2_INTEL_REFERENCE_RUN=<an Intel gate loopback run dir> \
   bash Code/Tests/macos_c_arm64/package.sh out/build/rend-arm64 out/build/rend-arm64-harness
 ```
 
-Notes on the commands:
+上述命令有以下注意事项。
 
-- `BUILD_TESTING=ON` is needed only for the check executables in the bundle.
-- The Metal harness compiles its fixture directory in as an absolute path into this checkout
-  (`BF2_MENU_FIXTURES`), and its default GPU run reads the menu JPEG fixtures from there. The
-  flags above replace that path with the relative `fixtures`, and `package.sh` ships the
-  fixtures in `bin/fixtures`. `package.sh` refuses a harness that still names the checkout path.
-- `macos_fx_runtime` is no longer in the bundle. At this head it exists only with
-  `BF2_FX_DEVELOPER_ORACLE=ON`, and the S2 cache it read belonged to the retired Wine route.
-  The production native compiler is exercised by the Metal harness and by every client run.
+- 只有运行包中的检查程序需要 `BUILD_TESTING=ON`。
+- Metal 测试程序将当前工作树中夹具目录的绝对路径（`BF2_MENU_FIXTURES`）编译进程序，默认的 GPU 测试从该目录读取菜单 JPEG 夹具。上面的参数将这个路径替换为相对路径 `fixtures`，`package.sh` 将夹具放入 `bin/fixtures`。如果测试程序仍引用工作树路径，`package.sh` 会拒绝打包。
+- 运行包不再包含 `macos_fx_runtime`。在这一提交中，只有启用 `BF2_FX_DEVELOPER_ORACLE=ON` 才有该程序，而它读取的 S2 缓存属于已退出使用的 Wine 路径。Metal 测试程序和客户端每次运行都会使用生产版原生编译器。
 
-Results (all compile and link only):
+以下结果仅涉及编译和链接。
 
-| Target | Result | Size (bytes) |
+| 目标 | 结果 | 大小（字节） |
 | --- | --- | ---: |
-| `nativefx-arm64` (vkd3d-shader, vkd3d-common, MojoShader, harness) | built, all thin arm64 (`lipo -info`), 1 min 42 s | |
-| `bf2_client` (renderer ON) | built | 27,630,952 |
-| `bf2` | built | 14,344,608 |
-| `bf2_aidll` (`libaidll.dylib`) | built. The arm64 `BotMain.cpp` diagnostic patch is in this head, so no AI-code failure | 3,943,504 |
-| `libdice_py.dylib` | built | 1,794,336 |
-| `bf2_vtable_audit` | **0 failures**: 135 plugin pairs, AI behaviour checker 256 classes with 0 mismatches | |
-| `dice_py_check`, `bf2_aidll_loader_check`, `bf2_native_vtable_check`, `bf2_meme_dispatch_check`, `macos_gfx_forward`, `macos_metal_device` | built, arm64 | |
+| `nativefx-arm64`（vkd3d-shader、vkd3d-common、MojoShader、测试程序） | 已构建，均为单架构 arm64（`lipo -info`），耗时 1 分 42 秒 | |
+| `bf2_client`（启用渲染器） | 已构建 | 27,630,952 |
+| `bf2` | 已构建 | 14,344,608 |
+| `bf2_aidll`（`libaidll.dylib`） | 已构建。本提交包含针对 arm64 的 `BotMain.cpp` 诊断补丁，未出现 AI 代码导致的失败 | 3,943,504 |
+| `libdice_py.dylib` | 已构建 | 1,794,336 |
+| `bf2_vtable_audit` | **0 个失败**。插件接口与实现共 135 对，AI 行为检查器检查 256 个类，0 个不匹配 | |
+| `dice_py_check`、`bf2_aidll_loader_check`、`bf2_native_vtable_check`、`bf2_meme_dispatch_check`、`macos_gfx_forward`、`macos_metal_device` | 均已构建为 arm64 | |
 
-What the arm64 audit covers on an Intel host:
+在 Intel 主机上，arm64 审查覆盖下列内容。
 
-- `tools/macos/vtable_audit.py` compiles every static-plugin probe with the arm64 target's own
-  flags and compares the clang-computed slot maps of the 135 interface/implementation pairs.
-- `ai_behaviour_vtables.py` compares the AI behaviour classes against the `libaidll.so` ELF
-  manifest.
+- `tools/macos/vtable_audit.py` 使用 arm64 目标自身的标志编译所有静态插件探针，比较 clang 计算的 135 对接口与实现的槽位映射。
+- `ai_behaviour_vtables.py` 对照 `libaidll.so` 的 ELF 清单检查 AI 行为类。
 
-Both are static. They prove the arm64 compiler lays out the same slots, but they do not prove
-that the calls dispatch at run time. `bf2_native_vtable_check` and `bf2_meme_dispatch_check`
-cannot execute here: the gate prints that they "run in the M2 bundle", and they are the first
-step of `run.sh checks`.
+两者均为静态检查，能证明 arm64 编译器分配了相同的槽位。运行时能否正确分发调用仍需单独验证。`bf2_native_vtable_check` 和 `bf2_meme_dispatch_check` 无法在此处执行。检查程序会输出它们「run in the M2 bundle」，这是 `run.sh checks` 的第一步。
 
-Link warnings are the known ones from r3: the static-plugin prelinked objects are tagged
-macOS 15.0 while the link is for 11.0, and `libbf2_fx_runtime.a` appears twice. Every image has
-`minos 11.0` (SDK 26.2). Compiler warnings are the pre-existing classes
-(`-Wundefined-bool-conversion`, `-Wdeprecated-register` and others). None of them is new in an
-arm64 file.
+链接警告均为 r3 已知的问题。静态插件的预链接目标文件标记为 macOS 15.0，而链接目标为 11.0，且 `libbf2_fx_runtime.a` 出现两次。所有镜像均为 `minos 11.0`（SDK 26.2）。编译器警告也是已有类别（`-Wundefined-bool-conversion`、`-Wdeprecated-register` 等），没有 arm64 文件新增的警告。
 
-A Homebrew upgrade started by another session removed `/usr/local/bin/cmake` in the middle of the
-build. The build was regenerated with a private copy of the same CMake 4.4.2
-(`out/tools/cmake-4.4.2`) and finished. The result does not depend on that copy.
+构建过程中，另一会话发起的 Homebrew 升级移除了 `/usr/local/bin/cmake`。使用同一版本 CMake 4.4.2 的私有副本（`out/tools/cmake-4.4.2`）重新生成构建文件并完成构建。产物不依赖该副本。
 
-## M2 bundle
+<a id="m2-bundle"></a>
 
-`package.sh` writes `out/arm64-bundle/openbf2-arm64/` and the archive
-`out/arm64-bundle/openbf2-arm64-<hash>.tgz` next to it. Both are ignored by Git and contain no game
-content. The bundle root stands in for the repository root, so the loopback harness runs
-unchanged from inside it:
+## M2 运行包
 
-| Path | Contents |
+`package.sh` 写入目录 `out/arm64-bundle/openbf2-arm64/` 和旁边的归档文件 `out/arm64-bundle/openbf2-arm64-<hash>.tgz`。Git 忽略两者，二者均不包含游戏资源。运行包根目录代替仓库根目录，因此可直接在包内运行原有回环测试程序。
+
+| 路径 | 内容 |
 | --- | --- |
-| `out/build/arm64/bin_macos/` | `bf2_client`, `bf2`, `libaidll.dylib`, `libdice_py.dylib` (the layout `loopback.py --build arm64` expects) |
-| `tools/macos/loopback/` | `loopback.py`, `client.sb`, `server.sb`, `server.tcl`, `scripts/*.txt`, copied unchanged except for one line of `loopback.py` (below) |
-| `bin/` | `dice_py_check`, `bf2_aidll_loader_check`, `bf2_native_vtable_check`, `bf2_meme_dispatch_check`, `macos_gfx_forward`, `macos_metal_device` and its `fixtures/`, plus copies of both dylibs |
-| `check-lib/` | `copy_reg.py` and `types.py` for `dice_py_check` |
-| `reference/` | the Intel gate run's frontier set, client result and input-script line count; `loopback.py.diff`; the list of images that contain build-host path strings (debug info and `__FILE__`) |
-| `run.sh`, `README.txt`, `artifacts.txt`, `MANIFEST.sha256` | the runner, short instructions, per-image architecture, SHA-256, non-system dependencies and rpaths, and a hash of every file |
+| `out/build/arm64/bin_macos/` | `bf2_client`、`bf2`、`libaidll.dylib`、`libdice_py.dylib`（符合 `loopback.py --build arm64` 预期的布局） |
+| `tools/macos/loopback/` | `loopback.py`、`client.sb`、`server.sb`、`server.tcl`、`scripts/*.txt`。仅改动 `loopback.py` 中的一行（见下文），其余原样复制 |
+| `bin/` | `dice_py_check`、`bf2_aidll_loader_check`、`bf2_native_vtable_check`、`bf2_meme_dispatch_check`、`macos_gfx_forward`、`macos_metal_device` 和对应的 `fixtures/`，另有两个 dylib 的副本 |
+| `check-lib/` | 供 `dice_py_check` 使用的 `copy_reg.py` 和 `types.py` |
+| `reference/` | Intel 验收运行触发的未实现边界集合、客户端结果及输入脚本行数，另有 `loopback.py.diff` 和包含构建主机路径字符串的镜像清单（调试信息和 `__FILE__`） |
+| `run.sh`、`README.txt`、`artifacts.txt`、`MANIFEST.sha256` | 运行脚本、简短说明、各镜像的架构、SHA-256、非系统依赖及运行时搜索路径，以及每个文件的哈希值 |
 
-The one change to the harness copy: `loopback.py` takes its machine-wide run lock from
-`~/Library/Caches/OpenBF2-loopback/` (or `BF2_LOOPBACK_LOCK`). The copy
-takes it from `out/run/loopback.lock` inside the bundle, or from `BF2_LOOPBACK_LOCK` if that is set.
-`package.sh` refuses to package if the original line has changed. Ports (16890, 29911, with 16567
-denied), sandbox profiles, settings and scripts are unchanged.
+对测试程序副本的唯一改动涉及运行锁。原版 `loopback.py` 从 `~/Library/Caches/OpenBF2-loopback/`（或 `BF2_LOOPBACK_LOCK`）获取整机共用的运行锁。副本改用运行包内的 `out/run/loopback.lock`，若设置了 `BF2_LOOPBACK_LOCK` 则使用其指定的位置。如果原来那行发生变化，`package.sh` 会拒绝打包。端口（16890、29911，禁止 16567）、沙箱配置、设置和脚本均不变。
 
-`package.sh` gates the bundle. It fails if:
+`package.sh` 负责检查运行包，遇到下列任一情况会失败。
 
-- a Mach-O file is not arm64;
-- a dependency or rpath points anywhere other than `@rpath`, `@loader_path`, `@executable_path`,
-  `/usr/lib` or `/System/Library`;
-- a file has no valid signature after `codesign --force --sign -`.
+- 任一 Mach-O 文件不是 arm64 架构。
+- 依赖项或运行时搜索路径指向 `@rpath`、`@loader_path`、`@executable_path`、`/usr/lib` 或 `/System/Library` 之外的位置。
+- 文件在执行 `codesign --force --sign -` 后仍没有有效签名。
 
-`run.sh [--content DIR] MODE [MINUTES] [-- loopback options]` has these modes:
+`run.sh [--content DIR] MODE [MINUTES] [-- loopback options]` 支持以下模式。
 
-| Mode | What it does |
+| 模式 | 操作 |
 | --- | --- |
-| `preflight` | Runs first in every mode. Refuses a non-arm64 host and a shell running under Rosetta. Clears `com.apple.quarantine` inside the bundle, checks `MANIFEST.sha256`, then checks every image with `file` and `codesign -v`, re-signing ad hoc if the check fails. Finds Python 3.7 or later (`BF2_PYTHON`, then the bundle's own `python/`, then Command Line Tools `/usr/bin/python3`, Homebrew or python.org), `expect`, `sandbox-exec` and `lsof`. Checks the content folder and warns when it is on a different volume, because the clones then become full copies. |
-| `checks` | The checks of the old bundle without `macos_fx_runtime`, plus `bf2_meme_dispatch_check`, each with a time limit and an expected exit code. The three Metal frontier modes must exit 134. |
-| `gate` | `infantry-range`, `render-view-dalian`, `render-view-ocs` (`--scenario`), then the map2 reload run, as `tools/tracks/rend_gate.sh` does. Writes per run the frontier count, crash reports, script-finished flag and the view table against `reference/baselines/`, with compare PNGs for every view. Over the Intel limit is information only. |
-| `smoke` | `loopback.py --build arm64 --ai --bots 16 --ai-spawn-only --input-script play-combat --client-seconds 200`, the track gate command, on Dalian co-op. The verdict is PASS when the client is still running at 200 s, the server's exit is clean, there is no crash report and no `[FRONTIER]` appears that the Intel gate run did not reach. |
-| `smoke-ai` | The same with the full bot AI ticking. This tests the arm64 AI image under load. Bots move, so the script's aim can miss. |
-| `play [MIN]` | `--ai --bots 16`, no input script, `--client-seconds MIN*60+300`. Takes present PNGs about once a minute (at most 20) and logs `BF2_PLAY_TRACE` `[PLAY]` lines once a second. |
-| `collect` | Packs `results.txt`, `results/` and every run under `out/loopback/run-*` into `results.tgz`. Each run contributes its top-level logs and results, crash reports, `present/` and `client-home/`, plus any file under 20 MB that the game wrote inside its content clones after that run started. Every mode ends with `collect`. |
+| `preflight` | 每种模式均先执行此步骤。拒绝非 arm64 主机和通过 Rosetta 运行的 shell。清除包内的 `com.apple.quarantine`，检查 `MANIFEST.sha256`，再用 `file` 和 `codesign -v` 检查每个镜像。若签名检查失败，重新进行临时签名。查找 Python 3.7 或更高版本（依次检查 `BF2_PYTHON`、包内的 `python/`、Command Line Tools 的 `/usr/bin/python3`、Homebrew 或 python.org），并查找 `expect`、`sandbox-exec`、`lsof`。检查资源文件夹，若位于不同卷则发出警告，因为此时克隆会变成完整复制。 |
+| `checks` | 沿用旧运行包的检查，移除 `macos_fx_runtime` 并增加 `bf2_meme_dispatch_check`。每项均有时间限制和预期退出码。三个 Metal 未实现边界模式必须以 134 退出。 |
+| `gate` | 按 `tools/tracks/rend_gate.sh` 的方式执行 `infantry-range`、`render-view-dalian`、`render-view-ocs`（`--scenario`），再运行 map2 重新加载测试。每次运行记录未实现边界触发次数、崩溃报告、脚本完成标志和与 `reference/baselines/` 对照的视图表，并为每个视图生成对比 PNG。超过 Intel 阈值只作提示。 |
+| `smoke` | 在大连合作模式下执行该开发线的验收命令 `loopback.py --build arm64 --ai --bots 16 --ai-spawn-only --input-script play-combat --client-seconds 200`。通过（PASS）条件为 200 秒时客户端仍在运行、服务器正常退出、没有崩溃报告，且没有出现 Intel 验收时未触发的 `[FRONTIER]`。 |
+| `smoke-ai` | 与上项相同，但每个逻辑帧均运行完整的机器人 AI，以测试负载下的 arm64 AI 镜像。机器人会移动，因此脚本瞄准可能落空。 |
+| `play [MIN]` | 使用 `--ai --bots 16`，无输入脚本，指定 `--client-seconds MIN*60+300`。约每分钟保存一次呈现画面的 PNG（最多 20 张），每秒记录一次 `BF2_PLAY_TRACE` 的 `[PLAY]` 日志行。 |
+| `collect` | 将 `results.txt`、`results/` 和 `out/loopback/run-*` 下的每次运行打包为 `results.tgz`。每次运行收集顶层日志和结果、崩溃报告、`present/` 和 `client-home/`，以及游戏在该次运行开始后写入资源克隆目录且小于 20 MB 的所有文件。每种模式最后都执行 `collect`。 |
 | `all` | `checks`, `smoke`, `smoke-ai`. |
 
-The summary for each run (`results/<mode>.summary.txt`, also appended to `results.txt`) contains:
+每次运行的摘要（`results/<mode>.summary.txt`，也追加到 `results.txt` 中）包含以下内容。
 
-- the client and server results;
-- the input-script line count against the Intel run;
-- the frontiers reached, with the ones the Intel gate run did not reach marked `NEW`;
-- the triggered thread of each crash report;
-- watch-list lines from the client and server logs (`ExtendedFloat`, `bf2x87`, `SIGFPE`,
-  `pure virtual`, `vtable`, `EXC_BAD`/`EXC_ARITH`).
+- 客户端和服务器结果。
+- 与 Intel 运行记录对照的输入脚本行数。
+- 触发的未实现边界，Intel 验收时未触发过的标为 `NEW`。
+- 每份崩溃报告中触发崩溃的线程。
+- 客户端和服务器日志中命中关注列表的行（`ExtendedFloat`、`bf2x87`、`SIGFPE`、`pure virtual`、`vtable`、`EXC_BAD`/`EXC_ARITH`）。
 
-If the harness is interrupted (Ctrl-C), `run.sh` stops the server the same way the harness
-does, and still writes the summary and `results.tgz`.
+若通过 Ctrl-C 中断测试程序，`run.sh` 会按测试程序自身的方式停止服务器，并照常写出摘要和 `results.tgz`。
 
-`package.sh` also stages `tools/macos/loopback/{scenarios,pose,compare_views.py}` and the Intel
-baselines (`BF2_BASELINES`, default `<repo>/out/baselines`, into `reference/baselines/`). For an
-Intel rehearsal, `BF2_BUNDLE_ARCH=x86_64 BF2_BUNDLE_SKIP_CHECKS=1 package.sh X86_64_BUILD - DEST`
-stages an x86_64 build under `out/build/x86_64` (recorded in `build-tag.txt`, which `run.sh`
-passes to `--build`) without the check tools.
+`package.sh` 还会打包 `tools/macos/loopback/{scenarios,pose,compare_views.py}` 和 Intel 基线（`BF2_BASELINES`，默认为 `<repo>/out/baselines`，放入 `reference/baselines/`）。在 Intel 上预演时，`BF2_BUNDLE_ARCH=x86_64 BF2_BUNDLE_SKIP_CHECKS=1 package.sh X86_64_BUILD - DEST` 会将 x86_64 构建放入 `out/build/x86_64`（记录在 `build-tag.txt` 中，由 `run.sh` 传给 `--build`），不包含检查工具。
 
-`BF2_BUNDLE_DRYRUN=1` prints the harness commands without starting them.
-`BF2_BUNDLE_REHEARSAL=1` (`[TEMP]`, Intel rehearsal only) reports a wrong architecture or a
-manifest mismatch without stopping on it.
+`BF2_BUNDLE_DRYRUN=1` 只打印测试命令，不执行它们。`BF2_BUNDLE_REHEARSAL=1`（`[TEMP]`，仅供 Intel 预演）在架构错误或清单不匹配时报告问题并继续运行。
 
-What was verified on the Intel Mac (no arm64 code ran):
+以下项目已在 Intel Mac 上验证（没有执行 arm64 代码）。
 
-- **Bundle and archive.** `out/arm64-bundle/openbf2-arm64-3ad79c51.tgz` is 17 MB (59 MB
-  unpacked). A fresh extraction passes `shasum -c MANIFEST.sha256`.
-- **Architecture.** `lipo -archs` reports `arm64` for all 12 Mach-O files.
-- **Signatures.** `codesign -v` passes for every file, and every signature is ad hoc.
-- **Dependencies.** `otool -L` lists only `@rpath/libdice_py.dylib` and `@rpath/libaidll.dylib`
-  (the dylib IDs) plus `/usr/lib` and `/System/Library`, with rpath `@loader_path`. No path into
-  a build tree or Homebrew appears. The 12 images contain this Mac's source paths only as debug
-  information and `__FILE__` strings (`reference/build-path-strings.txt`). After the fixtures
-  rebuild, no runtime file path remains.
-- **Minimum OS.** All images are `minos 11.0`.
-- **Script syntax.** `bash -n` passes for `run.sh` and `package.sh`, and `run.sh` runs under
-  `/bin/bash` 3.2.
-- **Preflight.** It cleared two files that had `com.apple.quarantine` set on purpose. It
-  re-signed unsigned images and reported them, and it refused a missing content folder,
-  listing the paths it tried.
-- **Dry run.** `BF2_BUNDLE_DRYRUN=1` prints the exact harness commands for `smoke`, `smoke-ai`
-  and `play`, including extra options passed after `--`.
-- **`checks` on Intel.** With the arm64 binaries, every step launched, was recorded as FAIL
-  ("Bad CPU type", as expected) and went into `results.tgz`.
-- **Full rehearsal.** In a throwaway copy, the four game images were replaced with this head's
-  x86_64 build (`rend-track`), and the shared machine lock was used through
-  `BF2_LOOPBACK_LOCK`. `BF2_BUNDLE_REHEARSAL=1 ./run.sh smoke -- --client-seconds 90` ran the
-  real harness from inside the bundle. The server reached playing in 7.9 s. The client joined,
-  spawned and ran the script to its 90 s limit: 19 report lines, 17 PNGs and 16 bots
-  (`players t1 8/8 t2 9/9`). The server exited cleanly (`EXIT ... 0 0`), and no crash report
-  was written.
-  - The run reached the same three frontiers as the Intel gate run (SwiffRender fonts ×2 and
-    `ModuleGeomMisc::init`), and none that the Intel run did not. The verdict was PASS.
-  - `results.tgz` was 12 MB. It held the logs, PNGs and profiles, and no game-derived shader
-    cache or `.pyc` files.
+- **运行包与归档。** `out/arm64-bundle/openbf2-arm64-3ad79c51.tgz` 为 17 MB（解包后 59 MB）。全新解压后通过 `shasum -c MANIFEST.sha256`。
+- **架构。** `lipo -archs` 对全部 12 个 Mach-O 文件都报告 `arm64`。
+- **签名。** 所有文件均通过 `codesign -v`，且全部为临时签名。
+- **依赖项。** `otool -L` 仅列出 `@rpath/libdice_py.dylib`、`@rpath/libaidll.dylib`（dylib 的 ID）以及 `/usr/lib` 和 `/System/Library`，运行时搜索路径为 `@loader_path`。没有指向构建树或 Homebrew 的路径。12 个镜像中仅有调试信息和 `__FILE__` 字符串包含这台 Mac 上的源码路径（`reference/build-path-strings.txt`）。重新构建夹具后，不再残留构建机上的运行时文件路径。
+- **最低系统版本。** 所有镜像均为 `minos 11.0`。
+- **脚本语法。** `bash -n` 对 `run.sh` 和 `package.sh` 的检查均通过，`run.sh` 可在 `/bin/bash` 3.2 下运行。
+- **预检。** 两个有意设置 `com.apple.quarantine` 属性的文件均已清除该属性。脚本重新签名未签名的镜像并报告，资源文件夹不存在时拒绝运行并列出尝试的路径。
+- **空运行。** `BF2_BUNDLE_DRYRUN=1` 打印 `smoke`、`smoke-ai` 和 `play` 对应的准确测试命令，包括在 `--` 之后提供的额外选项。
+- **在 Intel 上运行 `checks`。** 使用 arm64 二进制文件时，每一步都发起了执行，均按预期因「Bad CPU type」记为 FAIL，并收录到 `results.tgz`。
+- **完整预演。** 在临时副本中，用当前提交（`rend-track`）的 x86_64 构建替换四个游戏镜像，通过 `BF2_LOOPBACK_LOCK` 使用整机共享锁。在包内用 `BF2_BUNDLE_REHEARSAL=1 ./run.sh smoke -- --client-seconds 90` 运行真实测试程序。服务器在 7.9 秒时进入对局状态。客户端加入、出生并运行脚本至 90 秒上限，产生 19 行报告和 17 张 PNG，场上有 16 个机器人（`players t1 8/8 t2 9/9`）。服务器正常退出（`EXIT ... 0 0`），未写入崩溃报告。
+  - 此次运行触及了与 Intel 验收相同的三个未实现边界（SwiffRender 字体 ×2和 `ModuleGeomMisc::init`），没有触发 Intel 运行时未触及的其他边界。结论为 PASS。
+  - `results.tgz` 大小为 12 MB，包含日志、PNG 和档案，不含由游戏资源生成的着色器缓存或 `.pyc` 文件。
 
-## Owner instructions (M2, milestone A2)
+<a id="owner-instructions-m2-milestone-a2"></a>
 
-Before you start:
+## 项目所有者操作说明（M2，里程碑 A2）
 
-- The M2 needs a logged-in desktop session, Terminal, and about 2 GB of free space on the volume
-  that holds the game. Each run clones the game folder; clones take little space.
-- The harness needs Python 3.7 or later. A bundle staged with `BF2_BUNDLE_PYTHON` (package.sh)
-  carries a portable CPython (python-build-standalone) in `python/` and needs neither Xcode nor
-  the Command Line Tools; macOS's own `/usr/bin/python3` is only a stub that offers that download.
-  Without `python/`, install the Command Line Tools (`xcode-select --install`) or point
-  `BF2_PYTHON` at another `python3`. The checks alone do not need Python.
-- Nothing else on the M2 may use UDP ports 16890 or 29911 during the runs. The harness waits up
-  to 10 minutes for them and then refuses to start. Port 16567 is never used.
-- If macOS asks whether `bf2` may accept incoming network connections, either answer works. The
-  runs use loopback only.
+开始前请确认以下条件。
 
-Steps:
+- M2 需要已登录的桌面会话和「终端」，游戏所在卷上还需约 2 GB 可用空间。每次运行都会克隆游戏文件夹，克隆占用空间很少。
+- 测试程序需要 Python 3.7 或更高版本。使用 `BF2_BUNDLE_PYTHON`（package.sh）制作的运行包在 `python/` 中自带便携版 CPython（python-build-standalone），无需 Xcode 或 Command Line Tools。macOS 自带的 `/usr/bin/python3` 只是提示下载工具的占位程序。若包内没有 `python/`，请安装 Command Line Tools（`xcode-select --install`），或将 `BF2_PYTHON` 指向其他 `python3`。只运行检查项时无需 Python。
+- 运行期间，M2 上不能有其他程序使用 UDP 端口 16890 或 29911。测试程序最多等待 10 分钟，之后拒绝启动。从不使用端口 16567。
+- 若 macOS 询问是否允许 `bf2` 接收入站网络连接，两种选择都可以。运行时仅使用回环网络。
 
-1. Copy `openbf2-arm64-<hash>.tgz` to the M2 (AirDrop, USB stick or `scp`).
-2. Unpack it on the same volume as the game, outside the game folder and outside
-   Desktop/Documents/Downloads:
+操作步骤如下。
+
+1. 将 `openbf2-arm64-<hash>.tgz` 复制到 M2（通过隔空投送、U 盘或 `scp`）。
+2. 解压到与游戏相同的卷，放在游戏文件夹及 Desktop/Documents/Downloads 之外。
    ```sh
    mkdir -p ~/OpenBF2-m2 && tar -xzf ~/Downloads/openbf2-arm64-*.tgz -C ~/OpenBF2-m2
    xattr -dr com.apple.quarantine ~/OpenBF2-m2/openbf2-arm64
    cd ~/OpenBF2-m2/openbf2-arm64
    ```
-   Short form for the renderer gate (the same standard tests as `tools/tracks/rend_gate.sh` on
-   the Intel gate machine): unpack (a bundle without `python/` also needs the Command Line Tools, see above), then
+   如只需快捷运行渲染器验收（与 Intel 验收机上的 `tools/tracks/rend_gate.sh` 执行相同的标准测试），解包后执行下列命令。缺少 `python/` 的运行包还需安装 Command Line Tools，见上文。
    ```sh
    /usr/bin/arch -arm64 /bin/bash ./run.sh --content "<Battlefield 2 folder>" gate
    ```
-   and AirDrop `results.tgz` (in the bundle folder) back. Do not touch the mouse or keyboard
-   while it runs (about 15 minutes; four game windows open one after another).
-   `gate` runs `infantry-range`, `render-view-dalian` and `render-view-ocs` through
-   `loopback.py --scenario`, then the map2 reload run (Dalian, `admin.runNextLevel` at 120 s to
-   operation_clean_sweep, 300 s). Each run's entry in `results.txt` gives the `[FRONTIER]` line
-   count, crash reports, whether the scenario script finished, and, for the two render-view
-   scenarios, a per-view table (`compare_views.py --all-pngs`) against the Intel reference views
-   in `reference/baselines/<scenario>/`. The reference views are the accepted Intel captures from
-   `out/baselines` (`package.sh` takes another folder from `BF2_BASELINES`). The M2 has a
-   different GPU, so a view over its Intel limit is reported as information and does not fail the
-   gate; the verdict is `CHECK` only for a frontier, a crash report or an unfinished script. A
-   side-by-side and heatmap PNG is written for every view to `results/compare/<scenario>/`.
-   `results.tgz` holds `results.txt`, those PNGs, every run's view captures (`present/`), client
-   and server logs and crash reports, and no game content.
-3. Preflight (a few seconds):
+   然后通过隔空投送将运行包目录中的 `results.tgz` 传回。运行期间不要操作鼠标或键盘（约 15 分钟，四个游戏窗口会依次打开）。`gate` 通过 `loopback.py --scenario` 运行 `infantry-range`、`render-view-dalian` 和 `render-view-ocs`，然后执行 map2 重载测试（从 Dalian 开始，第 120 秒执行 `admin.runNextLevel` 切换到 operation_clean_sweep，总时长 300 秒）。`results.txt` 中每次运行的条目均给出 `[FRONTIER]` 行数、崩溃报告及场景脚本是否完成。两个 render-view 场景还会对照 `reference/baselines/<scenario>/` 中的 Intel 参考视图，列出逐视图比较表（`compare_views.py --all-pngs`）。参考视图是 `out/baselines` 中已验收的 Intel 截图（`package.sh` 也能从 `BF2_BASELINES` 取得其他文件夹）。M2 使用不同的 GPU，某视图超出 Intel 阈值时只作提示，不会导致验收失败。只有触发未实现边界、出现崩溃报告或脚本未完成时，才给出 `CHECK` 结论。每个视图都会在 `results/compare/<scenario>/` 下生成并排对照和热图 PNG。`results.tgz` 包含 `results.txt`、这些 PNG、每次运行的视图截图（`present/`）、客户端和服务器日志及崩溃报告，不含游戏资源。
+3. 执行预检，约需几秒。
    ```sh
    /usr/bin/arch -arm64 /bin/bash ./run.sh preflight
    ```
-   It must print `preflight OK` and the content folder it found. If the game is not in
-   `~/Applications/Battlefield 2.app/Contents/drive_c/Battlefield 2`, add
-   `--content '/path/to/Battlefield 2'` to this and every later command. That folder holds
-   `mods/`, `python/` and `pylib-2.3.4.zip`. A refusal names exactly what is missing.
-4. Checks and both scripted runs (about 15 minutes; the first run compiles all effects):
+   必须输出 `preflight OK` 及找到的资源文件夹。如果游戏不在 `~/Applications/Battlefield 2.app/Contents/drive_c/Battlefield 2`，在本条及后续每条命令中加上 `--content '/path/to/Battlefield 2'`。该文件夹应包含 `mods/`、`python/` 和 `pylib-2.3.4.zip`。若拒绝运行，程序会明确列出缺失项。
+4. 运行检查及两次脚本测试，约需 15 分钟。首次运行会编译所有效果。
    ```sh
    /usr/bin/arch -arm64 /bin/bash ./run.sh all
    ```
-   While a scripted run is going, do not touch the mouse or keyboard. A game window opens at
-   800x600 and plays by itself: it joins, spawns, aims and fires, dies and respawns. Each
-   step prints `== PASS` or `== FAIL`, and each run prints its summary.
-   - If `native_vtable_check` or `meme_dispatch_check` fails, that is the vtable finding. Stop
-     there and send `results.tgz`.
-5. Hand play, about 10 minutes, using the checklist below:
+   脚本运行期间不要操作鼠标或键盘。游戏会打开一个 800x600 窗口，自动加入、出生、瞄准、开火、死亡并重生。每一步都会输出 `== PASS` 或 `== FAIL`，每次运行都会打印摘要。
+   - 如果 `native_vtable_check` 或 `meme_dispatch_check` 失败，即视为发现虚表问题。请就此停止并回传 `results.tgz`。
+5. 按下方清单手动游玩约 10 分钟。
    ```sh
    /usr/bin/arch -arm64 /bin/bash ./run.sh play 10
    ```
-   The window opens once the server has loaded Dalian. Note the wall-clock time of anything odd.
-   To end, use Esc > Quit, or let the time run out. Do not close Terminal while it runs.
-6. Send back `~/OpenBF2-m2/openbf2-arm64/results.tgz`, together with your notes. Every mode
-   rewrites it with everything collected so far.
+   服务器加载完 Dalian 后窗口就会打开。遇到异常请记下当时的实际钟表时间。结束时使用 Esc > Quit，或等时间耗尽。运行期间不要关闭「终端」。
+6. 传回 `~/OpenBF2-m2/openbf2-arm64/results.tgz` 及你的记录。每种模式都会将截至当时收集到的全部内容重新写入该文件。
 
-Hand-play checklist (with `play`):
+使用 `play` 模式时按下列清单手动检查。
 
-1. Window to spawn screen: how long did it take, and did the loading screen and menu look right?
-2. Spawn as each of two kits. Walk, sprint, crouch, go prone, jump, and look around with the mouse.
-   Does movement feel smooth, and is there any input lag or a stuck key?
-3. Fire, reload and switch weapons. Throw a grenade and watch the explosion (particles, physics
-   and sound).
-4. Kill a bot and get killed. Respawn at a different spawn point.
-5. Take a vehicle near your base (jeep, APC or tank): drive, use the turret, get out. Fly a
-   helicopter if one is near.
-6. Open the scoreboard (Tab), the commo rose (Q) and the in-game menu (Esc), and send one chat
-   line.
-7. Check the HUD numbers: ammo, health, tickets, the minimap and the kill messages. Note any
-   value that is 0, negative or plainly wrong.
-8. Look into the distance and at the ground: terrain, shadows, water and textures. Name anything
-   that differs from the Intel Mac.
-   - Too dark near the ground is a known gap (B3); note it but do not report it as new.
-9. Sound: weapons, vehicles, voices and 3D direction.
-10. Frame rate in heavy scenes. Stutter in the first minutes is the effect compiler and is
-    expected; stutter after that is not.
-11. Quit through Esc > Quit. Did the game close cleanly?
+1. 从出现窗口到出生界面花了多长时间？加载画面和菜单显示是否正常？
+2. 分别使用两种装备包出生。步行、冲刺、蹲伏、卧倒、跳跃并用鼠标环顾四周。移动是否流畅？是否有输入延迟或按键卡住？
+3. 开火、装填并切换武器。投掷手榴弹，观察游戏中的爆炸表现（粒子、物理和声音）。
+4. 击杀一个机器人，也让自己被击杀。换一个出生点重生。
+5. 在基地附近选择一辆载具（吉普车、装甲运兵车或坦克），驾驶、使用炮塔并下车。如果附近有直升机，也试着驾驶。
+6. 打开计分板（Tab）、通讯轮盘（Q）和游戏内菜单（Esc），发送一条聊天消息。
+7. 检查 HUD 中的弹药、生命值、增援票数、小地图和击杀消息。记录任何为 0、负数或明显有误的值。
+8. 观察远处与地面的地形、阴影、水面和纹理，指出与 Intel Mac 的所有差异。
+   - 近地面过暗是已知问题（B3），请记录，但不要当作新问题上报。
+9. 检查武器、载具和语音的声音，以及 3D 方向感。
+10. 观察复杂场景的帧率。最初几分钟因编译效果产生的卡顿属预期现象，之后的卡顿则不正常。
+11. 通过 Esc > Quit 退出，检查游戏是否正常关闭。
 
-What to watch for on arm64:
+在 arm64 上重点关注以下问题。
 
-- **x87 and `ExtendedFloat`.** On Intel, `bf2x87::Real` is the hardware `long double` (64-bit
-  mantissa). On arm64 it is the software `ExtendedFloat`. The signs of trouble are:
-  - a crash stack with `bf2x87` or `ExtendedFloat` frames;
-  - physics that differs from Intel (projectile drop, vehicle handling, rag dolls);
-  - timers or HUD numbers that drift or show wrong values.
-- **The vtable check.** `bf2_native_vtable_check` and `bf2_meme_dispatch_check` run for the
-  first time on arm64 (the Intel host runs only the static audit). A failure there, or a crash
-  in a virtual call (`EXC_BAD_ACCESS` near a small address, `pure virtual method called`) in a
-  menu or the HUD, is an ABI finding.
-- **Division by zero.** An integer division by zero traps on x86 (SIGFPE, `EXC_ARITH`) and
-  returns 0 on arm64. So a session that works on the M2 where the Intel Mac crashes with
-  `EXC_ARITH` is a finding, not a pass. So are zeros that appear on the M2 only (percentages,
-  bars, tickets).
-- **Float-to-unsigned conversion.** arm64 saturates negative values to 0, where x86 wraps them.
-  The eight script-reachable sites use `bf2x87::lowUInt32`. Colours or counters that read 0 on
-  the M2 only point at a site the scan missed (table above).
-- Anything marked `NEW` in a summary, any crash report, and any `FAIL` in the checks.
+- **x87 和 `ExtendedFloat`。** 在 Intel 上，`bf2x87::Real` 是硬件支持的 `long double`（64 位尾数）。在 arm64 上，它是软件实现的 `ExtendedFloat`。下列现象可能表明存在问题。
+  - 崩溃调用栈中有 `bf2x87` 或 `ExtendedFloat` 栈帧。
+  - 物理表现与 Intel 不同（弹道下坠、载具操控或布娃娃效果）。
+  - 计时器或 HUD 数字出现漂移或数值错误。
+- **虚表检查。** `bf2_native_vtable_check` 和 `bf2_meme_dispatch_check` 将首次在 arm64 上运行（Intel 主机只运行静态审查）。这些检查失败，或菜单和 HUD 中的虚函数调用崩溃（接近较小地址的 `EXC_BAD_ACCESS`、`pure virtual method called`），都属于 ABI 问题。
+- **除零。** 整数除零在 x86 上触发异常（SIGFPE、`EXC_ARITH`），在 arm64 上返回 0。如果同一会话在 Intel Mac 上因 `EXC_ARITH` 崩溃，在 M2 上却能运行，应记录为问题，不能判为通过。只有 M2 上出现的零值（百分比、进度条、增援票数）也应记录。
+- **浮点转无符号整数。** arm64 将负数饱和到 0，x86 则发生回绕。脚本可以触及的八处位置均使用 `bf2x87::lowUInt32`。若颜色或计数器只在 M2 上读出 0，则说明扫描可能漏掉了某处（见上表）。
+- 摘要中标为 `NEW` 的任何项目、任何崩溃报告，以及检查结果中的任意 `FAIL`。
 
-## Questions for the owner
+<a id="questions-for-the-owner"></a>
 
-- Where does the Battlefield 2 1.50 content live on the M2? The default assumes the same Wine
-  wrapper as the Intel Mac: `~/Applications/Battlefield 2.app/Contents/drive_c/Battlefield 2`.
-  It must sit on the same volume as the bundle so that it can be cloned.
-- How should files move between the Macs: AirDrop, a shared folder, `scp` or a USB stick? The
-  bundle is 17 MB (59 MB unpacked) and `results.tgz` is about 10 to 30 MB, mostly screenshots.
-- The harness needs Python 3.7 or later; current bundles bring their own (`python/`), so the
-  Command Line Tools are not needed.
+## 待项目所有者确认的问题
 
-## Open items
+- M2 上的《战地 2》1.50 资源存在哪里？默认假设使用与 Intel Mac 相同的 Wine 封装路径 `~/Applications/Battlefield 2.app/Contents/drive_c/Battlefield 2`。资源必须与运行包位于同一卷，才能使用克隆。
+- 两台 Mac 之间采用哪种方式传输文件，是隔空投送、共享文件夹、`scp` 还是 U 盘？运行包为 17 MB（解包后 59 MB），`results.tgz` 约为 10 至 30 MB，主要是截图。
+- 测试程序需要 Python 3.7 或更高版本，当前运行包已自带（`python/`），无需安装 Command Line Tools。
 
-- No M2 execution yet. Every arm64 claim above is compile, link, or static. The A1 bundle is
-  ready for the owner's A2 run (instructions above).
-- The `run.sh` watch list is a text filter. It finds named symptoms in the logs but does not
-  replace reading the summaries and crash stacks.
-- No full x86_64 relink of this branch (touched TUs compiled for x86_64 only). The
-  coordinator's merge gate should rebuild `bf2_client` and `bf2` for x86_64.
-- Signed float-to-int out-of-range sites are not inventoried (see the table above).
-- MSVC x86/x64 and Linux are not checked here. All edits are inside `__APPLE__`, in macOS
-  or cross-build CMake branches, or in includes guarded by `_WIN32 && !_M_IX86` (the same
-  result on MSVC).
+<a id="open-items"></a>
+
+## 待办事项
+
+- 尚未在 M2 上运行。上文所有 arm64 结论均仅涉及编译、链接或静态检查。A1 运行包已准备好，供项目所有者执行 A2（操作说明见上文）。
+- `run.sh` 的关注列表采用文本过滤，可在日志中找出指定症状。仍需阅读摘要和崩溃调用栈。
+- 本分支未完整重新链接 x86_64（仅为 x86_64 编译了涉及改动的翻译单元）。协调者在合并检查时应重新构建 x86_64 版 `bf2_client` 和 `bf2`。
+- 尚未清点浮点转有符号整数时越界的位置（见上表）。
+- 本次未检查 MSVC x86/x64 和 Linux。改动均位于 `__APPLE__` 内、macOS 或交叉构建的 CMake 分支内，或受 `_WIN32 && !_M_IX86` 保护的头文件包含处（MSVC 上结果相同）。

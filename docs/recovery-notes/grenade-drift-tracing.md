@@ -1,14 +1,27 @@
-# Opt-in grenade drift tracing
+<a id="opt-in-grenade-drift-tracing"></a>
 
-This temporary diagnostic supports [issue #20](https://github.com/B2BF/OpenBF2/issues/20), which originally reported sideways grenade drift with a retail client connected to the Linux rebuilt server. The reported video shows a smooth curve in the thrower's view on Gulf of Oman's airfield. Joined tests against the Windows rebuilt dedicated server captured four throws before a recovered deviation-scale correction and four afterward. The initial velocity deviation became smaller, but the user still reported lighter drift on two corrected-run grenades. The issue remains unresolved. Both server traces show straight horizontal motion after the initial deviation; the retail client's displayed correction remains an inference because no second-client view or client trajectory trace was captured.
+# 按需启用的手榴弹漂移跟踪
 
-The trace is **[CHOSEN, not recovered]**, requested by the user for the next normal test run. It observes existing values at launch, physics integration, collision, detonation and projectile network state processing. It makes no change to projectile physics or protocol. It is disabled unless `BF2_TRACE_GRENADES` is exactly `1` when the process first checks the setting.
+这项临时诊断服务于[议题 #20](https://github.com/B2BF/OpenBF2/issues/20)。
+最初的反馈是用原版客户端连接 Linux 重建服务器时，游戏中的手榴弹出现横向漂移。
+反馈视频中，在 Gulf of Oman 的机场上，投掷者视角可见平滑弧线。
+连接 Windows 重建专用服务器的测试分别在修正还原代码的偏差缩放前后各捕获了四次投掷。
+初速度偏差减小，但用户仍反馈修正后有两枚手榴弹轻微漂移。问题尚未解决。
+两次服务器跟踪均显示初始偏差之后水平运动为直线。
+由于未捕获第二客户端视角或客户端轨迹，原版客户端显示的修正效果仍属推断。
 
-## Enable it for a normal test
+此跟踪属于 **[CHOSEN, not recovered]**，由用户要求在下一次常规测试中使用。
+它观察发射、物理积分、碰撞、引爆和投射物网络状态处理时的现有数值，
+不改变投射物物理或协议。只有进程首次检查设置时 `BF2_TRACE_GRENADES` 恰好为 `1` 才会启用。
 
-Use an executable rebuilt with this change. Set the environment in the same terminal that starts the executable; starting an already-running launcher does not update that launcher's environment.
+<a id="enable-it-for-a-normal-test"></a>
 
-Windows PowerShell:
+## 在常规测试中启用
+
+使用包含此改动的重建可执行文件。在启动可执行文件的同一终端设置环境变量。
+再次启动已在运行的启动器不会更新该启动器的环境。
+
+在 Windows PowerShell 中运行以下命令。
 
 ```powershell
 $env:BF2_TRACE_GRENADES = '1'
@@ -16,9 +29,10 @@ $env:BF2_GRENADE_TRACE_FILE = "$PWD\bf2-grenades.log"
 # Start the rebuilt executable here with your usual test arguments.
 ```
 
-The second setting is optional. Without it, the dedicated server writes `bf2-grenades-server.log` and the rebuilt client writes `bf2-grenades-client.log` in its working directory. Use separate explicit filenames when tracing both processes. Parent directories must already exist. An open failure is reported to stderr.
+第二项设置可选。省略时，专用服务器在其工作目录写入 `bf2-grenades-server.log`，重建客户端在自己的工作目录写入 `bf2-grenades-client.log`。
+同时跟踪两个进程时，请分别显式指定不同文件名。父目录必须已存在。打开失败会报告至 stderr。
 
-Linux shell:
+在 Linux shell 中运行以下命令。
 
 ```bash
 export BF2_TRACE_GRENADES=1
@@ -26,9 +40,12 @@ export BF2_GRENADE_TRACE_FILE="$PWD/bf2-grenades.log"
 # Start ./bf2 here with your usual test arguments.
 ```
 
-The retail client cannot emit this instrumentation. A retail-client/rebuilt-server test therefore supplies a server trace and the client's video. For the next run, throw a few M67 grenades in the direction showing the curve, then return the log and the matching video with the build identity. An observer-client video, if available, provides an independent view. Keep the normal server configuration; agent-run tests must use an explicitly configured unused port other than the owner's reserved 16567.
+原版客户端无法输出这套插桩记录，因此原版客户端连接重建服务器的测试只能提供服务器跟踪及客户端视频。
+下次运行时，在游戏中朝能复现弧线的方向投掷几枚 M67，随后一并提供日志、对应视频和构建标识。
+如果有旁观客户端的视频，还能获得独立视角。沿用常规服务器配置。
+代理执行测试时须显式指定空闲端口，避开所有者保留的 16567。
 
-To disable future processes, remove the environment variables before starting them:
+若要让后续进程禁用跟踪，请在启动前删除环境变量。
 
 ```powershell
 Remove-Item Env:BF2_TRACE_GRENADES, Env:BF2_GRENADE_TRACE_FILE -ErrorAction SilentlyContinue
@@ -38,100 +55,216 @@ Remove-Item Env:BF2_TRACE_GRENADES, Env:BF2_GRENADE_TRACE_FILE -ErrorAction Sile
 unset BF2_TRACE_GRENADES BF2_GRENADE_TRACE_FILE
 ```
 
-The enable setting is cached for the life of a process, so changing its parent terminal's environment does not change a running process.
+是否启用的设置会在进程整个生命周期内缓存，修改父终端环境不会影响运行中的进程。
 
-## Read the log
+<a id="read-the-log"></a>
 
-The diagnostic selects only the template named `ushgr_m67_Projectile`, case-insensitively. It admits at most 16 selections and writes at most 8192 rows per process. Rows append to an existing file and flush immediately; choose a fresh filename to separate runs. Logging and flushing can affect timing, so use short diagnostic runs rather than interpreting them as performance measurements.
+## 阅读日志
 
-Each row carries `tick`, object ID, network ID and a process-local selection serial. A zero network ID means no assigned cached network identity was observed. Serial numbers restart with each process and are not global identities.
+诊断只选择名称为 `ushgr_m67_Projectile` 的模板，不区分大小写。
+每个进程最多选取 16 次，写入 8192 行。各行追加到已有文件后立即刷新，
+需区分多次运行时请选择新文件名。写日志和刷新可能影响时序，请使用短时诊断，不要将其当作性能测量。
 
-- `launch` records cached origin, projectile transform, weapon speed, throw strength, inherited velocity and the resulting launch velocity. This occurs before optional authored starting rotation and random spin are applied.
-- `physics` records the existing integration step: current position, planned next position, post-acceleration velocity, acceleration and impulse inputs, integration velocity, drag, mass and gravity modifier. It precedes the existing position setter and does not claim to be the final transform after every subsequent system update.
-- `collision`, `detonate` and `destroy` identify the corresponding instrumented engine boundaries and their existing values. Cache returns can bypass `destroy`; a reused object's new ID still separates its next selection. These records alone do not prove damage, score or a remote visual effect.
-- `net_send` and `net_receive` record the selected state-ring pose, state mask, requested position/rotation channels and stream compression reference. A pose field is not sent by a delta whose corresponding bit is absent. Sender completion is not proof of packet delivery, and a receiver record is not proof of the final displayed transform. The projectile protocol has no transmitted velocity channel here.
+每行均包含 `tick`、对象 ID、网络 ID 和进程内选取序号。
+网络 ID 为零表示没有观察到已分配的缓存网络标识。序号在每个进程中重新计数，不能作为全局标识。
 
-The trace does not instrument the retail client's interpolation proxy, camera rendering, or every force setter. Retail client instructions inspected during this investigation show blending from the local proxy toward received projectile positions. That provides a mechanism for a smooth visible curve when the server follows a different trajectory; the four-throw server trace below does not directly observe that blending.
+- `launch` 记录缓存起点、投射物变换、武器速度、投掷强度、继承速度及最终发射速度。
+  记录发生在应用内容配置中可选的初始旋转和随机自旋之前。
+- `physics` 记录现有积分步骤，包括当前位置、计划下一位置、加速后的速度、加速度与冲量输入、
+  积分速度、阻力、质量及重力修正系数。记录发生在已有位置设置方法之前，不能代表所有后续系统更新后的最终变换。
+- `collision`、`detonate` 和 `destroy` 标识相应引擎插桩边界及现有数值。
+  归还缓存可能绕过 `destroy`，复用对象的新 ID 仍可区分下次选取。
+  仅据这些记录无法证明造成伤害、获得分数或远端显示了特效。
+- `net_send` 和 `net_receive` 记录从状态环形缓冲区选取的姿态、状态掩码、请求的位置和旋转通道及流压缩参考。
+  增量中若无相应位，就不会发送该姿态字段。发送端完成不代表包已送达，
+  接收记录也不代表最终显示的变换。这里的投射物协议没有传输速度的通道。
 
-## Four-throw joined observation
+跟踪未给原版客户端的插值代理、相机渲染或每个力设置方法插桩。
+调查中检查的原版客户端指令表明，它会从本地代理向收到的投射物位置混合过渡。
+服务器轨迹不同时，这种机制可能形成可见的平滑弧线。
+下文四次投掷的服务器跟踪没有直接观察到该混合过程。
 
-The user completed four throws in the Windows dedicated test and reported two drifting left, one right, and an uncertain fourth. That description does not establish which serial corresponds to each screen direction. The captured server log is `out/grenade-drift-20261004/windows-live-20261004/logs/grenades.log`. Analysis used the immutable 525-line snapshot `analysis-native-scope/grenades.snapshot.log` under the same diagnostic directory, SHA-256 `6052f4f5983ffff5892bbf5c0857b55d834432fa18b76479d482706c790d0d81`. `analysis-native-scope/analyze.py` reproduces `analysis.json`.
+<a id="four-throw-joined-observation"></a>
 
-Every throw starts at the logged launch position but has a changed velocity by the first physics step, before any logged collision. Initial acceleration and impulse are zero in all four cases.
+## 联机观察四次投掷
 
-| Serial | Launch tick | Launch X/Z velocity | First physics X/Z velocity | Horizontal angle change | First collision tick |
+用户在 Windows 专用服务器测试中投掷四次，反馈两次向左漂移、一次向右，第四次不确定。
+仅据描述无法确定各序号对应的屏幕方向。
+捕获的服务器日志为 `out/grenade-drift-20261004/windows-live-20261004/logs/grenades.log`。分析使用同一诊断目录下不可变的 525 行快照 `analysis-native-scope/grenades.snapshot.log`，
+SHA-256 为 `6052f4f5983ffff5892bbf5c0857b55d834432fa18b76479d482706c790d0d81`。运行 `analysis-native-scope/analyze.py` 可复现 `analysis.json`。
+
+每次投掷均从日志记录的发射位置开始，但在首个物理步骤时速度已变化，早于日志中的任何碰撞。
+四次的初始加速度和冲量均为零。
+
+| 序号 | 发射逻辑帧 | 发射 X/Z 速度 | 首个物理步骤 X/Z 速度 | 水平角度变化 | 首次碰撞逻辑帧 |
 | --- | ---: | --- | --- | ---: | ---: |
-| 1 | 4073 | -22.984978 / 6.338440 | -23.804731 / 3.204901 | +7.74917 degrees | 4110 |
-| 2 | 4199 | -21.938141 / 9.184554 | -21.199678 / 10.540930 | -3.72058 degrees | 4238 |
-| 3 | 4317 | -23.530228 / 3.167596 | -24.622019 / 3.010778 | +0.69545 degrees | 4344 |
-| 4 | 4432 | -23.005060 / 5.339463 | -23.346245 / 2.988205 | +5.77304 degrees | 4474 |
+| 1 | 4073 | -22.984978 / 6.338440 | -23.804731 / 3.204901 | +7.74917 度 | 4110 |
+| 2 | 4199 | -21.938141 / 9.184554 | -21.199678 / 10.540930 | -3.72058 度 | 4238 |
+| 3 | 4317 | -23.530228 / 3.167596 | -24.622019 / 3.010778 | +0.69545 度 | 4344 |
+| 4 | 4432 | -23.005060 / 5.339463 | -23.346245 / 2.988205 | +5.77304 度 | 4474 |
 
-The signed angle is the change in `atan2(vz, vx)`, normalized to the interval from -180 to +180 degrees; it is not a screen-left/right label. The launch speed is approximately 25 for each throw; first-step speeds are 25.20931, 25.05237, 25.23037 and 25.11920. Each velocity change is perpendicular to its original launch vector within the printed float precision: the launch-vector dot products with the changes are between `3.45e-6` and `2.82e-5`.
+带符号角度是 `atan2(vz, vx)` 的变化量，归一化到 -180 至 +180 度区间，不表示屏幕左右方向。
+各次发射速率约为 25，首步速率依次为 25.20931、25.05237、25.23037 和 25.11920。
+在输出的浮点精度内，速度变化量均垂直于原发射向量，发射向量与变化量的点积介于 `3.45e-6` 与 `2.82e-5` 之间。
 
-Before the first logged collision, the four traces contain 38, 40, 28 and 43 physics steps respectively. This boundary includes the physics row preceding a collision in the same tick. Horizontal velocity is constant throughout each interval, lateral acceleration and impulse remain zero, ticks have no gaps, and every next step starts exactly at the previous logged target position. All 24, 25, 17 and 27 requested preimpact network-position records respectively match that same tick's latest physics target exactly at logged precision. Drag is zero.
+首次记录的碰撞前，四条跟踪分别包含 38、40、28、43 个物理步骤。
+该范围计入与碰撞同一逻辑帧中先记录的物理行。
+每段期间水平速度恒定，横向加速度和冲量为零，逻辑帧连续无缺，
+每个下一步的起始位置都与上一步记录的目标位置完全一致。
+四次碰撞前请求的 24、25、17 和 27 条网络位置记录在日志精度内均与同一逻辑帧最新物理目标完全一致。阻力为零。
 
-These observations rule out a continuously applied sideways force, an intervening logged collision, or a state-ring position mismatch as the explanation for these four preimpact server trajectories. They locate the initial discrepancy between the thrown launch calculation and first integration. They do not establish packet delivery or the position rendered by the retail client.
+就这四次服务器碰撞前轨迹而言，以上观察排除了持续施加横向力、中间发生已记录碰撞、
+状态环形缓冲区位置不匹配三种解释。初始差异出现在投掷发射计算和首次积分之间。
+尚无法确定数据包是否送达，也无法确定原版客户端实际渲染的位置。
 
-## Recovered deviation-scale mismatch
+<a id="recovered-deviation-scale-mismatch"></a>
 
-Fresh original Linux ELF instructions identify a concrete mismatch in the shared `DeviationComp::postFire` body at `0x825C430`. The two virtual calls at `0x825C6F0` and `0x825C779` use primary-vtable slot `+0x32C`. The `GenericFireArm` vtable at `0x88B4600`, with address point `0x88B4608`, has the corresponding entry at `0x88B4934`, resolving to `GenericFireArm::getVelocity() const` at `0x8253C20`. The subsequent divisions at `0x825C701` and `0x825C787` use the float constant 100 at `0x88844B8`.
+## 已还原的偏差缩放不符问题
 
-The Windows dedicated PE confirms the same operation in `postFire` at `0x5C2C50`. Calls at `0x5C2DEA` and `0x5C2E41` use the `IWeaponObject` face's slot `+0x18C`; vtable entry `0x7D104C` resolves to the velocity getter at `0x5824C0`. The following instructions at `0x5C2DF0` and `0x5C2E47` multiply by `0.01f` (`0x3C23D70A` at `0x784978`). Both images scale each transform-axis component before multiplying by its deviation sample. `getDevMod` is a separate method, not an alternative name for this velocity query.
+重新检查 Linux 原版 ELF 指令后，确认共用 `DeviationComp::postFire` 的实现（`0x825C430`）存在具体差异。
+`0x825C6F0` 与 `0x825C779` 处的两次虚调用使用主虚函数表槽位 `+0x32C`。
+`GenericFireArm` 虚函数表位于 `0x88B4600`，地址点为 `0x88B4608`，对应条目在 `0x88B4934`，
+解析到 `GenericFireArm::getVelocity() const`（`0x8253C20`）。随后的除法位于 `0x825C701` 和 `0x825C787`，使用 `0x88844B8` 处的浮点常量 100。
 
-The reconstructed body instead called `getDevMod()` for both axes and omitted the division. That getter currently returns 1. The recovered operation requires two separate velocity queries, each divided by 100 before applying that axis's existing deviation. For the M67's authored velocity 25, the required scale is 0.25, so the previous code applied four times the intended additive deviation. This is a recovery correction, not an intentional change to retail spread policy. It preserves the existing random inputs, axis order and repeated virtual queries.
+Windows 专用服务器 PE 的 `postFire`（`0x5C2C50`）确认了同一操作。
+`0x5C2DEA` 和 `0x5C2E41` 的调用使用 `IWeaponObject` 接口的 `+0x18C` 槽位，虚表项 `0x7D104C` 解析到 `0x5824C0` 处的速度读取方法。
+随后 `0x5C2DF0` 和 `0x5C2E47` 处的指令乘以 `0.01f`（位模式 `0x3C23D70A`，位于 `0x784978`）。
+两个映像都先缩放变换轴的各个分量，再乘以对应偏差样本。
+`getDevMod` 是另一个方法，与此次速度查询无关。
 
-The corrected operation is shared by weapons using `DeviationComp::postFire`; it is not a grenade-specific clamp. No protocol, serialized layout or public interface change is required. The first four-throw measurements are consistent with this excessive perpendicular launch deviation. The corrected joined test below shows reduced deviation and residual reported visual drift. The explanation that retail prediction turns a trajectory difference into a smooth visible curve remains an inference without a client trajectory trace. No claim is made about the other helicopter, TV missile or hit-registration reports.
+重建的函数体对两个轴都调用 `getDevMod()`，还省略了除法。该方法目前返回 1。
+还原的操作要求分别查询两次速度，每次先除以 100 再应用该轴现有偏差。
+游戏中 M67 配置的速度为 25，所需比例为 0.25，因此旧代码施加的叠加偏差为预期的四倍。
+此处修正还原错误，未有意改变原版散布策略。现有随机输入、轴顺序和重复虚查询均保留。
 
-The recovery patch restores both velocity calls, percentage scaling and axis arithmetic order. Windows x86 client/server syntax checks, the x86 dedicated diagnostic link, the x64 strict link and the Linux strict link passed. The x64 executable was linked into `bin_w64ded_deviation` so the running pre-fix test executable could remain untouched. The first four-throw capture precedes the correction; the later capture below uses the corrected executable.
+所有使用 `DeviationComp::postFire` 的游戏武器共用修正后的操作，未给手榴弹单独限幅。
+无需修改协议、序列化布局或公开接口。最初四次投掷的测量结果与过大的垂直于发射向量的偏差相符。
+下文修正后的联机测试显示偏差减小，但用户仍反馈画面漂移。
+缺少客户端轨迹跟踪，原版预测将轨迹差异转化为平滑可见弧线的解释仍属推断。
+尚未就其他直升机、电视制导导弹或命中判定问题得出结论。
 
-`Code/Tests/deviation_scale_runtime.cpp` strict-links the actual production deviation implementation and uses real projectile transforms, weapon velocity lookup and point-physics storage. Controlled game input and cached offsets isolate the spread scaling independently of random samples. All 52 checks pass with the corrected object; linking the preserved old object instead gives 17 failures. Cases cover velocities 25, 100 and 1000, identity and elevated transforms, two distinct velocity-query results, the existing threshold, dummy-projectile cache reuse and unchanged fire-deviation accumulation. The test also requires no `getDevMod` calls. MSVC x86 syntax validation of the fixture passes. The companion Python runner accepts `--engine-build`, `--output`, and an optional `--component-object` for this negative control. This is a focused runtime regression, not a joined-client result.
+还原补丁恢复了两次速度调用、百分比缩放及各轴的算术运算顺序。
+Windows x86 客户端和服务器语法检查、x86 专用服务器诊断链接、x64 严格链接及 Linux 严格链接均通过。
+x64 可执行文件链接到 `bin_w64ded_deviation`，以免影响正在运行的修复前测试程序。
+首次四次投掷的捕获在修正前进行，下文后续捕获使用修正后的可执行文件。
 
-The corrected Windows x64 executable was subsequently started through normal `BF2::init` startup on loopback game port 16588, query port 29988, using an isolated copy of the Gulf of Oman 32-player Conquest content. Its query reply confirmed the map, `openplaying` state and game port before the user joined and performed the four throws described below. Tracing is enabled into `out/grenade-drift-20261004/windows-fixed-20261004/logs/grenades.log`. The original test session on 16587 was left unchanged for comparison.
+`Code/Tests/deviation_scale_runtime.cpp` 严格链接实际正式偏差实现，使用真实投射物变换、武器速度查询及点物理存储。
+通过受控游戏输入和缓存偏移量隔离散布缩放，排除随机样本影响。
+使用修正后的目标文件时全部 52 项检查通过，改为链接保留的旧目标文件则有 17 项失败。
+用例覆盖速度 25、100 和 1000，单位变换与仰角变换，两次不同的速度查询结果，
+已有阈值、虚拟投射物缓存复用和保持不变的开火偏差累积。
+测试还要求不调用 `getDevMod`。夹具通过 MSVC x86 语法验证。
+配套 Python 运行器接受 `--engine-build`、`--output`，以及可选的 `--component-object` 以执行反例对照。
+此项只验证专项运行时回归，未覆盖客户端加入后的表现。
 
-## Corrected-server joined observation
+随后通过正常 `BF2::init` 启动路径运行修正后的 Windows x64 可执行文件，
+环回游戏端口为 16588，查询端口为 29988，使用 Gulf of Oman 32 人征服模式内容的独立副本。
+查询应答确认了地图、`openplaying` 状态和游戏端口，之后用户加入并完成下文四次投掷。
+跟踪已启用，写入 `out/grenade-drift-20261004/windows-fixed-20261004/logs/grenades.log`。原先端口 16587 的测试会话保持不变，供对比。
 
-The user joined the corrected server, PID 37876, and reported that two grenades still deviated, but more lightly. The new capture contains four complete throws. Analysis used the separate immutable 524-line snapshot `out/grenade-drift-20261004/analysis-fixed-native-scope/grenades.snapshot.log`, SHA-256 `11bb272d5d4415e3160221f3d078829cd15c8c6ca2f356a6604f5689f1457339`. Its `analyze.py`, `analysis.json` and `comparison.json` preserve this result without replacing the earlier run.
+<a id="corrected-server-joined-observation"></a>
 
-| Serial | Launch tick | Horizontal angle change | Full 3D angle change | First collision tick | Preimpact physics steps |
+## 修正后服务器的联机观察
+
+用户加入修正后的服务器（PID 37876），反馈仍有两枚手榴弹出现偏差，但程度较轻。
+新捕获包含四次完整投掷。分析使用单独的不可变 524 行快照 `out/grenade-drift-20261004/analysis-fixed-native-scope/grenades.snapshot.log`，
+SHA-256 为 `11bb272d5d4415e3160221f3d078829cd15c8c6ca2f356a6604f5689f1457339`。相应的 `analyze.py`、`analysis.json` 和 `comparison.json` 保留了此次结果，未替换先前运行记录。
+
+| 序号 | 发射逻辑帧 | 水平角度变化 | 完整三维角度变化 | 首次碰撞逻辑帧 | 碰撞前物理步数 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 1 | 4247 | +0.48857 degrees | 2.08905 degrees | 4275 | 29 |
-| 2 | 4309 | -1.52509 degrees | 2.50981 degrees | 4339 | 31 |
-| 3 | 4379 | -2.04825 degrees | 2.07180 degrees | 4411 | 33 |
-| 4 | 4447 | -0.36297 degrees | 0.91572 degrees | 4495 | 49 |
+| 1 | 4247 | +0.48857 度 | 2.08905 度 | 4275 | 29 |
+| 2 | 4309 | -1.52509 度 | 2.50981 度 | 4339 | 31 |
+| 3 | 4379 | -2.04825 度 | 2.07180 度 | 4411 | 33 |
+| 4 | 4447 | -0.36297 度 | 0.91572 度 | 4495 | 49 |
 
-Angles compare the logged launch velocity with the first physics velocity, using the same convention as the earlier table. The mean absolute horizontal change fell from 4.48456 to 1.10622 degrees, and the maximum from 7.74917 to 2.04825 degrees. These are independent four-throw samples with different aim and random draws, not a controlled replay or proof of an exact fourfold ratio. The source and focused regression establish the scale correction separately.
+角度比较的是日志中的发射速度和首次物理速度，约定与上表相同。
+水平变化绝对值的平均值从 4.48456 度降至 1.10622 度，最大值从 7.74917 度降至 2.04825 度。
+两组各四次投掷样本彼此独立，瞄准和随机抽样不同，无法作为受控重放或精确四倍关系的证明。
+源码及专项回归从另一途径确认了缩放修正。
 
-As before, each first step starts at the logged launch position with zero acceleration and impulse. The velocity changes are perpendicular to the launch vectors within logged precision. Horizontal velocity then remains constant until first contact, with zero lateral acceleration/impulse, no missing ticks and no position discontinuities. All 18, 19, 20 and 30 requested preimpact network positions respectively equal the latest same-tick physics target exactly at logged precision. This corrected run therefore does not show a gradually curving server trajectory or a mismatched sender state-ring position. It does not establish what the retail client predicted or rendered, and the user's lighter residual drift is not considered resolved.
+与先前一样，各次首步均从记录的发射位置开始，加速度和冲量为零。
+在日志精度内，速度变化量垂直于发射向量。其后水平速度直到首次接触都保持恒定，
+横向加速度和冲量为零，没有丢失逻辑帧，也没有位置跳变。
+四次碰撞前请求的 18、19、20 和 30 个网络位置在日志精度内均完全等于同一逻辑帧的最新物理目标。
+因此，修正后的这次运行没有显示服务器轨迹逐渐弯曲或发送端状态环形缓冲区位置不匹配。
+无法据此确定原版客户端预测或渲染了什么。用户报告的残余轻微漂移仍视为未解决。
 
-## Live normal-table comparison
+<a id="live-normal-table-comparison"></a>
 
-A read-only process-memory comparison captured the initialized normal-distribution tables from the running retail client and corrected Windows x64 server. The report is `out/grenade-drift-20261004/live-spread-tables.json`; each read covers only the table's 4096 bytes, containing 1024 floats.
+## 运行中正态分布表的比较
 
-| Process | Image MD5 | Table address in that process |
+以只读方式比较进程内存，捕获了正在运行的原版客户端和修正后 Windows x64 服务器已初始化的正态分布表。
+报告为 `out/grenade-drift-20261004/live-spread-tables.json`，每次只读取该表的 4096 字节，包含 1024 个浮点数。
+
+| 进程 | 映像 MD5 | 表在该进程中的地址 |
 | --- | --- | --- |
-| Retail client PID 62652, `D:\B2BF Launcher\Battlefield2\BF2.exe` | `26a0855a8881ba9e7414e5c7f7c74ab8` | `0x9F4DB0` |
-| Corrected server PID 37876, `bin_w64ded_deviation\bf2_w64ded.exe` | `0f62b6acba21bc7aad931de3a749b3e4` | `0x7FF7908D5540` |
+| 原版客户端 PID 62652，`D:\B2BF Launcher\Battlefield2\BF2.exe` | `26a0855a8881ba9e7414e5c7f7c74ab8` | `0x9F4DB0` |
+| 修正后的服务器 PID 37876，`bin_w64ded_deviation\bf2_w64ded.exe` | `0f62b6acba21bc7aad931de3a749b3e4` | `0x7FF7908D5540` |
 
-The client image identity was hashed from its running image's file path. The native server address was resolved from its link map and loaded module address; these addresses are observation provenance, not portable layout constants. Both tables were initialized. All 1024 float values match exactly, with maximum absolute difference zero and identical table SHA-256 `ca3fa5e70c9171bedfd00e5d4e6f0d08460bf55cbe3f86e810a5901a3d208d6d`.
+客户端映像标识通过运行中映像的文件路径计算哈希得到。
+原生服务器地址根据链接映射文件和已加载模块地址解析。这些地址只记录观察来源，不可用作跨平台布局常量。
+两张表均已初始化。全部 1024 个浮点值完全匹配，最大绝对差为零，表的 SHA-256 同为 `ca3fa5e70c9171bedfd00e5d4e6f0d08460bf55cbe3f86e810a5901a3d208d6d`。
 
-Fresh original client instruction inspection identifies the constructor at `0x6239E0`, which seeds the generator with 135150 and fills 1024 normal samples, the getter at `0x5E7390`, and `DeviationComp::postFire` at `0x623770` using the table at `0x9F4DB0`. The inspected reference client's whole-file MD5 is `4c843dcee79388341f72c3a7adb1ace6`, different from the running client's file hash above. A separate read-only comparison verified exact instruction-byte equality for the relevant live ranges: constructor `0x6239E0` (119 bytes), normal getter `0x5E7390` (183 bytes), `postFire` `0x623770` (622 bytes), and `getCurrentInputIndex` `0x615910` (7 bytes). Evidence is retained in `client-original-instructions.json` and `client-live-instruction-comparison.json` under the diagnostic directory. This establishes those specific code ranges, not whole-image equality.
+重新检查原版客户端指令确认，构造函数位于 `0x6239E0`，以 135150 为生成器种子并填入 1024 个正态分布样本，
+读取函数位于 `0x5E7390`，`DeviationComp::postFire`（`0x623770`）使用 `0x9F4DB0` 处的表。
+检查的参考客户端整文件 MD5 为 `4c843dcee79388341f72c3a7adb1ace6`，与上文正在运行的客户端文件哈希不同。
+另一次只读比较验证了相关运行区间的指令字节完全一致，涉及构造函数 `0x6239E0`（119 字节）、
+正态分布读取函数 `0x5E7390`（183 字节）、`postFire` `0x623770`（622 字节）和 `getCurrentInputIndex` `0x615910`（7 字节）。
+证据保留在诊断目录下的 `client-original-instructions.json` 及 `client-live-instruction-comparison.json` 中。仅可据此确认上述特定代码区间相同，无法证明完整映像一致。
 
-The live table equality rules out different initialized table contents for these two processes. It does not prove that client and server choose the same table indices, consume the same inputs, or launch a particular grenade with the same deviation. No original-client trajectory capture has been obtained, and the residual visual drift remains an open observation.
+运行中两张表相同，排除了这两个进程初始化表内容不同的可能。
+仍无法证明客户端和服务器选择相同表索引、消耗相同输入，或以相同偏差发射某一枚手榴弹。
+尚未取得原版客户端轨迹捕获，残留的画面漂移仍待查明。
 
-## Private retail-client observer
+<a id="private-retail-client-observer"></a>
 
-The ignored scripts `out/grenade-drift-20261004/observe-retail-grenades.py` and `retail_observer_memory.py` add a bounded external observer for the next four M67 throws, for at most 20 minutes. They use `ReadProcessMemory` only: no process writes, injected code, hooks or pauses. The active-weapon/fired-projectile field chain and projectile fields were checked against freshly inspected original client instructions, retained in `client-chain-instructions.json` and `retail-projectile-field-evidence.json`. All 26 combined instruction ranges matched the live client before the observer armed. Samples include projectile velocity, cached transform, the observed input index and timestamps. Reads are not atomic frame snapshots; a recorded dirty-cache flag warns that a cached transform may need refresh, and an observed input index is not guaranteed to be the exact launch index.
+## 私有原版客户端观察器
 
-At the readiness timestamp of 09:54:30 Brussels time on October 4, 2026, observer PID 47088 targeted client PID 62652; the associated corrected server was PID 37876 on game port 16588. Output is `out/grenade-drift-20261004/retail-observer-20261004/grenades.jsonl`. At that recorded point, the log contained readiness only and the requested four additional throws were pending. This records the bounded session's setup, not a claim that the observer remains active or has captured trajectories.
+被版本控制忽略的脚本 `out/grenade-drift-20261004/observe-retail-grenades.py` 和 `retail_observer_memory.py` 提供受限的外部观察器，
+观察接下来的四次 M67 投掷，最多持续 20 分钟。脚本只使用 `ReadProcessMemory`，不会写进程、注入代码、挂钩或暂停进程。
+活动武器至已发射投射物的字段链及投射物字段已与重新检查的原版客户端指令核对，
+证据保留在 `client-chain-instructions.json` 和 `retail-projectile-field-evidence.json` 中。观察器启用前，合计 26 个指令区间均与正在运行的客户端相符。
+样本包含投射物速度、缓存变换、观察到的输入索引和时间戳。
+读取操作不能构成原子的逐帧快照，记录的缓存脏标志提示缓存变换可能需要刷新。
+观察到的输入索引也不保证是准确的发射索引。
 
-## Implementation and validation boundary
+就绪时间戳为布鲁塞尔时间 2026 年 10 月 4 日 09:54:30，
+观察器 PID 47088 以客户端 PID 62652 为目标，对应的修正后服务器 PID 为 37876，游戏端口为 16588。
+输出为 `out/grenade-drift-20261004/retail-observer-20261004/grenades.jsonl`。记录该时间点时，日志中仅有就绪信息，请求的四次额外投掷尚待进行。
+这里只记录受限会话的设置，不能说明观察器目前仍在运行或已捕获轨迹。
 
-`Game/Objects/Projectiles/GrenadeTrace.h` owns bounded per-image state and file output. Hooks live in `ThrownFireComp.cpp`, `PointPhysicsNode.cpp`, `GenericProjectile.cpp` and `GenericProjectileNetworkable.cpp`. The helper uses typed object/template/network interfaces and existing call-site locals. The temporary marker is `issue20-grenade-drift-diagnosed`: remove the helper and hooks after a joined-client trace identifies the cause and the resulting fix is validated.
+<a id="implementation-and-validation-boundary"></a>
 
-The ignored fixture under `out/grenade-drift-20261004` strict-links the actual Linux engine objects. It explicitly selects two actual M67-named `GenericProjectile` objects, advances their actual `RotationalPointPhysicsNode`s for 12 steps, and injects a lateral acceleration only in the second trajectory at step 5. Its runner compares separate processes with tracing off and on, requires identical trajectory output and no trace file while disabled, and checks the 24 physics rows against the known velocity change. This validates the integration observation and cross-translation-unit trace state; it does not exercise launch, network, collision, client interpolation or joined gameplay.
+## 实现与验证边界
 
-Windows instrumentation validation passed the MSVC x86 dedicated diagnostic link and the x64 strict dedicated link, plus real-header syntax checks for all four instrumented translation units with both `DEDICATED=1` and `DEDICATED=0`. The x86 CMake target uses `/FORCE`, so its link is not a strict completeness gate even though the log contains no unresolved-symbol warnings. Separate four-throw Windows joined runs exercised the trace boundaries both before and after the deviation correction; the later run still has user-reported lighter visual drift.
+`Game/Objects/Projectiles/GrenadeTrace.h` 管理每个映像独立的有上限状态及文件输出。
+钩子位于 `ThrownFireComp.cpp`、`PointPhysicsNode.cpp`、`GenericProjectile.cpp` 和 `GenericProjectileNetworkable.cpp`。
+辅助代码使用带类型的对象、模板、网络接口及调用位置现有的局部变量。
+临时标记为 `issue20-grenade-drift-diagnosed`。客户端实际加入后的跟踪查明原因且相应修复通过验证后，移除辅助代码和钩子。
 
-The Linux dedicated strict link passed after rebuilding all four instrumented translation units. The actual-engine fixture then passed in both modes: disabled tracing created no file, enabled tracing produced exactly 24 physics rows for two object IDs/serials, and the complete trajectory stdout was byte-identical. The log distinguishes constant X velocity 11 from the fixture's tick-5 lateral acceleration 30, which changes X velocity to 12 with integration velocity 11.5; Z velocity stays -19. Logged position deltas match the integration values. This also proves the fixture's selection is visible to the separately compiled production physics translation unit.
+`out/grenade-drift-20261004` 下被忽略的夹具严格链接真实 Linux 引擎目标文件。
+它显式选择两个实际使用 M67 名称的 `GenericProjectile` 对象，将其真实 `RotationalPointPhysicsNode` 推进 12 步，
+仅在第二条轨迹的第 5 步注入横向加速度。
+运行器比较分别关闭和开启跟踪的独立进程，要求轨迹输出完全一致、关闭跟踪时不产生文件，
+并对照已知速度变化检查 24 条物理记录。
+这验证了积分观察及跨编译单元的跟踪状态，未执行发射、网络、碰撞、客户端插值或联机游玩。
 
-The task-local runner is `native_trace_test.py --engine-build <existing Linux build> --output <new isolated directory>`. The completed run is under `bf2-grenade-native-trace-20261004`; copied build/runtime evidence and `native-validation.json` are under `out/grenade-drift-20261004/native-validation`. No game or server was started by this fixture. Launch, network, collision/detonation and Windows execution were outside that fixture's scope; the later Windows joined traces supply separate observations of launch, physics, network sends, collision and detonation before and after correction. Client network receive/interpolation and the actual displayed trajectories remain unmeasured. The correction is validated at the recovered calculation boundary, but the residual gameplay report is not resolved.
+Windows 插桩验证通过 MSVC x86 专用服务器诊断链接和 x64 专用服务器严格链接。
+全部四个插桩编译单元在 `DEDICATED=1` 和 `DEDICATED=0` 下均通过真实头文件语法检查。
+x86 CMake 目标使用 `/FORCE`，即便日志没有未解析符号警告，也不能将该链接当成严格的完整性检查。
+偏差修正前后分别在 Windows 联机运行中各投掷四次，均执行了跟踪边界。
+用户在后一次运行中仍反馈有较轻的画面漂移。
+
+重新构建全部四个插桩编译单元后，Linux 专用服务器严格链接通过。
+真实引擎夹具随后在两种模式下均通过。
+跟踪关闭时不生成文件，开启时针对两个对象 ID 和序号恰好生成 24 条物理记录，完整轨迹的标准输出逐字节一致。
+日志能区分恒定的 X 速度 11 和夹具在第 5 逻辑帧施加的横向加速度 30。
+后者使 X 速度变为 12，积分速度为 11.5，Z 速度保持 -19。
+记录的位置差与积分值相符。这也证实夹具的选取结果对单独编译的正式物理编译单元可见。
+
+本任务的本地运行器为 `native_trace_test.py --engine-build <existing Linux build> --output <new isolated directory>`。已完成的运行位于 `bf2-grenade-native-trace-20261004` 下，
+复制的构建和运行时证据及 `native-validation.json` 位于 `out/grenade-drift-20261004/native-validation` 下。
+该夹具没有启动游戏或服务器，发射、网络、碰撞与引爆以及 Windows 执行均在其范围之外。
+后续 Windows 联机跟踪分别提供了修正前后发射、物理、网络发送、碰撞与引爆的观察结果。
+客户端网络接收和插值及实际显示的轨迹仍未测量。
+修正已在还原的计算边界得到验证，游戏体验的残余问题仍未解决。

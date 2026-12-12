@@ -1,43 +1,52 @@
-# Reconstruction progress
+<a id="reconstruction-progress"></a>
 
-This page is generated from the repository's five function ledgers by `python3 tools/tracks/progress.py`. The first four count retail functions with source bodies; the client ledger records client-behaviour review verdicts. These are inventories, not proof of equivalent behaviour, working gameplay or a percentage of the whole engine.
+# 还原进度
 
-## Ledger summary
+本页由 `python3 tools/tracks/progress.py` 根据仓库中的五份函数清单生成。
+前四份统计已具备源码函数体的原版函数，客户端清单记录客户端行为的审查结论。
+这些清单不用于判断行为是否等价、游戏能否实际运行，也不反映整个引擎的完成百分比。
 
-| Part | Retail image | Functions | Functions with a source body | Deliberate replacements | Stops | Library or compiler code | Open functions | Open share of retail bytes |
+<a id="ledger-summary"></a>
+
+## 函数清单汇总
+
+| 模块 | 原版程序或动态库 | 函数总数 | 有源码函数体 | 有意替换 | 中止执行 | 库或编译器代码 | 待处理函数 | 待处理部分占原版字节的比例 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Bot AI | libaidll.so | 12,170 | 10,961 | 0 | 0 | 1,209 | 0 | 0.0% |
-| Renderer | RendDX9.dll | 9,762 | 5,678 | 88 | 3 | 76 | 3,917 | 25.8% |
-| Menu player | SwiffPlayer.dll | 2,168 | 1,940 | 85 | 3 | 0 | 140 | 1.0% |
-| Server network, files, console | bf2 | 1,882 | 1,434 | 4 | 2 | 0 | 442 | 18.6% |
-| Client program | BF2.exe | 39,197 | Not measured | 29 | Not measured | 2,671 | 19,234 | 44.1% |
+| 渲染器 | RendDX9.dll | 9,762 | 5,678 | 88 | 3 | 76 | 3,917 | 25.8% |
+| 菜单播放器 | SwiffPlayer.dll | 2,168 | 1,940 | 85 | 3 | 0 | 140 | 1.0% |
+| 服务器网络、文件、控制台 | bf2 | 1,882 | 1,434 | 4 | 2 | 0 | 442 | 18.6% |
+| 客户端程序 | BF2.exe | 39,197 | 未统计 | 29 | 未统计 | 2,671 | 19,234 | 44.1% |
 
-Key (the ledgers' own words):
+各清单中使用的状态名称如下。
 
-- Bot AI: source body = `done`; stops = `stop`; library/compiler = `skip-lib`; open = `todo` + `skip-debug` (debug-drawing code set aside).
-- Renderer and server: source body = `done`; deliberate replacements = `chosen`; stops = `stop`; library/compiler = `skip`; open = `todo`.
-- Menu player: source body = `done`; deliberate replacements = `chosen`; stops = `stop`; open = `todo` + `unattributed` (no established attribution). No separate library/compiler status exists.
-- Client: deliberate replacements = `deliberate`; library/compiler = kind `lib`; open review work = `todo` + `gap` + `cannot-tell` + `skipped`. These are review categories; source-body and stop counts are not measured. `present` and `client-tu` do not establish a whole-program source-body count.
+- Bot AI 的源码函数体记为 `done`，中止记为 `stop`，库或编译器代码记为 `skip-lib`，待处理包括 `todo` 和 `skip-debug`（暂时搁置的调试绘制代码）。
+- 渲染器和服务器的源码函数体记为 `done`，有意替换记为 `chosen`，中止记为 `stop`，库或编译器代码记为 `skip`，待处理记为 `todo`。
+- 菜单播放器的源码函数体记为 `done`，有意替换记为 `chosen`，中止记为 `stop`，待处理包括 `todo` 和 `unattributed`（尚未确定归属）。没有单独的库或编译器代码状态。
+- 客户端的有意替换记为 `deliberate`，库或编译器代码的类别为 `lib`，待审查项包括 `todo`、`gap`、`cannot-tell` 和 `skipped`。这些都是审查分类，未统计源码函数体或中止数量。不能根据 `present` 和 `client-tu` 推算整个程序的源码函数体数量。
 
-Open counts exclude the separate stop column in the first four ledgers. Library/compiler counts use only the listed skip statuses, not renderer attribution classes. Bytes are the sum of retail function sizes, not unique image coverage; zero-size functions still count as rows.
+前四份清单的待处理数不包含单列的中止数。库或编译器代码仅统计上述跳过状态，不使用渲染器的归属分类。
+字节数按原版函数大小相加，未对二进制文件中的重叠范围去重。大小为零的函数仍占一行。
 
-The renderer row counts only RendDX9.dll; its BF2.exe rows overlap the client ledger and are excluded.
+渲染器只统计 RendDX9.dll。其 BF2.exe 条目与客户端清单重叠，因此排除在外。
 
-Recorded ledger revisions (generation hashes, not a claim of current-source coverage):
+各清单记录的版本如下。哈希值仅指出生成时的版本，不反映当前源码的覆盖情况。
 
-| Part | Recorded revision |
+| 模块 | 记录的版本 |
 | --- | --- |
 | Bot AI | `327274d9` |
-| Renderer | `327274d9` |
-| Menu player | unknown |
-| Server network, files, console | `327274d9` |
-| Client program | `e976b82b` |
+| 渲染器 | `327274d9` |
+| 菜单播放器 | 未知 |
+| 服务器网络、文件、控制台 | `327274d9` |
+| 客户端程序 | `e976b82b` |
 
-## Renderer open rows by attribution
+<a id="renderer-open-rows-by-attribution"></a>
 
-Only current RendDX9.dll `todo` rows are joined to the attribution table by address. Attribution does not change their ledger status.
+## 渲染器待处理项的归属
 
-| Attribution class | Open rows | Retail bytes |
+仅将 RendDX9.dll 当前标记为 `todo` 的条目按地址关联到归属表。归属分类不会改变清单中的状态。
+
+| 归属分类 | 待处理条目 | 原版字节数 |
 | --- | --- | --- |
 | cited | 0 | 0 |
 | matched | 6 | 1,252 |
@@ -47,39 +56,42 @@ Only current RendDX9.dll `todo` rows are joined to the attribution table by addr
 | compiler | 1,322 | 24,779 |
 | editor | 0 | 0 |
 | missing | 2,353 | 362,342 |
-| No attribution class | 4 | 1,626 |
-| Total | 3,917 | 433,454 |
+| 未分类 | 4 | 1,626 |
+| 合计 | 3,917 | 433,454 |
 
-`missing` means unexplained so far; it has not been shown to be unwritten code.
+`missing` 表示目前还没有解释，不能据此判定代码尚未编写。
 
-## Client program
+<a id="client-program"></a>
 
-Review commit(s): `e976b82b`. Verdicts describe source at each row's `commit` value; later fixes are not reflected yet. `none` and `todo` carry no review commit. The comparison pairs BF2.exe with bf2_w32ded.exe; Linux names supply symbols where known.
+## 客户端程序
 
-| Review group | Functions | Retail bytes |
+审查提交为 `e976b82b`。各条结论针对对应 `commit` 所指版本的源码，尚未计入后续修复。
+`none` 和 `todo` 没有审查提交。对比以 BF2.exe 和 bf2_w32ded.exe 配对，已知符号采用 Linux 名称。
+
+| 审查分组 | 函数数量 | 原版字节数 |
 | --- | --- | --- |
-| Nothing client-specific to review | 15,487 | 1,662,438 |
-| Compared one by one | 5,395 | 1,026,955 |
-| Left out after a sample | 638 | 101,623 |
-| Not reviewed yet | 17,628 | 1,709,557 |
-| Client-only file taken as covered | 49 | 45,267 |
-| Total | 39,197 | 4,545,840 |
+| 无需审查客户端特有行为 | 15,487 | 1,662,438 |
+| 已逐个比对 | 5,395 | 1,026,955 |
+| 抽样后跳过 | 638 | 101,623 |
+| 尚未审查 | 17,628 | 1,709,557 |
+| 按客户端专用文件整体计入覆盖 | 49 | 45,267 |
+| 合计 | 39,197 | 4,545,840 |
 
-The client-only-file group (`client-tu`) was taken as covered without individual comparison; it is shown separately so every row belongs to exactly one group.
+客户端专用文件组（`client-tu`）直接按已覆盖处理，未逐个比对。单列该组可确保每行恰好属于一个分组。
 
-Verdicts of rows compared one by one:
+逐个比对后的结论如下。
 
-| Status | Meaning | Functions | Retail bytes |
+| 状态 | 含义 | 函数数量 | 原版字节数 |
 | --- | --- | --- | --- |
-| present | The source has the client behaviour. | 4,398 | 812,467 |
-| gap | Client behaviour is missing or different in the source. | 710 | 133,664 |
-| deliberate | The source differs on purpose, with a citation in the review. | 29 | 19,938 |
-| cannot-tell | The comparison could not establish a verdict. | 258 | 60,886 |
-| Total | Compared one by one | 5,395 | 1,026,955 |
+| present | 源码已包含客户端行为。 | 4,398 | 812,467 |
+| gap | 源码中缺少相应客户端行为或行为有差异。 | 710 | 133,664 |
+| deliberate | 源码有意保留差异，审查记录中附有引用。 | 29 | 19,938 |
+| cannot-tell | 对比后仍无法判定。 | 258 | 60,886 |
+| 合计 | 已逐个比对 | 5,395 | 1,026,955 |
 
-Kind by status for all client rows. Each cell is functions / retail bytes; the [client ledger summary](tracks/client/ledger-summary.md) defines every kind and status.
+下表按类别和状态列出全部客户端条目。每格为“函数数量 / 原版字节数”，定义见[客户端清单汇总](tracks/client/ledger-summary.md)。
 
-| kind | none | todo | present | gap | deliberate | cannot-tell | client-tu | skipped | Total |
+| 类别 | none | todo | present | gap | deliberate | cannot-tell | client-tu | skipped | 合计 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | same | 12,817 / 1,603,886 | 0 / 0 | 6 / 2,301 | 1 / 33 | 0 / 0 | 3 / 3,886 | 0 / 0 | 2 / 79 | 12,829 / 1,610,185 |
 | layout | 1 / 180 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 1 / 180 |
@@ -89,27 +101,31 @@ Kind by status for all client rows. Each cell is functions / retail bytes; the [
 | ded-extra | 0 / 0 | 0 / 0 | 5 / 62 | 1 / 91 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 6 / 153 |
 | lib | 2,669 / 58,372 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 1 / 21 | 0 / 0 | 1 / 21 | 2,671 / 58,414 |
 | unmatched | 0 / 0 | 17,628 / 1,709,557 | 113 / 24,739 | 6 / 9,050 | 1 / 81 | 108 / 661 | 49 / 45,267 | 0 / 0 | 17,905 / 1,789,355 |
-| Total | 15,487 / 1,662,438 | 17,628 / 1,709,557 | 4,398 / 812,467 | 710 / 133,664 | 29 / 19,938 | 258 / 60,886 | 49 / 45,267 | 638 / 101,623 | 39,197 / 4,545,840 |
+| 合计 | 15,487 / 1,662,438 | 17,628 / 1,709,557 | 4,398 / 812,467 | 710 / 133,664 | 29 / 19,938 | 258 / 60,886 | 49 / 45,267 | 638 / 101,623 | 39,197 / 4,545,840 |
 
-`unmatched` means no dedicated-server counterpart was found; it does not prove the function is client-only.
+`unmatched` 表示未找到对应的专用服务器函数，不能据此判定该函数为客户端独有。
 
-`skipped` means left out after a sample of its group; those rows were not individually verified.
+`skipped` 表示所属分组经过抽样后跳过了这些条目，未逐个核实。
 
-## Declared holes
+<a id="declared-holes"></a>
 
-These are source marker findings from the committed [marker table](tracks/markers.csv), not additional retail functions to add to the ledgers. Findings can overlap ledger rows or describe the same function more than once. The scan does not evaluate conditions; a conditional stop is still counted. The table is a saved scan, not a scan run by `--check`.
+## 源码中标注的缺口
 
-| Marker kind | Findings | Meaning |
+以下结果取自已提交的[源码标记表](tracks/markers.csv)，不应将它们作为额外的原版函数加到清单里。
+标记可能与清单条目重合，同一函数也可能有多处标记。扫描时不计算分支条件，因此条件性中止也计入。
+此表保存了上次扫描结果，执行 `--check` 时不会重新扫描。
+
+| 标记类别 | 数量 | 含义 |
 | --- | --- | --- |
-| abort | 81 | A definition or namespace-scope macro that stops at a live frontier. |
-| free | 39 | A frontier comment attached to no function (for example a field or file header). |
-| decl | 31 | A frontier-tagged declaration with a matching non-stopping definition in the scanned files. |
-| partial | 28 | A non-stopping definition with a frontier comment inside its body; execution continues past a documented gap. |
-| stale | 2 | A frontier-tagged definition with neither a stop nor frontier text in its body; it may be a stale tag, a cross-reference or a silent partial body. |
-| seam | 0 | A definition calling a report-and-continue seam helper. |
-| Total | 181 | Source marker findings |
+| abort | 81 | 函数定义或命名空间作用域内的宏在实际触及未实现处时中止。 |
+| free | 39 | 未附属于任何函数的缺口注释，例如字段注释或文件头。 |
+| decl | 31 | 声明带有未实现标记，但在扫描文件中找到了不会中止的对应定义。 |
+| partial | 28 | 函数体内标有缺口，执行经过该处后仍会继续。 |
+| stale | 2 | 定义带有未实现标记，但函数体内没有中止或相关文字。可能是过期标记、交叉引用或未提示的部分实现。 |
+| seam | 0 | 定义调用了报告问题后继续执行的辅助函数。 |
+| 合计 | 181 | 源码标记总数 |
 
-| Directory under Code/BF2 | Findings |
+| Code/BF2 下的目录 | 数量 |
 | --- | --- |
 | Animation | 15 |
 | Core | 5 |
@@ -119,35 +135,41 @@ These are source marker findings from the committed [marker table](tracks/marker
 | Physics | 24 |
 | Scene | 20 |
 | Sound | 1 |
-| Total | 181 |
+| 合计 | 181 |
 
-## Not measured yet
+<a id="not-measured-yet"></a>
 
-Shared game code (objects, game logic, physics and animation) has no ledger of its own. Sound (BF2Audio and BF2OpenAL), the voice server and the Python host have none either. Some shared functions appear in the existing image ledgers; that does not make a complete inventory of these subsystems.
+## 尚未统计的部分
 
-## How these numbers are produced
+共享游戏代码（对象、游戏逻辑、物理和动画）尚无独立清单。声音（BF2Audio 和 BF2OpenAL）、语音服务器和 Python 宿主也没有。
+现有各程序的清单只收录了部分共享函数，尚未完整覆盖这些子系统。
 
-The page and its check read only committed tables and recorded revision lines. Regenerating the original function ledgers needs the inputs below. Retail images and local binary-analysis exports are not included in the repository.
+<a id="how-these-numbers-are-produced"></a>
 
-| Part | Ledger command | Inputs needed to regenerate the ledger |
+## 数字的生成方式
+
+生成和检查本页只需读取已提交的表格及记录版本的行。重新生成原始函数清单还需下列输入。
+仓库不包含原版程序、动态库和本地二进制分析导出文件。
+
+| 模块 | 生成清单的命令 | 重新生成所需的输入 |
 | --- | --- | --- |
-| Bot AI | `python3 tools/ai-reconstruct/build_ledger.py --binary RETAIL_LIBAIDLL` | Symbolized retail Linux ia-32 libaidll.so, source/manifests, console bindings; objdump, c++filt and git. |
-| Renderer | `python3 tools/tracks/rend_ledger.py --export out/rend-ghidra` | Ghidra function exports from retail RendDX9.dll and BF2.exe, source; git. Attribution is a separate committed input (tools/tracks/attrib/). |
-| Menu player | `python3 tools/tracks/swf_align.py --export SWF_EXPORT --history GAMESWF_HISTORY --binary RETAIL_SWIFFPLAYER`, then `python3 tools/tracks/swf_ledger.py` | Retail SwiffPlayer.dll, its Ghidra exports, gameswf svn-r586 and tu-testbed rel-2004-05-12 checkouts, source; objdump. The second command needs out/swf-align tables/provenance plus committed completion overrides. The ledger CSV alone cannot regenerate its summary. |
-| Server network, files, console | `python3 tools/tracks/srv_ledger.py --binary RETAIL_BF2` | Symbolized retail Linux ia-32 bf2 and source; objdump, c++filt and git. |
-| Client program | `python3 tools/tracks/client_ledger.py --import TABLE.tsv --reviewed COMMIT` | Quoted client review TSV and its reviewed source commit. That working table is not published; producing reviews requires retail BF2.exe and bf2_w32ded.exe comparisons. The public CSV suffices for validation and its summary. |
+| Bot AI | `python3 tools/ai-reconstruct/build_ledger.py --binary RETAIL_LIBAIDLL` | 带符号的原版 Linux ia-32 libaidll.so、源码和构建清单、控制台绑定，以及 objdump、c++filt 和 git。 |
+| 渲染器 | `python3 tools/tracks/rend_ledger.py --export out/rend-ghidra` | Ghidra 从原版 RendDX9.dll 和 BF2.exe 导出的函数、源码及 git。归属表是单独提交的输入（tools/tracks/attrib/）。 |
+| 菜单播放器 | 先运行 `python3 tools/tracks/swf_align.py --export SWF_EXPORT --history GAMESWF_HISTORY --binary RETAIL_SWIFFPLAYER`，再运行 `python3 tools/tracks/swf_ledger.py` | 原版 SwiffPlayer.dll 和 Ghidra 导出文件、gameswf svn-r586 与 tu-testbed rel-2004-05-12 工作副本、源码和 objdump。第二条命令需要 out/swf-align 中的表格和来源记录，以及已提交的完成状态覆盖项。只凭清单 CSV 无法重新生成汇总。 |
+| 服务器网络、文件、控制台 | `python3 tools/tracks/srv_ledger.py --binary RETAIL_BF2` | 带符号的原版 Linux ia-32 bf2 和源码，以及 objdump、c++filt 和 git。 |
+| 客户端程序 | `python3 tools/tracks/client_ledger.py --import TABLE.tsv --reviewed COMMIT` | 使用引号限定字段的客户端审查 TSV 及审查对应的源码提交。工作表未公开，生成审查结果需要对比原版 BF2.exe 与 bf2_w32ded.exe。公开的 CSV 足以用于验证并生成汇总。 |
 
-Uppercase command arguments are placeholders for locally supplied inputs.
+命令中大写的参数为占位符，请替换成本地输入。
 
-Refresh the declared-hole table explicitly (the source scan is slower):
+源码扫描较慢，因此需要显式刷新缺口表。
 
 ```sh
 python3 tools/tracks/progress.py --refresh-markers
 ```
 
-This runs `tools/tracks/marker_check.py` over `Code/BF2/Game`, `Code/BF2/Menu`, `Code/BF2/Core`, `Code/BF2/Scene`, `Code/BF2/Physics`, `Code/BF2/Sound`, `Code/BF2/Animation`, `Code/BF2/IO`.
+此命令会运行 `tools/tracks/marker_check.py`，扫描 `Code/BF2/Game`、`Code/BF2/Menu`、`Code/BF2/Core`、`Code/BF2/Scene`、`Code/BF2/Physics`、`Code/BF2/Sound`、`Code/BF2/Animation` 和 `Code/BF2/IO`。
 
-Regenerate and check the page and client summary without retail images or network access:
+以下命令可在没有原版二进制文件和网络连接的情况下重新生成并检查本页及客户端汇总。
 
 ```sh
 python3 tools/tracks/client_ledger.py
@@ -156,4 +178,4 @@ python3 tools/tracks/client_ledger.py --check
 python3 tools/tracks/progress.py --check
 ```
 
-The checks validate table contracts and generated text. They do not compare source with retail instructions, update review verdicts, refresh source markers, or test a build or gameplay.
+这些检查只验证表格约定及生成的文本，不会将源码与原版指令比对、更新审查结论、刷新源码标记，也不测试构建或对局。

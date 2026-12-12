@@ -1,161 +1,136 @@
-# Sticky projectile attachment
+<a id="sticky-projectile-attachment"></a>
 
-C4 and claymores were reported to land, then jump or slide before settling when
-a retail client joined the rebuilt server. The attachment audit found three
-differences from the original dedicated engine: an x86-only network-ID read in
-the event producer, a parent check in place of the destruction check before
-applying a pending attachment, and a water test using the projectile material
-instead of the struck surface's material.
+# 黏附式投射物的附着
 
-The repair changes only
-`Code/BF2/Game/GameEvents/StickyProjectileEvent.cpp` and
-`Code/BF2/Game/Objects/Projectiles/CollisionComponents/StickyCollisionComp.cpp`.
-These are recovered behavior and native-layout corrections, not new attachment
-policy. No header, virtual declaration, object layout or packet format changes.
+用户报告原版客户端加入重建服务器后，游戏中的 C4 和阔剑地雷落地后还会跳动或滑动，随后才稳定。
+附着逻辑审计发现三处与原版专用服务器引擎不同的地方。
+事件生成方采用仅适用于 x86 的网络 ID 读取方式，应用待处理附着前误将销毁检查写成父对象检查，
+判定水面时使用了投射物材质，实际应使用接触表面的材质。
 
-## Original image evidence
+本次只修复 `Code/BF2/Game/GameEvents/StickyProjectileEvent.cpp` 和 `Code/BF2/Game/Objects/Projectiles/CollisionComponents/StickyCollisionComp.cpp`。
+这些是还原行为及原生布局修正，未引入新的附着策略。
+未改变头文件、虚函数声明、对象布局或数据包格式。
 
-The Battlefield 2 1.50 dedicated images were inspected directly in read-only
-IDA sessions, including the relevant instructions, tables and callers.
+<a id="original-image-evidence"></a>
 
-| Image | Architecture | Input MD5 |
+## 原始映像证据
+
+在只读 IDA 会话中直接检查 Battlefield 2 1.50 专用服务器映像，包括相关指令、表及调用方。
+
+| 映像 | 架构 | 输入文件 MD5 |
 | --- | --- | --- |
-| `bf2` | ELF, x86 32-bit | `aa94014ed5d4308fb86655f5c890b59f` |
-| `bf2_w32ded.exe` | PE, x86 32-bit | `3ca127b1be4275196af93347714707f9` |
+| `bf2` | ELF，x86 32 位 | `aa94014ed5d4308fb86655f5c890b59f` |
+| `bf2_w32ded.exe` | PE，x86 32 位 | `3ca127b1be4275196af93347714707f9` |
 
-### Attachment event identifies the projectile by its network ID
+<a id="attachment-event-identifies-the-projectile-by-its-network-id"></a>
 
-`StickyProjectileEvent` obtains the projectile's networkable and reads its
-16-bit ID. The ELF complete-object constructor is `0x807C4C0`, with the ID load
-at `0x807C572`; its base-object constructor is `0x807C220`. The call sites include
-`ServerConnection::clientSendDatabase` at `0x808A35D` and the pending-stick update
-at `0x828BCC8`.
+### 附着事件通过网络 ID 识别投射物
 
-In PE constructor `0x53E0A0`, `0x53E128` calls the object's primary `+0xD4`
-virtual slot, `getNetworkable`. Instruction `0x53E12E` loads a word from the
-returned networkable at `+4`, and `0x53E132` stores it in the event's projectile
-ID field. The target path independently uses the same contract: the call at
-`0x53E182`, word load at `0x53E188`, and event store at `0x53E195`.
-The projectile's actual primary table resolves `getNetworkable` to `0x546670`,
-which reads the object's networkable pointer at `+0x4C`.
+`StickyProjectileEvent` 取得投射物的可联网对象，读取其 16 位 ID。
+ELF 完整对象构造函数为 `0x807C4C0`，加载 ID 的指令位于 `0x807C572`，基对象构造函数为 `0x807C220`。
+调用位置包括 `ServerConnection::clientSendDatabase` 中的 `0x808A35D` 及更新待处理附着时的 `0x828BCC8`。
 
-The old source copied the original networkable `+4` byte offset into a raw
-pointer read. That offset follows a four-byte virtual-table pointer in the
-original images. In the native 64-bit class, the virtual-table pointer occupies
-eight bytes and `m_networkableId` follows at `+8`; reading `+4` instead reads part
-of that pointer. The producer now uses
-`projectile->getNetworkable()->m_networkableId`, as the target-ID helper already
-does. This retains the original single dispatch and its null assumptions while
-letting the compiler use the current layout.
+在 PE 构造函数 `0x53E0A0` 中，`0x53E128` 调用对象的主表虚槽位 `+0xD4`，即 `getNetworkable`。
+指令 `0x53E12E` 从返回的可联网对象偏移 `+4` 处加载一个字，`0x53E132` 将其保存到事件的投射物 ID 字段。
+目标路径独立使用相同契约，调用位于 `0x53E182`，加载字位于 `0x53E188`，写入事件位于 `0x53E195`。
+投射物的实际主表将 `getNetworkable` 解析到 `0x546670`，该方法读取对象偏移 `+0x4C` 处的可联网对象指针。
 
-An incorrect projectile ID can prevent a receiving client from applying the
-attachment to the intended projectile. The current client consumer returns for
-ID zero or a failed network-object lookup. This is a concrete producer defect
-and a plausible explanation for a disagreement between predicted and
-authoritative landing. A joined retail-client run has not yet established that
-it explains every reported jump or slide.
+旧源码将原版可联网对象的 `+4` 字节偏移直接用于裸指针读取。
+原版映像中，该偏移紧随四字节虚表指针。
+原生 64 位类的虚表指针占八字节，`m_networkableId` 紧随其后位于 `+8`，读取 `+4` 实际读到的是该指针的一部分。
+生成方现使用 `projectile->getNetworkable()->m_networkableId`，与目标 ID 辅助函数已有做法一致。
+这样既保留原版单次分派及其对非空的假设，也让编译器使用当前布局。
 
-### Pending attachment checks destruction, not parenting
+投射物 ID 错误可能使接收端客户端无法将附着应用到预期的投射物。
+当前客户端消费方遇到 ID 为零或网络对象查找失败会直接返回。
+这是明确的生成方缺陷，可以合理解释预测落点与服务器权威落点的差异。
+尚未通过原版客户端联机运行确认它能解释每一次反馈的跳动或滑动。
 
-`StickyCollisionComp::updateComponent` consumes a pending attachment only when
-the component has its pending flag, the process is the server or predicts this
-projectile locally, and the projectile is not awaiting destruction. It then
-clears the pending flag, applies the attachment, and sends the event unless the
-projectile is locally predicted.
+<a id="pending-attachment-checks-destruction-not-parenting"></a>
 
-The ELF body is `0x828BC00`. Its virtual call uses `+0x44` from the primary
-address point of table `0x88BC340` (the address point is table start plus eight).
-That slot resolves to `Object::getObjectInDestroyList` at `0x8116600`, a Boolean
-read of the original object's `+0x12A` field.
+### 待处理附着检查的是销毁状态
 
-The PE body is `0x5B6070`. Its call at `0x5B60B1` uses primary slot `+0x40`,
-then tests `AL` and returns when it is nonzero. `GenericProjectile` constructor
-`0x5B4670` installs primary table `0x7DB6B0` at `0x5B469E`. That table's
-`+0x40` entry is `0x5466B0`, a byte read of object field `+0x142`; adjacent
-setter `0x5466A0` writes the same field. Original
-`ObjectManager::addObjectToDestroyList` (`0x6E0D50`) invokes that setter with
-true at `0x6E0D79`–`0x6E0D7F`.
+`StickyCollisionComp::updateComponent` 仅在以下条件都成立时处理待定附着。
+组件已设置待处理标志，进程是服务器或在本地预测此投射物，且投射物没有等待销毁。
+随后清除待处理标志，应用附着，除非投射物在本地预测，否则发送事件。
 
-The previous source checked `getParent()` instead. The repaired source uses
-the existing typed `getObjectInDestroyList()` method. Parenting checks elsewhere
-remain: PE `handleCollision` reads the parent directly from `+0x28`, while the
-attachment methods remove an existing parent when their respective original
-conditions require it. This correction neither adds a new destruction guard nor
-makes parenting itself a reason to discard an already pending attachment.
+ELF 实现为 `0x828BC00`。其虚调用使用主地址点偏移 `+0x44`，
+对应表 `0x88BC340`（地址点位于表起始位置加八字节）。
+该槽位解析到 `Object::getObjectInDestroyList`（`0x8116600`），按布尔值读取原始对象的 `+0x12A` 字段。
 
-### Water rejection uses the contacted material
+PE 实现为 `0x5B6070`。`0x5B60B1` 处调用使用主槽位 `+0x40`，随后检查 `AL`，非零时返回。
+`GenericProjectile` 的构造函数 `0x5B4670` 安装主表 `0x7DB6B0`，安装位置为 `0x5B469E`。
+该表的 `+0x40` 条目为 `0x5466B0`，读取对象字段 `+0x142` 的一个字节。
+相邻的设置函数 `0x5466A0` 写入同一字段。
+原版 `ObjectManager::addObjectToDestroyList`（`0x6E0D50`）在 `0x6E0D79`–`0x6E0D7F` 处以真值调用该设置函数。
 
-`handleCollision` receives the projectile material, the target material and an
-optional override for the projectile material. It forwards the selected
-projectile material and the unchanged target material to game collision logic.
-Later, the water rejection must query the target material.
+此前源码检查的是 `getParent()`。修复后使用已有的强类型 `getObjectInDestroyList()` 方法。
+其他位置仍检查父对象。PE 中的 `handleCollision` 直接从 `+0x28` 读取父对象，
+附着方法则在各自的原版条件要求时移除已有父对象。
+此次修正没有增加新的销毁判断，也不会仅因有父对象就丢弃已待处理的附着。
 
-In ELF body `0x828BEB0`, instruction `0x828C5DE` loads the second integer
-argument (`arg_18`) for the material lookup through `+0x24` at `0x828C5EA`.
-In PE body `0x5B6200`, `0x5B626E` selects the override from `[ebp+0x20]`,
-falling back to the projectile material at `[ebp+0x18]` at `0x5B6276`.
-The later lookup instead loads `[ebp+0x1C]`, the target material, at
-`0x5B6520` and calls material-manager slot `+0x28` at `0x5B6526`.
+<a id="water-rejection-uses-the-contacted-material"></a>
 
-The repaired source names that existing second integer `targetMaterial` and
-uses it for the final lookup. The argument type and order do not change. Null
-material and water still refuse attachment, followed by the existing vehicle,
-terrain and object permission tests.
+### 拒绝水面附着时使用接触材质
 
-## Preserved behavior and compatibility
+`handleCollision` 接收投射物材质、目标材质及可选的投射物材质覆盖值。
+它将选定的投射物材质和未变的目标材质转发给游戏碰撞逻辑。
+后续判断是否因水面而拒绝附着时，必须查询目标材质。
 
-The immediate orientation adjustment, deferred attachment, weak host ownership,
-nearest rotational-bundle selection, push-out calculation and physics disable
-sequence remain unchanged. PE `stick` (`0x5B6140`) and `stickAbsolute`
-(`0x5B5BC0`) confirm the existing sequence: apply the transform, enable separate
-physics update, disable the physics node and set the component's disable latch.
-Reset continues to restore physics through its existing path.
+在 ELF 实现 `0x828BEB0` 中，指令 `0x828C5DE` 加载第二个整数参数（`arg_18`），
+用于通过 `+0x24` 进行的材质查找，调用位置为 `0x828C5EA`。
+在 PE 实现 `0x5B6200` 中，`0x5B626E` 从 `[ebp+0x20]` 选取覆盖值，回退时使用 `[ebp+0x18]` 处的投射物材质，
+回退指令位于 `0x5B6276`。后续查询加载的是 `[ebp+0x1C]`，即目标材质，加载位置为 `0x5B6520`，
+然后通过材质管理器槽位 `+0x28` 在 `0x5B6526` 处调用。
 
-Event type 32 and serialization are unchanged: projectile and target IDs remain
-16 bits, target traversal count and child index remain conditional eight-bit
-fields, and player ID remains eight bits. The twelve transform floats retain
-row order 2, 0, 1, 3. The change corrects the value supplied to the existing
-protocol; it does not introduce a native-size value on the wire.
+修复后的源码将已有第二个整数命名为 `targetMaterial`，用于最终查找。
+参数类型和顺序不变。材质为空或为水面时仍拒绝附着，随后执行已有的载具、地形和对象许可检查。
 
-The pre-existing `[UNRESOLVED]` word in `StickyCollisionComp.h` remains untouched.
-The client `findChildTypeIndex` call still carries its `[FRONTIER]` annotation
-even though the helper has a source body. That annotation and the event header's
-stale producer/client-frontier comment are outside this repair. No frontier is
-retired and no broader client attachment completeness is claimed here.
+<a id="preserved-behavior-and-compatibility"></a>
 
-## Validation status
+## 保留的行为与兼容性
 
-Build checks passed: MSVC x86 C++14 permissive syntax for both changed translation
-units with `DEDICATED=0` and `DEDICATED=1`, Windows x86 dedicated compilation and
-diagnostic `/FORCE` link, and Windows x64/Linux x64 dedicated strict links. Each
-engine compile selected its image and force-included `Core/BuildConfig.h`.
+即时朝向调整、延迟附着、宿主弱引用、选择最近旋转组合对象、推出计算和禁用物理的顺序均不变。
+PE 的 `stick`（`0x5B6140`）和 `stickAbsolute`（`0x5B5BC0`）证实已有顺序为应用变换、启用独立物理更新、禁用物理节点、
+设置组件禁用锁存标志。重置时仍通过已有路径恢复物理。
 
-The focused regression is `Code/Tests/sticky_projectile_runtime.cpp`, driven by
-`Code/Tests/sticky_projectile_runtime.py` against an existing Linux CMake build.
-It strictly links the production engine objects, renaming only the application
-entry point in a private copy. MSVC x86 fixture syntax also passed.
+事件类型 32 和序列化不变。投射物与目标 ID 仍为 16 位，目标遍历次数和子对象索引仍是有条件传输的 8 位字段，
+玩家 ID 仍为 8 位。十二个变换浮点数保留行顺序 2、0、1、3。
+改动只修正传给既有协议的值，没有在线上传输原生类型宽度的值。
 
-| Linux regression configuration | Checks | Failures |
+原有的 `[UNRESOLVED]` 字位于 `StickyCollisionComp.h`，保持不变。
+客户端 `findChildTypeIndex` 调用仍有 `[FRONTIER]` 注解，尽管辅助函数已有源码实现。
+该注解和事件头文件中过时的生成方与客户端未实现边界注释不在修复范围内。
+未移除任何边界，也未声称客户端的其他附着行为均已完整实现。
+
+<a id="validation-status"></a>
+
+## 验证状态
+
+构建检查通过。两个改动的编译单元均在 `DEDICATED=0` 和 `DEDICATED=1` 下通过 MSVC x86 C++14 宽松模式语法检查，
+Windows x86 专用服务器编译及诊断 `/FORCE` 链接、Windows x64/Linux x64 专用服务器严格链接均通过。
+每次引擎编译都选择对应映像并强制包含 `Core/BuildConfig.h`。
+
+专项回归检查为 `Code/Tests/sticky_projectile_runtime.cpp`，由 `Code/Tests/sticky_projectile_runtime.py` 针对已有 Linux CMake 构建驱动。
+严格链接正式引擎目标文件，只在私有副本中重命名应用入口点。
+MSVC x86 夹具语法检查也通过。
+
+| Linux 回归配置 | 检查数 | 失败数 |
 | --- | ---: | ---: |
-| Corrected event and collision objects | 105 | 0 |
-| Preserved old event object, corrected collision object | 105 | 14 |
-| Corrected event object, preserved old collision object | 105 | 10 |
+| 修正后的事件和碰撞目标文件 | 105 | 0 |
+| 保留的旧事件目标文件，修正后的碰撞目标文件 | 105 | 14 |
+| 修正后的事件目标文件，保留的旧碰撞目标文件 | 105 | 10 |
 
-The cases cover IDs zero, `0x1234` and `0xFFFF`, absolute and target-relative
-attachments, independent wire-field and matrix-row decoding, truncated packet
-rejection, differing projectile/target water flags, and pending attachment with
-parenting and destruction varied independently. Event execution resolves the
-projectile through the real network manager and applies the real sticky delegate.
-Moving the projectile before execution checks that attachment restores the
-received transform rather than merely observing its initial position.
+用例涵盖 ID 零、`0x1234`、`0xFFFF`，绝对和相对目标的附着，独立解码传输字段及矩阵行，拒绝截断数据包，
+投射物与目标的水面标志不同，以及分别改变父对象和销毁状态时的待处理附着。
+事件执行通过真实网络管理器解析投射物，并应用真实黏附委托。
+在执行前移动投射物，可以确认附着会恢复收到的变换，避免仅观察初始位置。
 
-The fixture's collision policy accepts contacts and its projectile activation
-counts calls without starting effects. It does not exercise physics-node freezing,
-the local-owner weapon tail, a multi-level rotational target tree or network
-transport. The saved-object controls run to completion and demonstrate that the
-assertions detect the previous implementations independently.
+夹具的碰撞策略接受接触，激活投射物时只计数，不启动特效。
+未执行物理节点冻结、本地所有者武器尾部逻辑、多层旋转目标树或网络传输。
+使用保存的目标文件进行的对照均运行完成，证明断言能独立检测两种旧实现。
 
-Run after building the dedicated engine, with fixture output outside that build:
+构建专用服务器引擎后运行以下命令，夹具输出须放在该构建之外。
 
 ```sh
 python3 Code/Tests/sticky_projectile_runtime.py \
@@ -163,12 +138,9 @@ python3 Code/Tests/sticky_projectile_runtime.py \
   --output "$HOME/bf2-sticky-check"
 ```
 
-For a negative control, add `--event-object` or `--collision-object` with the
-corresponding object preserved before rebuilding. The runner leaves the engine
-objects and executable untouched.
+若要执行反例对照，可添加 `--event-object` 或 `--collision-object`，指向重建前保留的相应目标文件。
+运行器不会更改引擎目标文件或可执行文件。
 
-No map, socket listener or client/server session was started for this validation.
-Retail-client testing still needs C4 and claymore placement on terrain, static
-objects and moving vehicles, including the first landing and subsequent stable
-attachment. Build and fixture success alone cannot establish that the reported
-visible motion is resolved.
+此次验证没有加载地图、启动套接字监听器或客户端与服务器会话。
+仍需用原版客户端在游戏中的地形、静态对象和移动车辆上测试 C4 和阔剑地雷的放置表现，
+覆盖首次落地及随后的稳定附着。仅构建和夹具通过无法确认报告的画面移动问题已解决。

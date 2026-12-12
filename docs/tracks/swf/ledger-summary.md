@@ -1,29 +1,26 @@
-# SwiffPlayer S1 ledger
+# SwiffPlayer S1 函数清单
 
-[CHOSEN, not recovered] analysis tooling. S1 classifications remain independent of subsequent recovery. Reviewed completion overrides preserve identifiers and status (1916 done); commit fields remain blank.
+[CHOSEN, not recovered] 本分析工具采用自主设计。S1 分类独立于后续还原工作。经审查的完成状态覆盖项保留标识符和状态（1916 项为 done），提交字段留空。
 
-Owner dispositions 2026-11-09 (`swf-hashsize`): 22 capacity rows are done for
-the retail client's normal 24-bit/nearest mode; 5 GC/collector rows retain
-reference-counting ownership because no functionality is missing and 13
-numeric/CRT rows retain standard math/native CRT without x87 emulation, all
-18 `[CHOSEN, not recovered]`; 104 category-(d) rows are "unattributed, no
-recorded reference", with final status `unattributed`, no recovery or
-unreachability claim. The capacity table and limits are in `Code/BF2/External/base/hash_capacity.h`.
+负责人在 2026-11-09（`swf-hashsize`）给出了以下处理意见。原版客户端正常的 24 位、就近舍入模式下，22 个容量相关条目已完成。
+5 个 GC/收集器条目因功能齐全而保留引用计数所有权。13 个数值或 CRT 条目继续使用标准数学库和原生 CRT，不模拟 x87。
+这 18 项均为 `[CHOSEN, not recovered]`。104 个 (d) 类条目“归属未明，无引用记录”，最终状态为 `unattributed`，
+既未断言已还原，也未断言不可达。容量表和上限见 `Code/BF2/External/base/hash_capacity.h`。
 
-| Status | Rows |
+| 状态 | 行数 |
 |---|---:|
 | done | 1916 |
 | chosen | 78 |
 | unattributed | 104 |
 | todo | 67 |
 | stop | 3 |
-| Total | 2168 |
+| 合计 | 2168 |
 
-## Coverage and classification
+## 覆盖率和分类
 
-**Round-two 85% acceptance target: NOT MET.** At least 1840/2164 B rows must be both named and classified. Current: 823 (38.0%); 1017 more are needed. Unknown must fall below 15%.
+**第二轮 85% 验收目标未达到。** B 区至少要有 1840/2164 项同时具备名称和分类。目前有 823 项（38.0%），还差 1017 项。unknown 占比必须低于 15%。
 
-| Class | B rows | Share |
+| 分类 | B 区行数 | 占比 |
 |---|---:|---:|
 | unchanged | 54 | 2.5% |
 | changed | 65 | 3.0% |
@@ -31,17 +28,17 @@ unreachability claim. The capacity table and limits are in `Code/BF2/External/ba
 | inline | 695 | 32.1% |
 | unknown | 1340 | 61.9% |
 
-Named: 1988; classified: 824; both: 823. E bookkeeping: 4 rows, counted separately.
+已命名 1988 项，已分类 824 项，两者兼备 823 项。另有 E 区 4 行，单独统计。
 
-Naming and body classification are independent. Unchanged requires an explicit source/decompile comparison of structure, calls and literals under the release configuration; it is not a matching-build claim. Changed records an observed difference, with a primary reason code. New means no r586 function counterpart for the reviewed role. Inline covers emitted templates, defaults and compiler veneers; inferred template roles leave type arguments open and do not assert unchanged behavior. Unknown is retained when the available evidence is insufficient.
+命名和函数体分类互相独立。unchanged 要求按发布配置明确比对源码和反编译结果的结构、调用和字面量，它无法证明构建产物一致。changed 记录观察到的差异及主要原因代码。new 表示 r586 中没有与所审查职责对应的函数。inline 包括编译出的模板、默认实现和编译器生成的转接代码。推断模板用途时保留类型实参未定的状态，也不据此断言行为未变。证据不足时保留 unknown。
 
-Template symbols identify an operation and an observed stride where available. They are not recovered template arguments or original DICE symbol spellings. Header placement is a definition location, not a recovered originating TU. All original source-path placement remains [INFERRED]; base/ is the approximate May 2004 release.
+模板符号标明操作，并尽可能注明观察到的步长。模板实参和 DICE 原始符号拼写仍待还原。归入头文件只表明定义位置，原始翻译单元仍未确定。所有原始源文件路径归属都标为 [INFERRED]。base/ 大致对应 2004 年 5 月发布的版本。
 
-## Reviewed sample
+## 已审查样本
 
-255 purposive, same-analyst source/decompile comparisons; 12 initial naming/classification errors corrected (4.7%). This is a self-audit, not an independent random sample or a population error bound. Round one found two false anchors (String constructor and ref_counted::drop_ref). Round two corrected four reversed char/wchar_t overload labels and withdrew six unsupported names in the altered character root-slot block. Unresolved comparisons remain unknown. Rule exemplars are part of this review set; automatically propagated instances are not counted as hand reviews.
+同一分析人员有针对性地选取了 255 项比对源码和反编译结果，纠正了最初的 12 项命名或分类错误（4.7%）。本次为自查，未做独立随机抽样，也无法据此限定总体误差。第一轮发现两个错误锚点（String 构造函数和 ref_counted::drop_ref）。第二轮纠正了四个标反的 char/wchar_t 重载标签，并在改过的 character 根槽位区块中撤回六个缺乏依据的名称。仍无法判定的比对结果保留为 unknown。规则样例计入本次审查，自动推导的实例不计入人工审查。
 
-| Instruction bucket | B rows | Reviews | Unknown |
+| 指令数区间 | B 区行数 | 审查数 | 未知数 |
 |---|---:|---:|---:|
 | 1-10 | 872 | 94 | 513 |
 | 11-30 | 590 | 67 | 395 |
@@ -50,23 +47,23 @@ Template symbols identify an operation and an observed stride where available. T
 | 301-1000 | 25 | 3 | 22 |
 | >1000 | 3 | 1 | 3 |
 
-Additional reviewed export entries outside the original inventory keys: 0x1006DD90. They are excluded from the bucket counts above.
+额外审查的导出条目位于原始清单键范围之外，包括 0x1006DD90。上表未将其计入任何区间。
 
-## Method results
+## 各方法的结果
 
-Link-order audit: 105 adjacent out-of-line anchor pairs, 24 inversions. Gapped DP emitted 70 proposals; 0 meet the literal/callee and local-margin threshold. Others remain candidates. Class-body definitions are excluded from this source sequence. A retail gap does not prove DICE-new code; a source gap does not prove inlining.
+链接顺序审计检查了 105 对相邻的非内联锚点，发现 24 处逆序。允许空位的动态规划算法给出 70 个提案，其中 0 个满足字面量或被调函数条件以及局部分差阈值，其余仍为候选。源码序列不含类体内的定义。原版中的空缺不能证明代码由 DICE 新增，源码中的空缺也不能证明发生内联。
 
-Reviewed vtable maps cover 5 primary tables and 234 slots; 32 slots remain explicit gaps. The export has 238 candidates, of which 73 contain B entries. Secondary/split tables and DICE-added slots preclude count-only class assignment. vtwrites are constructor/destructor candidates, not proof of which.
+已审查的虚表映射覆盖 5 张主表和 234 个槽位，其中 32 个明确保留为空缺。导出结果有 238 个候选，其中 73 个含 B 区条目。由于存在次级表、拆分表和 DICE 新增的槽位，不能只按数量确定所属类。vtwrites 提示可能存在构造或析构函数，无法据此区分两者。
 
-Exact-shape template audit: 345 instance/rule pairs, 0 rejected by guards. Structural field/control contracts added 211 inferred roles. Explicit native-value/key/set-member triples identify 68 bindings. Neither shape hashes nor member bindings imply unchanged bodies.
+形态精确匹配的模板审计检查了 345 对实例与规则，其中 0 对未通过约束检查。根据字段和控制流的结构约定，新增 211 个推断用途。通过明确的原生值、键和成员设置三元组识别出 68 项绑定。形态哈希和成员绑定都不足以说明函数体未变。
 
-Manual sweep remains incomplete: 432 unknown rows exceed 30 instructions. s1-open.csv orders this remaining work by size. The 85% target must not be met by assigning names from order or size alone.
+人工排查尚未完成，仍有 432 个超过 30 条指令的未知条目。s1-open.csv 按大小排列剩余工作。不得为了达到 85% 的目标而仅凭顺序或大小命名。
 
-## Per-TU attribution and retail ranges
+## 各翻译单元的归属和原版地址范围
 
-Rows include inferred neighbourhood attribution. Ranges below are min/max row-start envelopes, not claims that every intervening COMDAT belongs to the TU. Inline headers and unplaced code are reported separately. s1-order.csv records each tested anchor island.
+统计包含按邻近关系推断归属的条目。下表给出各条目起始地址的最小值和最大值，并不表示其中所有 COMDAT 均属于该翻译单元。内联头文件和未定位代码单列。s1-order.csv 记录每组已检查的连续锚点。
 
-| File | B rows | Named | Unknown | First | Last | Order inversions |
+| 文件 | B 区行数 | 已命名 | 未知 | 首地址 | 末地址 | 逆序数 |
 |---|---:|---:|---:|---|---|---:|
 | (unplaced) | 107 | 7 | 100 | 0x1006DB10 | 0x100AA540 | 0 |
 | Code/BF2/External/base/container.cpp | 7 | 7 | 6 | 0x1006E3B0 | 0x1006EBC0 | 0 |
@@ -108,11 +105,11 @@ Rows include inferred neighbourhood attribution. Ranges below are min/max row-st
 | Code/BF2/External/gameswf/gameswf_types.h | 2 | 2 | 2 | 0x1006EBD0 | 0x10084D40 | 0 |
 | Code/BF2/External/gameswf/gameswf_xml.cpp | 21 | 21 | 20 | 0x1008B200 | 0x100A93E0 | 0 |
 
-## DICE-new clusters
+## DICE 新增函数簇
 
-Only reviewed new rows count below. Intervening helpers and unchanged/changed functions do not inherit a cluster classification. Endpoints are first/last row starts.
+下表只统计经审查的 new 条目。夹在其中的辅助函数和 unchanged、changed 函数不沿用簇的分类。两端地址分别取第一行和最后一行的起始地址。
 
-| First | Last | File | New rows |
+| 首地址 | 末地址 | 文件 | 新增行数 |
 |---|---|---|---:|
 | 0x1006F820 | 0x1006F820 | Code/BF2/External/gameswf/gameswf_impl.cpp | 1 |
 | 0x10077910 | 0x10077910 | Code/BF2/External/gameswf/gameswf_timers.cpp | 1 |
@@ -122,11 +119,11 @@ Only reviewed new rows count below. Intervening helpers and unchanged/changed fu
 | 0x100A8530 | 0x100A8530 | Code/BF2/External/gameswf/gameswf_xml.cpp | 1 |
 | 0x100A95A0 | 0x100A95A0 | Code/BF2/External/gameswf/gameswf_action.cpp | 1 |
 
-## Changed-reason counts
+## 变更原因统计
 
-One primary observed reason per changed row; additional differences remain in reason.
+每个 changed 条目只统计一项观察到的主要原因，其他差异保留在 reason 字段。
 
-| Reason | B rows |
+| 原因 | B 区行数 |
 |---|---:|
 | extra-call | 23 |
 | missing-call | 6 |
@@ -135,23 +132,23 @@ One primary observed reason per changed row; additional differences remain in re
 | signature | 8 |
 | dice-member | 18 |
 
-## Revised effort (PROBE section 5)
+## 修订后的工作量估算（PROBE 第 5 节）
 
-Applying the probe's rates to the measured split: (54 unchanged + 695 inline)/400 + (65 changed + 10 new)/150 = 2.37 agent-days. Charging 1340 unknown at 400/day versus 120/day gives **5.7-13.5 agent-days of function work**. Add the probe's 1-2 tooling days and 2-3 menu-validation days: **8.7-18.5 agent-days total**, excluding incomplete E coverage and separate vendoring. Inline functions are not free.
+按探测报告中的速率和实测分类计算，(54 unchanged + 695 inline)/400 + (65 changed + 10 new)/150 = 2.37 个代理工作日。余下 1340 个 unknown 按每天 400 个和 120 个分别估算，函数部分需要 **5.7-13.5 个代理工作日**。再加上原估算中工具开发的 1-2 天和菜单验证的 2-3 天，合计 **8.7-18.5 个代理工作日**。其中未包括 E 区尚未覆盖的工作及单独引入第三方源码的工作。内联函数也占用时间。
 
-Per-function assumptions, using an eight-hour agent-day: 1.2 minutes for unchanged/inline, 3.2 minutes for changed/new, 1.2-4.0 minutes for unknown. Weighted function-work average: 1.3-3.0 minutes. These are planning rates, not measured recovery timings. Large VM/text/shape bodies can cost much more. S2 must calibrate them; the current split cannot justify a 65/35 extrapolation.
+按每个代理工作日 8 小时估算，unchanged/inline 每个函数 1.2 分钟，changed/new 每个 3.2 分钟，unknown 每个 1.2-4.0 分钟。函数工作的加权平均值为 1.3-3.0 分钟。以上速率仅用于规划，未实测还原耗时。大型虚拟机、文本和形状处理函数可能耗时更长。S2 须校准这些数值。现有分布不足以按 65/35 外推。
 
-## Boundaries, provenance and S2
+## 边界、来源与 S2
 
-All 2164 B inventory keys plus 4 E rows are retained. size is the export body size where present; csv_size is the padded inventory extent; ninstr keeps the PROBE count. 0x10095609 is interpreter jump-table data, retained as an unknown inventory artifact. s1-boundaries.csv retains the 48 jump-thunk decisions and 28 extra Ghidra starts; those starts do not become additional B keys.
+保留全部 2164 个 B 区清单键和 4 行 E 区条目。有导出记录时，size 取导出的函数体大小。csv_size 为清单中含填充的大小，ninstr 保留 PROBE 的指令数。0x10095609 是解释器跳转表数据，在清单中按 unknown 保留。s1-boundaries.csv 保留 48 个跳转桩的判定和 Ghidra 额外识别的 28 个起始地址，这些地址不计作额外的 B 区键。
 
-Boundary audit rows: 104; tree citations: 83. Citation entry checks are separate from function identity. The export contains 2142 B starts and only 79 E starts. s1-inputs.json fingerprints current input availability, decompile text, rules and tooling. S1 name alignment alone claims no recovered implementation. S2 uses a verified read-only Ghidra project copy; see s2-progress.md for its evidence, completed subset and validation limits.
+边界审计共 104 行，源码树引用共 83 处。引用入口检查和函数身份判定分别进行。导出数据含 2142 个 B 区起始地址，E 区仅有 79 个。s1-inputs.json 记录当前输入可用性、反编译文本、规则和工具的指纹。S1 名称对齐本身不说明实现已还原。S2 使用经验证的 Ghidra 工程只读副本。相关证据、已完成的子集和验证局限见 s2-progress.md。
 
-s2-scope.csv includes the button TU (0x100A1BE0-0x100A3B70), root/sprite/button virtual targets, mouse/event/action helpers, their direct B callees and the interpreter. Shared inherited targets occur once, with all scope reasons. Unknown slot/body identities remain visible. Indirect dispatch and callback effects still require instruction review; the scope is an explicit pilot list, not a proven whole-program call-graph closure.
+s2-scope.csv 包括 button 翻译单元（0x100A1BE0-0x100A3B70）、root/sprite/button 虚调用目标、鼠标、事件和动作辅助函数、它们在 B 区的直接被调函数以及解释器。共享继承目标只列一次，附上纳入范围的全部理由。身份未明的槽位和函数体明确保留。间接分发和回调的影响仍需审查指令。这份试点清单尚未证明覆盖全程序调用图的完整闭包。
 
-The retail sprite mouse pass snapshots child count, then reloads the display-list storage while iterating. S2 must examine callback-driven mutation and the quit dialog without silently introducing an empty-list guard. No runtime path was exercised.
+原版 sprite 处理鼠标时先记录子项数量，再在迭代过程中重新读取显示列表存储区。S2 须检查回调引起的修改和退出对话框，禁止擅自加入空列表保护。尚未执行运行时路径。
 
-## Reproduction
+## 复现步骤
 
 ```sh
 python3 -I tools/tracks/swf_align.py
@@ -160,4 +157,4 @@ python3 -I tools/tracks/test_swf_ledger.py
 python3 -I tools/tracks/swf_ledger.py --require-coverage
 ```
 
-The optional coverage gate fails while fewer than 85% are both named and classified. Unit tests validate tooling contracts, not recovery fidelity or gameplay. No C++ builds, game runs, installs, network, commits or pushes. All production frontiers remain.
+同时完成命名和分类的条目不足 85% 时，可选的覆盖率检查会失败。单元测试仅验证工具约定，不能据此判定还原精度或游戏可玩性。未做 C++ 构建、游戏运行、安装、联网、提交或推送。正式代码中的未还原边界均保留。

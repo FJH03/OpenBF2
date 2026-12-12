@@ -1,15 +1,12 @@
-# macOS shader pipeline experiment
+<a id="macos-shader-pipeline-experiment"></a>
 
-**Developer oracle, not used by the client.** This optional historical experiment
-is outside the client build. The production compiler is the
-native effect route ([building](../../../docs/building.md#macos)). The native dependency
-builder never invokes this directory's tools.
+# macOS 着色器管线实验
 
-[CHOSEN, not recovered] Standalone tooling for the owner-requested experiment
-(the S0 shader prototype). No engine target uses it.
+**供开发人员对照，客户端不使用。** 这项可选的早期实验位于客户端构建之外。正式编译器采用原生特效编译路径（见[构建指南](../../../docs/building.md#macos)）。原生依赖构建脚本从不调用本目录中的工具。
 
-Run from the repository root, using the already populated `out/third_party/` and
-`out/fx-sample/src/`. Nothing downloads, installs, starts a server, or writes game content.
+[CHOSEN, not recovered] 这是按所有者要求开展的实验（S0 着色器原型）所用的独立工具，没有引擎目标依赖它。
+
+在仓库根目录运行，使用已准备好的 `out/third_party/` 和 `out/fx-sample/src/`。不会下载或安装任何东西、启动服务器或写入游戏内容。
 
 ```sh
 sh tools/macos/shaderproto/build.sh
@@ -19,57 +16,29 @@ python3 tools/macos/shaderproto/entries.py
 python3 tools/macos/shaderproto/sweep.py --source Code/Tests/macos_shaderproto --output out/shaderproto/controls
 ```
 
-The CMake project uses Unix Makefiles and builds only the Objective-C++ harness.
-Libraries build under `out/third_party/build/`; the harness builds under
-`out/build/s0-shader-proto/`. `build.sh` generates upstream headers with the local
-MinGW Wine IDL compiler. Set `WIDL` if that executable has moved.
+该 CMake 项目使用 Unix Makefiles，只构建 Objective-C++ 测试程序。库构建到 `out/third_party/build/`，测试程序构建到 `out/build/s0-shader-proto/`。`build.sh` 用本机 MinGW Wine IDL 编译器生成上游头文件。若可执行文件已移动，请设置 `WIDL`。
 
-One effect with includes and optional defines:
+下面的命令处理包含引用文件和可选宏定义的单个特效。
 
 ```sh
 out/build/s0-shader-proto/shaderproto out/fx-sample/src/SwiffMenu.fx out/fx-sample/src out/shaderproto/one PSVERSION=20
 ```
 
-The include resolver maps `shaders/`, `mods/bf2/shaders/` and
-`mods/xpack/shaders/` onto the supplied extracted archive, case-insensitively.
-This is a prototype search policy, not the engine's mod layering implementation.
-Absent includes fail visibly. Inputs are never rewritten. Set a different
-`--output` for sweep variants; default output is `out/shaderproto/results.csv`.
+包含文件解析器将 `shaders/`、`mods/bf2/shaders/` 及 `mods/xpack/shaders/` 映射到指定的已解压资源包，忽略大小写。这是原型的搜索策略，未实现引擎的模组分层机制。缺失包含文件时会明确报错。输入文件始终保持原样。批量处理不同变体时请分别设置 `--output`，默认输出为 `out/shaderproto/results.csv`。
 
-Each effect run writes a JSON result, diagnostics and, when stages succeed, an FX
-binary, numeric parameter/pass/state inventory and one `.metal` file per shader
-object. Pass state shader-object indices connect passes to shared shader objects.
-The effect API uses a BYTECODE parsing callback first; MSL translation runs only
-after the complete effect parses. Runtime Metal compilation checks the named entry
-exists in the library. No draw, render pipeline or effect execution is tested.
+每个特效都会输出 JSON 结果和诊断信息。在相应阶段成功后，还会写出 FX 二进制文件、参数/渲染遍次/状态的数值清单，以及每个着色器对象对应的 `.metal` 文件。各遍次状态中的着色器对象索引将遍次关联到共享的着色器对象。特效 API 先使用 BYTECODE 解析回调，完整解析特效后才翻译成 MSL。运行时 Metal 编译检查库中是否存在指定入口。此处不测试绘制、渲染管线或特效执行。
 
-The CSV's `stage_reached` is the last **attempted** stage. The four `*_ok` columns
-record successes; later stages remain false when an earlier stage fails. Metadata
-with zero programmable shaders cannot pass translation or Metal. Each input runs
-in a child process, so a compiler trap cannot stop collection. Full diagnostics are
-in `effects/<filename>/stderr.log` and `compile.log`. Source hashes, commands and
-defines are retained under `out/`; game content is never added to Git.
+CSV 的 `stage_reached` 表示最后**尝试**的阶段。四个 `*_ok` 列记录成功情况，某阶段失败后，后续阶段均保持 false。没有可编程着色器的元数据无法通过翻译和 Metal 阶段。每项输入都在子进程中处理，因此编译器触发陷阱不会中断采集。完整诊断见 `effects/<filename>/stderr.log` 和 `compile.log`。源码哈希、命令和宏定义都保留在 `out/` 下，游戏内容绝不加入 Git。
 
-`permutations.py` builds three wrappers from `.mfx` literals and annotations using
-the current `MetaFx::generateShader` algorithm and engine define tables. These are
-separate from the empty-define sweep. `entries.py` tests SwiffMenu's literal shader
-entry/profile pairs individually, bypassing FX serialization and effect parsing.
-Its results must never be counted as full effect successes.
+`permutations.py` 使用当前的 `MetaFx::generateShader` 算法及引擎宏定义表，根据 `.mfx` 字面量和注解构造三个包装文件。此过程与不指定宏的批量检查分开。`entries.py` 逐一测试 SwiffMenu 中直接写明的着色器入口和配置组合，绕过 FX 序列化和特效解析。其结果绝不能计入完整特效的成功数。
 
-For a direct downstream diagnostic:
+直接诊断下游阶段可使用以下命令。
 
 ```sh
 out/build/s0-shader-proto/shaderproto --shader vs_1_1 VSShape out/fx-sample/src/SwiffMenu.fx out/fx-sample/src out/shaderproto/swiff-vertex
 out/build/s0-shader-proto/shaderproto --shader ps_2_0 Pixel Code/Tests/macos_shaderproto/control.fx Code/Tests/macos_shaderproto out/shaderproto/control-pixel
 ```
 
-`--shader` selects HLSL → D3D bytecode and enables vkd3d's documented
-`allow-half-globals` compatibility option. In this mode `parse_ok` means shader
-bytecode parsing, not effect parsing; JSON explicitly records the mode. Effect
-mode always uses default compiler options and `fx_2_0` → `TARGET_FX`.
+`--shader` 选择 HLSL → D3D 字节码路径，并启用 vkd3d 文档中的兼容选项 `allow-half-globals`。此模式中 `parse_ok` 表示着色器字节码解析结果，特效解析不在其中。JSON 会明确记录模式。特效模式始终使用默认编译器选项和 `fx_2_0` → `TARGET_FX`。
 
-The harness returns 0 only when every emitted shader compiles to a Metal library
-and entry point; failures return 1, usage/I/O errors return 2, compiler traps retain
-their signal. The Python collectors return 0 when collection finishes, regardless
-of shader results; inspect the CSV and summary counts for acceptance. Synthetic
-fixtures in `Code/Tests/macos_shaderproto/` are tool controls, not game replacements.
+只有每个输出的着色器都能编译成 Metal 库并找到入口，测试程序才返回 0。失败返回 1，用法或 I/O 错误返回 2，编译器陷阱则保留原信号。无论着色器结果如何，Python 采集器完成采集即返回 0，验收时需查看 CSV 和汇总计数。`Code/Tests/macos_shaderproto/` 中的合成夹具用于对照验证工具，不能替代游戏内容。

@@ -1,118 +1,106 @@
-# CI and release packages
+<a id="ci-and-release-packages"></a>
 
-[CI](../.github/workflows/ci.yml) runs on pushes to `main`, pull request updates
-and manual dispatch. Superseded runs of the same event/ref are cancelled. Fork pull
-requests use read-only permissions and require no secrets. Repository settings may
-require a maintainer to approve a first-time contributor's workflow run.
-For Linux-only packaging changes, manual dispatch offers `linux_only`: it runs
-the Linux server/client matrix and Linux package job without rebuilding Windows
-or macOS. `windows_only` likewise runs only the Windows matrix, the Windows
-installer and the Windows package. Dispatched on a `v*` tag, that run is a
-release run with the `release` environment, so it exercises Windows signing
-without building Linux or macOS and without touching a release. Both default
-to false; pull requests, `main` pushes and published releases retain
-all-platform coverage. Validate locally before dispatching.
+# CI 和发布包
 
-Use the [local CI tooling](local-ci.md) before a PR to run the Linux build,
-installer and package jobs with `act`. The optional pre-push guard checks saved
-results; it does not start local builds or hosted Actions.
+推送到 `main`、更新拉取请求和手动触发都会启动 [CI](../.github/workflows/ci.yml)。
+同一事件和引用有新的运行时，先前的运行会取消。来自派生仓库的拉取请求只需只读权限，无需密钥。
+仓库设置可能要求维护者先批准首次贡献者的工作流运行。
 
-CI and [Release packages](../.github/workflows/release.yml) call the same
-[build workflow](../.github/workflows/build.yml). It builds the event's exact commit
-with the existing CMake image manifests and presets. This is build maintenance;
-it does not recover or change engine behavior, ABI, protocols, or file formats.
+若只改动 Linux 打包，可在手动触发时选用 `linux_only`。它只执行 Linux 服务器和客户端构建矩阵及 Linux 打包任务，
+不会重新构建 Windows 或 macOS。同理，`windows_only` 只执行 Windows 构建矩阵、Windows 安装程序和 Windows 打包任务。
+在 `v*` 标签上手动触发时，工作流按发布流程运行，使用 `release` 环境。
+这样可以单独执行 Windows 签名，无需构建 Linux 或 macOS，也不改动已发布的版本。
+两个选项都默认为 false。拉取请求、向 `main` 推送和发布正式版本仍会覆盖所有平台。手动触发前先在本地验证。
 
-## Build coverage
+提交 PR 前，用[本地 CI 工具](local-ci.md)通过 `act` 运行 Linux 构建、安装程序和打包任务。
+可选的推送前检查只核对已保存的结果，不会启动本地构建或托管 Actions。
 
-| Runner | Configuration | Targets and checks |
+CI 和[发布打包](../.github/workflows/release.yml)调用同一个[构建工作流](../.github/workflows/build.yml)。
+它使用已有的 CMake 源码清单和预设构建事件指定的确切提交。
+这项工作只维护构建流程，不还原或更改引擎行为、ABI、协议或文件格式。
+
+<a id="build-coverage"></a>
+
+## 构建覆盖范围
+
+| 运行环境 | 配置 | 构建目标与检查 |
 | --- | --- | --- |
-| Windows 2022, MSVC x86 | `msvc-x86` / `Reconstruction` | Python interpreter check; `bf2_run_checks`; `bf2_editor_run_checks`; `bf2_w32ded`; `bf2_aidll`; with a usable D3DX source: `bf2_client` and plugins, OpenAL Soft, `bf2_editor` and plugins, then `dumpbin /dependents /imports` of the client's `BF2.exe`, `RendDX9.dll`, `TextureAtlasBuilder.dll` and `BF2OpenAL.dll` and of the editor's `BF2Editor.exe`, `RendDX9.dll` and `TextureAtlasBuilder.dll`, and the embedded manifests of `BF2.exe` and `BF2Editor.exe` (`mt.exe`), in the log |
-| Windows 2022, MSVC x64 | `msvc-x64` / `Release` | Python interpreter check; strict `bf2_w64ded` and `bf2_aidll` links; AI export listing and staged-copy comparison; with a usable D3DX source: `bf2_client` and plugins, OpenAL Soft, then `dumpbin /dependents /imports` of `BF2.exe`, `RendDX9.dll`, `TextureAtlasBuilder.dll` and `BF2OpenAL.dll`, and the embedded manifest of `BF2.exe` (`mt.exe`), in the log |
-| Ubuntu 22.04, GCC x64 | `linux-x64` / `RelWithDebInfo` | Strict `bf2` link; `dice_py_check_run`; the Linux server build artifact |
-| Ubuntu 22.04 OCI SDK, GCC 15.2 x64 | `linux-client` / `Release` | Native client strict link and focused checks; runtime audit; Qt setup build/tests and packaged UI smoke; Linux client application archive |
-| Ubuntu 22.04 (Windows package) | none | Packaging fixtures; assembles the Windows release package from both Windows jobs' per-role ZIPs |
-| Ubuntu 22.04 (Linux package) | none | Assembles the Linux server ZIP; verifies the client archive's checksum, revisions and baseline; uploads the two separate Linux release artifacts |
+| Windows 2022, MSVC x86 | `msvc-x86` / `Reconstruction` | Python 解释器检查、`bf2_run_checks`、`bf2_editor_run_checks`、`bf2_w32ded`、`bf2_aidll`。有可用的 D3DX 来源时，还构建 `bf2_client` 及插件、OpenAL Soft、`bf2_editor` 及插件。在日志中记录客户端 `BF2.exe`、`RendDX9.dll`、`TextureAtlasBuilder.dll` 和 `BF2OpenAL.dll` 以及编辑器 `BF2Editor.exe`、`RendDX9.dll` 和 `TextureAtlasBuilder.dll` 的 `dumpbin /dependents /imports` 结果，并通过 `mt.exe` 打印 `BF2.exe` 和 `BF2Editor.exe` 的嵌入式清单。 |
+| Windows 2022, MSVC x64 | `msvc-x64` / `Release` | Python 解释器检查，`bf2_w64ded` 和 `bf2_aidll` 严格链接，列出 AI 导出项并对比部署副本。有可用的 D3DX 来源时，构建 `bf2_client` 及插件和 OpenAL Soft，在日志中记录 `BF2.exe`、`RendDX9.dll`、`TextureAtlasBuilder.dll` 和 `BF2OpenAL.dll` 的 `dumpbin /dependents /imports` 结果，并通过 `mt.exe` 打印 `BF2.exe` 的嵌入式清单。 |
+| Ubuntu 22.04, GCC x64 | `linux-x64` / `RelWithDebInfo` | 严格链接 `bf2`，运行 `dice_py_check_run`，生成 Linux 服务器构建产物。 |
+| Ubuntu 22.04 OCI SDK, GCC 15.2 x64 | `linux-client` / `Release` | 原生客户端严格链接及专项检查、运行依赖审查、Qt 安装程序构建与测试、打包后界面冒烟检查，并生成 Linux 客户端应用归档。 |
+| Ubuntu 22.04（Windows 打包） | 无 | 运行打包夹具，从两个 Windows 任务按组件生成的 ZIP 组装 Windows 发布包。 |
+| Ubuntu 22.04（Linux 打包） | 无 | 组装 Linux 服务器 ZIP，验证客户端归档的校验和、版本和基础环境，分别上传两个 Linux 发布产物。 |
 
-Windows builds initialize MSVC through the repository's `vsdevcmd.cmd`. They build
-Python into an architecture-specific output directory before CMake configuration,
-then pass its DLL/import-library paths explicitly. Linux installs CMake, Ninja,
-GCC and ncurses headers and builds Python through CMake. No game installation or
-retail binaries are required for compilation.
+Windows 构建通过仓库的 `vsdevcmd.cmd` 初始化 MSVC。
+配置 CMake 前先将 Python 构建到架构专用的输出目录，再显式传入 DLL 和导入库的路径。
+Linux 安装 CMake、Ninja、GCC 和 ncurses 头文件，通过 CMake 构建 Python。
+编译时无需安装游戏或提供原版二进制文件。
 
-The client and editor renderer plugins need the
-[April 2005 DirectX SDK or the D3DX fallback](building.md#d3dx-without-the-directx-sdk).
-Both Windows jobs probe with `Code\Build\dxsdk.cmd <arch> fallback`. When neither
-source is usable, the job posts a notice, skips the client (and the editor on x86),
-and packages only its server. Otherwise it builds and packages those images. In a
-release run a missing D3DX source fails the job instead
-([D3DX in release runs](#d3dx-in-release-runs)).
+客户端和编辑器的渲染器插件需要 [2005 年 4 月版 DirectX SDK 或 D3DX 替代方案](building.md#d3dx-without-the-directx-sdk)。
+两个 Windows 任务都会运行 `Code\Build\dxsdk.cmd <arch> fallback` 检查依赖。
+若两种来源均不可用，任务会发出提示，跳过客户端（x86 还会跳过编辑器），只打包服务器。
+否则将一并构建并打包这些组件。发布流程中缺失 D3DX 来源会直接导致任务失败，
+详见[发布时的 D3DX 检查](#d3dx-in-release-runs)。
 
-Windows ships both clients. Both bundle OpenAL Soft as `BF2OpenAL.dll` (see below). The x86
-client takes retail's other 32-bit companions from the game folder (D3DX, Bink, PunkBuster).
-The x64 client has **no PunkBuster support**. PunkBuster exists only as 32-bit DLLs, so the x64 client cannot join
-servers that require PunkBuster; use the x86 client for those. An x64 editor package is a
-future goal.
+Windows 同时发布两个架构的客户端。两者均以 `BF2OpenAL.dll` 的名称附带 OpenAL Soft（见下文）。
+x86 客户端从游戏文件夹加载其他原版 32 位组件（D3DX、Bink、PunkBuster）。
+x64 客户端**无法使用 PunkBuster**。PunkBuster 只有 32 位 DLL，
+要加入要求启用 PunkBuster 的服务器请使用 x86 客户端。x64 编辑器发布包仍在规划中。
 
-The import listing fails the job if any of those images imports `NovintHFX.dll`, or if
-`BF2OpenAL.dll` imports the shared MSVC runtime. The
-manifests are only printed. Any `requestedExecutionLevel` turns off UAC file virtualization,
-which retail's manifest-less `BF2.exe` gets, so write access to the game folder is the
-installer's job.
+若导入列表显示其中任何程序或动态库导入 `NovintHFX.dll`，或 `BF2OpenAL.dll` 导入共享的 MSVC 运行库，
+任务都会失败。应用程序清单仅打印到日志。只要存在 `requestedExecutionLevel`，
+Windows 就会关闭 UAC 文件虚拟化。原版 `BF2.exe` 没有清单，能够使用该功能。
+安装程序须负责确保游戏目录可写。
 
-Each hosted job has its own checkout. Client/plugin and editor builds run sequentially
-inside the x86 job because the client's plugin outputs use shared source-tree paths.
-Compilation uses two parallel jobs to limit memory usage. CI does not run a game server,
-client or editor, and does not exercise gameplay. The Python fixture uses an ephemeral
-loopback UDP port; automated server sessions must never use reserved port 16567.
+各托管任务使用单独的工作副本。由于客户端插件输出会占用源码树内的共享路径，
+x86 任务按顺序构建客户端及插件、编辑器。编译并行度为 2，以限制内存占用。
+CI 不启动游戏服务器、客户端或编辑器，也不进行实际对局。
+Python 夹具使用临时回环 UDP 端口，自动化服务器会话严禁使用保留端口 16567。
 
-The Windows client links strictly on both x86 and x64. The coordinator measured zero
-unresolveds on both with MSVC 14.44 and the matching `dice_py.lib`; the earlier 46
-unresolveds were CPython imports from a build missing that library.
-`bf2_client_linkcheck` remains a buildable compatibility alias for `bf2_client`.
-The x86 server now links strictly: the coordinator measured zero unresolveds with
-MSVC 14.44 and the matching Python import library. `bf2_w32ded_linkcheck` remains
-a buildable compatibility alias for `bf2_w32ded`, with no separate check executable.
-The editor also requires a strict link on both Windows architectures, with the
-shared client engine's voice dependency supplied as described in
-[Building](building.md#editor). Its new links await VM verification.
-`bf2_editor_linkcheck` remains a manual, `EXCLUDE_FROM_ALL` strict companion.
-The x86 AI and voice-server DLLs retain independent diagnostic `/FORCE` links;
-the executable's strict link does not prove their completeness.
-Existing engine frontiers, including `swiff-native-as-host`,
-`swiff-host-bodies` and `RW-88`, remain. Green CI establishes only the builds and focused
-checks above, not complete symbol recovery, production startup, loading, joining or
-playability. CI builds and packages both Windows clients when D3DX is usable;
-the x64 editor target exists but is not built by CI. The Linux client matrix leg
-builds the Vulkan client and graphical installer; there is no Linux editor job.
+Windows 客户端在 x86 和 x64 下都执行严格链接。项目协调人使用 MSVC 14.44 和匹配的 `dice_py.lib`
+测得两种架构的未解析符号数均为零。此前的 46 个未解析符号来自缺少该库的构建中的 CPython 导入。
+`bf2_client_linkcheck` 保留为 `bf2_client` 的兼容构建别名。
+x86 服务器也已采用严格链接。协调人使用 MSVC 14.44 和匹配的 Python 导入库测得未解析符号数为零。
+`bf2_w32ded_linkcheck` 仍是 `bf2_w32ded` 的兼容构建别名，不生成单独的检查程序。
+编辑器在两种 Windows 架构上均须严格链接，其共享客户端引擎所需的语音依赖见[构建指南](building.md#editor)。
+新的编辑器链接仍待在虚拟机上验证。`bf2_editor_linkcheck` 是单独的严格链接目标，
+标记为 `EXCLUDE_FROM_ALL`，须手动构建。
+x86 的 AI 和语音服务器 DLL 保留各自的 `/FORCE` 诊断链接，可执行文件通过严格链接后仍需分别检查其完整性。
+引擎中原有的未实现处依然存在，包括 `swiff-native-as-host`、`swiff-host-bodies` 和 `RW-88`。
+CI 通过只涵盖上述构建和专项检查。符号完整还原、正式程序启动、载图、加入和实际对局仍需单独验证。
+D3DX 可用时，CI 会构建并打包两个 Windows 客户端。x64 编辑器已有目标，CI 暂不构建。
+Linux 客户端任务会构建 Vulkan 客户端和图形安装程序，目前没有 Linux 编辑器任务。
 
-## Packages
+<a id="packages"></a>
 
-`[CHOSEN, not recovered]` The existing platform packages retain their names. The
-[Linux distribution design](https://github.com/kr4uzi/OpenBF2/issues/36#issuecomment-6932201666)
-adds a separate client/installer archive while retaining the Linux server ZIP.
-The build jobs package each platform's roles separately;
-those per-role ZIPs stay CI artifacts for development, and the release packages are assembled
-from them.
+## 打包方式
 
-### Release assets
+`[CHOSEN, not recovered]` 保留各平台现有包名。
+[Linux 发行设计](https://github.com/kr4uzi/OpenBF2/issues/36#issuecomment-6932201666)
+保留 Linux 服务器 ZIP，另增客户端与安装程序归档。
+构建任务按平台和组件分别打包，各组件 ZIP 作为开发用 CI 产物保留，并由它们组装最终发布包。
 
-| Asset | Contents |
+<a id="release-assets"></a>
+
+### 发布文件
+
+| 文件 | 内容 |
 | --- | --- |
-| `openbf2-macos.dmg` | `OpenBF2.app`: the setup assistant and launcher with the universal (arm64 + x86_64) client; the app carries its own instructions |
-| `openbf2-windows-setup.exe` | the Windows installer: the setup assistant and launcher (kr4uzi/openbf2-setup) with both clients, installed for the current user without administrator rights; it installs the game from the user's disc. Release runs sign it when signing is configured ([Windows signing](#windows-signing)) |
-| `openbf2-windows.zip` | `x64\` the x64 client, `x86\` the x86 client, `server\` the x86 dedicated server, `editor\` the x86 editor, `licenses\`, `LICENSE`, `README.txt`, `build-info.json`; release runs sign its programs and DLLs when signing is configured ([Windows signing](#windows-signing)) |
-| `openbf2-linux.zip` | the x64 dedicated server: `bf2`, `libdice_py.so`, `libaidll.so`, `licenses/`, `LICENSE`, `README.txt`, `build-info.json` |
-| `openbf2-linux-x86_64-client.tar.gz` | `OpenBF2/`: the Qt installer/launcher, native Vulkan client, bundled runtime, setup manifests, licenses and checked provenance; no game media or user profiles |
-| `openal-soft-1.25.2.tar.bz2` | the LGPL source of both Windows clients' `BF2OpenAL.dll` ([OpenAL Soft](#openal-soft-in-the-windows-clients)) |
+| `openbf2-macos.dmg` | `OpenBF2.app` 包含安装助手、启动器及通用客户端（arm64 + x86_64），附带使用说明。 |
+| `openbf2-windows-setup.exe` | Windows 安装程序，含安装助手和启动器（kr4uzi/openbf2-setup）及两个客户端。默认仅为当前用户安装，无需管理员权限，可从用户的光盘安装游戏。若已配置签名，发布时会进行签名，见 [Windows 签名](#windows-signing)。 |
+| `openbf2-windows.zip` | `x64\` 下的 x64 客户端、`x86\` 下的 x86 客户端、`server\` 下的 x86 专用服务器、`editor\` 下的 x86 编辑器、`licenses\`、`LICENSE`、`README.txt` 和 `build-info.json`。若已配置签名，发布时会为其中的程序和 DLL 签名，见 [Windows 签名](#windows-signing)。 |
+| `openbf2-linux.zip` | x64 专用服务器，包括 `bf2`、`libdice_py.so`、`libaidll.so`、`licenses/`、`LICENSE`、`README.txt` 和 `build-info.json`。 |
+| `openbf2-linux-x86_64-client.tar.gz` | `OpenBF2/` 下的 Qt 安装程序与启动器、原生 Vulkan 客户端、随包运行库、安装清单、许可证和已核实的来源记录，不含游戏介质或用户档案。 |
+| `openal-soft-1.25.2.tar.bz2` | 两个 Windows 客户端中 `BF2OpenAL.dll` 的 LGPL 源码，见 [OpenAL Soft](#openal-soft-in-the-windows-clients)。 |
 
-Each asset has a `.sha256` beside it. Releases do not carry the per-architecture Windows ZIPs,
-the x64 Windows server (PunkBuster's server library exists only as 32-bit `pbsv.dll`), the
-macOS ZIPs or the macOS server. The Windows package's tree:
+每个发布文件都附有对应的 `.sha256` 文件。发布版不附带按架构分开的 Windows ZIP、Windows x64 服务器
+（PunkBuster 服务器库 `pbsv.dll` 只有 32 位版）、macOS ZIP 或 macOS 服务器。Windows 包目录结构如下。
 
 ```text
 openbf2-windows/
-  (each of x64/, x86/, server/, editor/ also holds its architecture's vcruntime140*.dll and
-   msvcp140*.dll, the app-local Visual C++ runtime)
+  （x64/、x86/、server/ 和 editor/ 均附带相应架构的 vcruntime140*.dll 和
+   msvcp140*.dll，供程序就地加载 Visual C++ 运行库）
   x64/       BF2.exe, dice_py.dll, RendDX9.dll, SwiffPlayer.dll, BF2Audio.dll,
              TextureAtlasBuilder.dll, aidll.dll, BF2OpenAL.dll, OpenAL-Soft-NOTICE.txt
   x86/       BF2.exe, dice_py.dll, RendDX9.dll, SwiffPlayer.dll, BF2Audio.dll,
@@ -120,198 +108,135 @@ openbf2-windows/
   server/    bf2_w32ded.exe, dice_py.dll, AIDLL_w32ded.dll, BF2VoipServer_w32ded.dll
   editor/    BF2Editor.exe, dice_py.dll, RendDX9.dll, TextureAtlasBuilder.dll, BF2VoipServer.dll
   licenses/  Python, zlib, Minizip, TinyXML, RSA MD5, GameSpy; libogg, libvorbis, gameswf
-             (clients); FFmpeg (x64 client); OpenAL Soft (clients); ImGui, ImGuizmo (editor);
-             Microsoft Visual C++ runtime (every folder)
+             （客户端）; FFmpeg （x64 客户端）; OpenAL Soft （客户端）; ImGui, ImGuizmo （编辑器）;
+             Microsoft Visual C++ runtime （每个文件夹）
   LICENSE  README.txt  build-info.json
 ```
 
-`package_release.py --release windows --packages-dir <dir>` builds it from the four per-role
-ZIPs below `<dir>` (searched recursively, so each CI artifact can keep its own folder). It
-checks each ZIP against its `.sha256`, its `build-info.json` revision and the SHA-256 of every
-runtime file, and refuses unknown entries. Runtime files go to the component's folder. Licence
-files are merged into one `licenses/` and must be identical wherever two components carry the
-same one. Each client's `OpenAL-Soft-NOTICE.txt` stays beside its `BF2OpenAL.dll`. The OpenAL
-Soft tarball must match the SHA-256 in those notices; when both legs supply a copy, the copies
-must be identical. The combined `README.txt` merges the per-role READMEs: contents, Visual C++
-runtime included per architecture, the x64 client's 64-bit `d3dx9_25.dll`, PunkBuster only with the x86
-client, CD keys, install commands per folder, the server settings, the editor's dependencies,
-the link contracts and the licence list. `build-info.json` records the revision, the source
-URL, `windows_signing` (`certum` or `not configured`; all components must agree), each component (folder, per-role package, link contract, Visual C++
-runtime folder) and the
-SHA-256 of every runtime file under its folder path. Every input is verified before anything is
-written. The `Windows package` job runs it on Ubuntu after both Windows jobs and uploads the
-`release-windows` artifact; on release runs it also waits for the `Windows installer` job and, when that job signed,
-takes the ZIPs it signed ([Windows signing](#windows-signing)).
+`package_release.py --release windows --packages-dir <dir>` 从 `<dir>` 下四个组件 ZIP 组装该发布包。
+脚本递归搜索，各个 CI 产物可以保留单独的文件夹。脚本检查每个 ZIP 的 `.sha256`、
+`build-info.json` 中的版本和所有运行文件的 SHA-256，拒绝未知条目。
+运行文件放入各自的组件目录。许可证合并到一个 `licenses/` 目录中，
+两个组件附带同名许可证时，内容必须完全一致。各客户端的 `OpenAL-Soft-NOTICE.txt`
+保留在对应的 `BF2OpenAL.dll` 旁。OpenAL Soft 源码归档必须匹配声明文件中的 SHA-256。
+若两个构建任务都提供了副本，则两份必须完全一致。
 
-The setup app carries the OpenBF2 release as its version. On a tag or release run the three jobs that build it
-(the Windows installer, the macOS app and the Linux client) take the tag without its `v` (`v0.3.0-rc2` gives
-`0.3.0-rc2`) and hand it to the setup's release script: `SETUP_VERSION` in the environment, on Windows also
-`-Version`. Windows shows it for the installed app, macOS as the app's version, and the Linux package records it
-in `release.json`. Other runs hand over nothing, and the setup uses its fallback `0.0.0-dev`.
+合并后的 `README.txt` 汇总各组件的说明，包括包内内容、各架构附带的 Visual C++ 运行库、
+x64 客户端的 64 位 `d3dx9_25.dll`、仅 x86 客户端可用的 PunkBuster、CD 密钥、各目录的安装命令、
+服务器设置、编辑器依赖、链接约定和许可证清单。
+`build-info.json` 记录版本、源码 URL、`windows_signing`（`certum` 或 `not configured`，所有组件必须一致）、
+各组件信息（目录、组件包、链接约定、Visual C++ 运行库目录），以及各路径下运行文件的 SHA-256。
+所有输入都通过验证后才会写入。两个 Windows 任务完成后，`Windows package` 任务在 Ubuntu 上执行打包，
+并上传 `release-windows` 产物。发布时还会等待 `Windows installer` 任务，
+若该任务执行了签名，则使用其签名后的 ZIP，详见 [Windows 签名](#windows-signing)。
 
-The `Windows installer` job builds `openbf2-windows-setup.exe` from both legs' client packages with the setup
-app's own release script (`windows/build-release.ps1` in kr4uzi/openbf2-setup, at the pinned revision) and uploads
-the `release-windows-setup` artifact. Its toolchain comes from the setup's `ci/fetch-dependencies.sh` (pinned
-versions and hashes, including DXSETUP's files from Microsoft's DirectX June 2010 redist and Inno Setup). Release
-runs need both clients; other runs without one skip the installer with a notice. Release runs sign the installer
-and everything in it when signing is configured ([Windows signing](#windows-signing)).
+安装应用沿用 OpenBF2 发布版本。在标签或发布流程中，负责构建该应用的三个任务
+（Windows 安装程序、macOS 应用、Linux 客户端）会去掉标签开头的 `v`（如 `v0.3.0-rc2` 得到 `0.3.0-rc2`），
+再通过环境变量 `SETUP_VERSION` 传给安装程序的发布脚本，Windows 下还会传入 `-Version`。
+Windows 会在已安装应用中显示该版本，macOS 将其作为应用版本，Linux 包将其记录在 `release.json` 中。
+其他运行不传版本，安装程序使用默认值 `0.0.0-dev`。
 
-`--release linux` does the same for the server in the downstream `Linux package` job (`release-linux`). The
-Linux application's separate `release-linux-client` artifact comes from the pinned setup
-packager described in [Linux client distribution](linux-client-distribution.md).
-The macOS release package is the `macos-app` job's disk image (`release-macos`). The setup build
-copies only the client's three files into the app, so the image cannot hold a build-info file;
-`--release macos` writes `openbf2-macos.build-info.json` beside it instead (revision, the setup
-app's repository and revision, the universal client files' SHA-256, the image's SHA-256, the
-signing mode and whether it is notarized and stapled). It is the `build-info-macos` artifact
-and is not attached to releases.
+`Windows installer` 任务通过安装应用自己的发布脚本（kr4uzi/openbf2-setup 固定版本下的
+`windows/build-release.ps1`），使用两个客户端包生成 `openbf2-windows-setup.exe`，
+再上传 `release-windows-setup` 产物。其工具链来自该项目的 `ci/fetch-dependencies.sh`，
+版本和哈希均已固定，包括微软 2010 年 6 月版 DirectX 再发行包中的 DXSETUP 文件和 Inno Setup。
+发布流程必须具备两个客户端，其他流程中若缺少一个则提示并跳过安装程序。
+已配置签名时，发布流程会为安装程序及其全部内容签名，详见 [Windows 签名](#windows-signing)。
 
-#### D3DX in release runs
+后续 `Linux package` 任务（`release-linux`）通过 `--release linux` 对服务器执行类似打包。
+独立的 Linux 应用产物 `release-linux-client` 由固定版本的安装程序打包工具生成，
+详见 [Linux 客户端发行说明](linux-client-distribution.md)。
+macOS 发布包为 `macos-app` 任务生成的磁盘映像（`release-macos`）。
+安装构建只会把客户端的三个文件复制进应用，因此映像内无法放入构建信息文件。
+`--release macos` 会在映像旁写入 `openbf2-macos.build-info.json`，记录版本、安装应用仓库和版本、
+通用客户端各文件的 SHA-256、映像的 SHA-256、签名方式、是否完成公证及附加公证票据。
+该文件作为 `build-info-macos` 产物保存，不随版本发布。
 
-The Windows release package needs both clients and the editor, so a release run fails at the
-D3DX probe when neither D3DX source is usable, with an error annotation, and nothing is
-attached. The packager without `--allow-missing` refuses a missing component too, and the
-release job checks that `openbf2-windows.zip` holds all four executables, each with
-`vcruntime140.dll` and `msvcp140.dll` beside it, and no `omitted` list.
-A server-only archive under the same name would quietly ship a different product. The D3DX
-fallback lives in the repository (`Code/RendDX9Abi`), so a release run without a D3DX source
-points to a repository or configuration fault (for example `BF2_D3DX=sdk`). Fix it and publish
-a new tag: a rerun uses the same commit.
+<a id="d3dx-in-release-runs"></a>
 
-Other runs (pull requests, branch pushes, manual dispatch) stay green without D3DX. The
-`Windows package` job passes `--allow-missing`: `openbf2-windows.zip` holds the folders that
-were built, its README names the missing ones, and `build-info.json` lists them under
-`omitted`. Without a client the OpenAL Soft tarball is left out.
+#### 发布时的 D3DX 检查
 
-### Per-role packages (CI artifacts)
+Windows 发布包需要两个架构的客户端和编辑器。若两种 D3DX 来源都不可用，发布流程会在检查 D3DX 时失败，
+标注错误，且不附加任何文件。打包工具未使用 `--allow-missing` 时也会拒绝缺少组件的输入。
+发布任务会检查 `openbf2-windows.zip` 是否含有全部四个可执行文件，确保每个文件旁都有
+`vcruntime140.dll` 和 `msvcp140.dll`，且不存在 `omitted` 列表。
+若以相同包名发布只含服务器的归档，用户将无法从名称发现产品内容已经改变。
+D3DX 替代方案已包含在仓库中（`Code/RendDX9Abi`）。若发布时仍缺少 D3DX 来源，
+应检查仓库或配置错误（例如 `BF2_D3DX=sdk`）。请修复后发布新标签，重新运行原任务仍会使用同一提交。
 
-The [packaging helper](../Code/Build/package_release.py) requires every listed runtime
-file to exist and be nonempty. It uses explicit manifests rather than copying output
-directories, so test executables, import libraries, maps, PDBs, and any locally staged
-retail companions are excluded. `--omit ROLE` (repeatable) skips one package of the
-selected platform, for example `--omit client`; every other role stays
-required. CI passes it for the client and editor only when neither D3DX source is usable.
-Every Windows package also carries the app-local Visual C++ runtime beside its executable
-(below the table); the table lists the OpenBF2 files only.
+其他运行（拉取请求、分支推送、手动触发）在缺少 D3DX 时仍可通过。
+`Windows package` 任务会传入 `--allow-missing`。`openbf2-windows.zip` 仅包含构建成功的目录，
+README 会注明缺少的组件，`build-info.json` 在 `omitted` 下列出这些组件。
+没有客户端时也不附带 OpenAL Soft 源码包。
 
-| ZIP filename | Runtime contents | Release package |
+<a id="per-role-packages-ci-artifacts"></a>
+
+### 按组件打包（CI 产物）
+
+[打包脚本](../Code/Build/package_release.py)要求清单内所有运行文件都存在且非空。
+它使用显式清单，不会整目录复制，因此测试程序、导入库、映射文件、PDB 和本地准备的原版配套文件都不会进入包中。
+`--omit ROLE` 可重复使用，每次跳过所选平台的一个包，例如 `--omit client`，其余组件仍须提供。
+CI 仅在两种 D3DX 来源均不可用时才对客户端和编辑器使用该选项。
+每个 Windows 包的可执行文件旁还会附带应用本地的 Visual C++ 运行库（见表后说明），下表仅列出 OpenBF2 文件。
+
+| ZIP 文件名 | 运行文件 | 对应发布包 |
 | --- | --- | --- |
-| `openbf2-windows-x86-server.zip` | `bf2_w32ded.exe`, `dice_py.dll`, `AIDLL_w32ded.dll`, `BF2VoipServer_w32ded.dll` | `openbf2-windows.zip`, `server\` |
-| `openbf2-windows-x86-client.zip` | `BF2.exe`, `dice_py.dll`, `RendDX9.dll`, `SwiffPlayer.dll`, `BF2Audio.dll`, `TextureAtlasBuilder.dll`, `BF2VoipServer.dll`, `BF2OpenAL.dll` (OpenAL Soft) | `openbf2-windows.zip`, `x86\` |
-| `openbf2-windows-x86-editor.zip` | `BF2Editor.exe`, `dice_py.dll`, editor `RendDX9.dll`, `TextureAtlasBuilder.dll`, `BF2VoipServer.dll` | `openbf2-windows.zip`, `editor\` |
-| `openbf2-windows-x64-server.zip` | `bf2_w64ded.exe`, `dice_py.dll`, `aidll.dll` | none |
-| `openbf2-windows-x64-client.zip` | `BF2.exe`, `dice_py.dll`, `RendDX9.dll`, `SwiffPlayer.dll`, `BF2Audio.dll`, `TextureAtlasBuilder.dll`, `aidll.dll`, `BF2OpenAL.dll` (OpenAL Soft); no PunkBuster, so it cannot join servers that require it | `openbf2-windows.zip`, `x64\` |
-| `openbf2-linux-x64-server.zip` | `bf2`, `libdice_py.so`, `libaidll.so` | `openbf2-linux.zip` |
-| `openbf2-macos-arm64-client.zip`, `openbf2-macos-x86_64-client.zip` | `bf2_client`, `libdice_py.dylib`, `libaidll.dylib` | merged into the app in `openbf2-macos.dmg` |
-| `openbf2-macos-arm64-server.zip`, `openbf2-macos-x86_64-server.zip` | `bf2`, `libdice_py.dylib`, `libaidll.dylib` | none |
+| `openbf2-windows-x86-server.zip` | `bf2_w32ded.exe`、`dice_py.dll`、`AIDLL_w32ded.dll`、`BF2VoipServer_w32ded.dll` | `openbf2-windows.zip`、`server\` |
+| `openbf2-windows-x86-client.zip` | `BF2.exe`、`dice_py.dll`、`RendDX9.dll`、`SwiffPlayer.dll`、`BF2Audio.dll`、`TextureAtlasBuilder.dll`、`BF2VoipServer.dll`、`BF2OpenAL.dll` (OpenAL Soft) | `openbf2-windows.zip`、`x86\` |
+| `openbf2-windows-x86-editor.zip` | `BF2Editor.exe`、`dice_py.dll`, 编辑器版 `RendDX9.dll`、`TextureAtlasBuilder.dll`、`BF2VoipServer.dll` | `openbf2-windows.zip`、`editor\` |
+| `openbf2-windows-x64-server.zip` | `bf2_w64ded.exe`、`dice_py.dll`、`aidll.dll` | 无 |
+| `openbf2-windows-x64-client.zip` | `BF2.exe`、`dice_py.dll`、`RendDX9.dll`、`SwiffPlayer.dll`、`BF2Audio.dll`、`TextureAtlasBuilder.dll`、`aidll.dll`、`BF2OpenAL.dll` (OpenAL Soft); 没有 PunkBuster，无法加入要求启用它的服务器 | `openbf2-windows.zip`、`x64\` |
+| `openbf2-linux-x64-server.zip` | `bf2`、`libdice_py.so`、`libaidll.so` | `openbf2-linux.zip` |
+| `openbf2-macos-arm64-client.zip`、`openbf2-macos-x86_64-client.zip` | `bf2_client`、`libdice_py.dylib`、`libaidll.dylib` | 合并到应用程序中，随包发布在 `openbf2-macos.dmg` |
+| `openbf2-macos-arm64-server.zip`、`openbf2-macos-x86_64-server.zip` | `bf2`、`libdice_py.dylib`、`libaidll.dylib` | 无 |
 
-None of these ZIPs is notarized; release runs sign the macOS binaries with the Developer ID
-before packaging, other runs sign them ad hoc.
+这些 ZIP 均未公证。发布流程在打包前会使用 Developer ID 为 macOS 二进制文件签名，其他流程使用临时签名。
 
-The Windows x64 client files are staged by CMake into `bin_client`. Both x64
-packages require the native `aidll.dll`; the dedicated build stages the same DLL
-into `bin_w64ded`. CI prints its exports and compares both copies. The x64 AI link
-is strict; MSVC and runtime results await coordinator validation documented in
-[Building](building.md). Never load retail x86 AI into an x64 host.
-The x64 renderer statically links the FFmpeg-based Bink replacement; its package
-includes `FFmpeg-COPYING.LGPLv2.1.txt` alongside the other dependency notices.
+Windows x64 客户端文件由 CMake 复制到 `bin_client`。
+两个 x64 包都需要原生 `aidll.dll`，专用服务器构建会把同一份 DLL 复制到 `bin_w64ded`。
+CI 打印其导出项并比较两份副本。x64 AI 严格链接，MSVC 和运行结果仍待协调人按[构建指南](building.md)所述进行验证。
+严禁在 x64 宿主中加载原版 x86 AI。
+x64 渲染器静态链接基于 FFmpeg 的 Bink 替代实现，包中除其他依赖声明外还附有 `FFmpeg-COPYING.LGPLv2.1.txt`。
 
-### Visual C++ runtime in the Windows packages
+<a id="visual-c-runtime-in-the-windows-packages"></a>
 
-`[CHOSEN, not recovered]` The Windows images use the shared MSVC runtime (`/MD`): the executable,
-`dice_py.dll` and the plugins share one CRT heap, so a static runtime (`/MT`) is not an option.
-A clean Windows has no `MSVCP140.dll`, so every Windows package (both clients, both servers, the
-editor) carries the Visual C++ runtime app-local, beside its executable, as retail shipped
-`MSVCR71.dll` in the game folder. No Visual C++ redistributable needs to be installed.
+### Windows 软件包中的 Visual C++ 运行库
 
-- **Files.** `vcruntime140*.dll` and `msvcp140*.dll` from the newest `Microsoft.VC*.CRT`
-  folder of the package's architecture (`x86` or `x64`) below Visual Studio's
-  `VC\Redist\MSVC\<version>` folder; for 14.44 on x64 that is `vcruntime140.dll`,
-  `vcruntime140_1.dll`, `vcruntime140_threads.dll`, `msvcp140.dll`, `msvcp140_1.dll`,
-  `msvcp140_2.dll`, `msvcp140_atomic_wait.dll` and `msvcp140_codecvt_ids.dll` (x86 has no
-  `vcruntime140_1.dll`). The whole family travels because `msvcp140.dll` forwards part of
-  the C++ library to its siblings; `Code/Build/ship.ps1` stages the same set. The UCRT
-  (`ucrtbase.dll`, `api-ms-win-crt-*.dll`) is part of Windows 10 and 11 and is not copied.
-- **Input.** `package_release.py --vc-redist-dir <VC\Redist\MSVC\version>`, by default
-  `%VCToolsRedistDir%`, which VsDevCmd sets to the redist matching the toolset. CI calls
-  `Code\Build\vsdevcmd.cmd` in the packaging step and passes that folder. Packaging a Windows
-  platform fails without it, and also when a DLL is no PE image of the package's
-  architecture. The DLLs are runtime files: `build-info.json` hashes them, records the folder
-  used as `vc_runtime`, and the release package keeps them in each component's folder;
-  `--release windows` refuses a component without them.
-- **Licence.** The files are Microsoft "Distributable Code" under the Visual Studio 2022
-  license terms (Visual Studio's `Licenses\1033\Redist.txt` points to the current list,
-  `https://aka.ms/vs/17/redist.txt`). Each Windows package carries
-  `licenses/Microsoft-VC-Runtime.txt`, which names the files, their origin and those terms.
+`[CHOSEN, not recovered]` Windows 映像使用共享 MSVC 运行库（`/MD`）。可执行文件、`dice_py.dll` 和插件共用一个 CRT 堆，因此不能使用静态运行库（`/MT`）。
+全新安装的 Windows 缺少 `MSVCP140.dll`。仿照原版把 `MSVCR71.dll` 放在游戏文件夹中的做法，所有 Windows 软件包（两个客户端、两个服务器、编辑器）均将 Visual C++ 运行库放在可执行文件旁，无需安装 Visual C++ 可再发行组件。
 
-### OpenAL Soft in the Windows clients
+- **文件。** 在 Visual Studio 的 `VC\Redist\MSVC\<version>` 下，按包的架构（`x86` 或 `x64`）找到最新的 `Microsoft.VC*.CRT` 文件夹，取其中的 `vcruntime140*.dll` 和 `msvcp140*.dll`。以 x64 的 14.44 为例，包括 `vcruntime140.dll`、`vcruntime140_1.dll`、`vcruntime140_threads.dll`、`msvcp140.dll`、`msvcp140_1.dll`、`msvcp140_2.dll`、`msvcp140_atomic_wait.dll` 和 `msvcp140_codecvt_ids.dll`（x86 没有 `vcruntime140_1.dll`）。`msvcp140.dll` 将部分 C++ 库调用转发给同系列的其他 DLL，所以要整套分发。`Code/Build/ship.ps1` 也暂存同一组文件。Windows 10 和 11 自带 UCRT（`ucrtbase.dll`、`api-ms-win-crt-*.dll`），无需复制。
+- **输入。** `package_release.py --vc-redist-dir <VC\Redist\MSVC\version>` 默认使用 `%VCToolsRedistDir%`，VsDevCmd 将其设为与工具集对应的可再发行组件目录。CI 在打包阶段调用 `Code\Build\vsdevcmd.cmd` 并传入该目录。缺少目录，或有 DLL 不属于目标架构的 PE 映像时，Windows 打包失败。DLL 属于运行时文件，`build-info.json` 记录其哈希，并将所用目录记为 `vc_runtime`。发布包在每个组件的目录中保留这些文件，`--release windows` 会拒绝缺少它们的组件。
+- **许可。** 按 Visual Studio 2022 许可条款，这些文件属于 Microsoft 的“Distributable Code”（可分发代码）。Visual Studio 的 `Licenses\1033\Redist.txt` 指向当前清单 `https://aka.ms/vs/17/redist.txt`。每个 Windows 包都包含 `licenses/Microsoft-VC-Runtime.txt`，列明文件名、来源和适用条款。
 
-`[CHOSEN, not recovered]` Retail's `BF2OpenAL.dll` is Creative's 32-bit OpenAL wrapper, renamed.
-An x64 process cannot load it. Both Windows client packages, x86 and x64, therefore carry an
-unmodified [OpenAL Soft](https://openal-soft.org) build under that name, beside `BF2.exe`, so
-both clients use the same provider. `BF2.exe` runs from the package folder and Windows searches
-the application folder first, so the x86 client takes the bundled DLL, not the game folder's
-retail copy. The default
-audio providers ("Software Audio", "Hardware Audio", "+ EAX") load it. OpenAL Soft maps
-their legacy device names to its default device and implements the EAX extensions. The
-"System OpenAL" rows still load an installed `OpenAL32.dll`.
+<a id="openal-soft-in-the-windows-clients"></a>
 
-- **Pin.** `Code/Build/build_openal_soft.py` holds the version (1.25.2), the release tarball
-  URL (`openal-soft.org/openal-releases`) and its SHA-256. The tarball's contents match the
-  upstream `1.25.2` tag. The script refuses any other download. Changing the pin means editing
-  those three constants.
-- **Build.** CMake/Ninja with MSVC, in each leg for its architecture: `LIBTYPE=SHARED`, `ALSOFT_EAX=ON`, the static MSVC
-  runtime (`FORCE_STATIC_VCRT=ON`, `CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`; the script checks
-  that the DLL has no VC++ runtime imports), with `ALSOFT_UTILS`, `ALSOFT_EXAMPLES`, `ALSOFT_TESTS`,
-  `ALSOFT_INSTALL` and C++20 modules off. `OpenAL32.dll` is copied as `BF2OpenAL.dll`. CI caches
-  the result per architecture (`out/build/ci-<arch>/openal-soft`), keyed on the script.
-- **LGPL.** Each client package contains `licenses/OpenAL-Soft-COPYING.txt` and
-  `OpenAL-Soft-NOTICE.txt` (version, source URL and SHA-256, build options, how to replace the
-  DLL); in `openbf2-windows.zip` the notices are `x64\OpenAL-Soft-NOTICE.txt` and
-  `x86\OpenAL-Soft-NOTICE.txt`. The packager writes the exact source tarball and its `.sha256`
-  beside the ZIP. Both legs build from the same pinned file; the Windows package job checks that
-  the copies match and releases attach one.
-- **Local builds.** In the developer prompt of the target architecture, run
-  `python Code/Build/build_openal_soft.py --arch <x86|x64> --stage-dir <build>/openal-soft
-  --work-dir <scratch> --client-dir <build>/bin_client` before packaging that client. Packaging
-  a Windows client requires that stage.
+### Windows 客户端中的 OpenAL Soft
 
-Every ZIP and release asset has a matching `.sha256` checksum written with LF line endings on all
-platforms, so Linux `sha256sum --check` can verify Windows-built packages too.
-Inside a package-named directory are
-the binaries, license notices, a runtime README and `build-info.json` recording the
-source commit, source URL, link contract and hashes of the runtime files (in the Windows
-release package, per component folder). Linux ZIP
-entries retain executable permission bits; an extractor that ignores these may need
-`chmod +x bf2` after extraction. Linux binaries target the Ubuntu 22.04 system-library
-baseline; compiler runtimes use the preset's static-runtime default.
+`[CHOSEN, not recovered]` 原版 `BF2OpenAL.dll` 是改名后的 Creative 32 位 OpenAL 包装库，x64 进程无法加载。
+为统一音频实现，x86 和 x64 两种 Windows 客户端都把未经修改的 [OpenAL Soft](https://openal-soft.org) 构建产物以此名称放在 `BF2.exe` 旁。`BF2.exe` 从包目录启动，Windows 优先搜索应用程序文件夹，所以 x86 客户端也会加载随包附带的 DLL，跳过游戏目录中的原版副本。
+默认音频提供程序（“Software Audio”、“Hardware Audio”、“+ EAX”）会加载它。OpenAL Soft 将这些旧设备名映射到默认设备，并实现了 EAX 扩展。“System OpenAL”项仍加载系统已安装的 `OpenAL32.dll`。
 
-`link_contract` describes the executable. Each x86 README separately identifies the
-voice-server DLL's diagnostic link, and the server README identifies the AI DLL's
-diagnostic link; the Windows release README lists all of them. The voice DLLs are rebuilt
-artifacts, not retail redistributions.
+- **版本锁定。** `Code/Build/build_openal_soft.py` 记录版本（1.25.2）、发布源码包 URL（`openal-soft.org/openal-releases`）及其 SHA-256。压缩包内容与上游 `1.25.2` 标签一致。脚本拒绝下载其他版本。要改版本，需修改这三个常量。
+- **构建。** 各架构分别用 CMake/Ninja 和 MSVC 构建，设置 `LIBTYPE=SHARED`、`ALSOFT_EAX=ON`，静态链接 MSVC 运行库（`FORCE_STATIC_VCRT=ON`、`CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded`，脚本检查 DLL 没有导入 VC++ 运行库），并关闭 `ALSOFT_UTILS`、`ALSOFT_EXAMPLES`、`ALSOFT_TESTS`、`ALSOFT_INSTALL` 和 C++20 模块。把 `OpenAL32.dll` 复制为 `BF2OpenAL.dll`。CI 依据脚本生成缓存键，按架构缓存结果（`out/build/ci-<arch>/openal-soft`）。
+- **LGPL。** 每个客户端包都包含 `licenses/OpenAL-Soft-COPYING.txt` 和 `OpenAL-Soft-NOTICE.txt`（版本、源码 URL 和 SHA-256、构建选项、DLL 替换方法）。`openbf2-windows.zip` 中的声明位于 `x64\OpenAL-Soft-NOTICE.txt` 和 `x86\OpenAL-Soft-NOTICE.txt`。打包程序将实际使用的源码包和对应的 `.sha256` 写到 ZIP 旁。两种架构使用同一份锁定的源码包。Windows 打包作业核对两份文件相同，发布时仅附一份。
+- **本地构建。** 打包客户端前，在目标架构的开发者命令提示符执行 `python Code/Build/build_openal_soft.py --arch <x86|x64> --stage-dir <build>/openal-soft --work-dir <scratch> --client-dir <build>/bin_client`。Windows 客户端打包需要这个暂存目录。
 
-The packaging helper preserves dependency notices from the vendored source. The client
-also includes the unchanged upstream COPYING files for [libogg 1.3.6](https://github.com/xiph/ogg/blob/v1.3.6/COPYING)
-and [libvorbis 1.3.7](https://github.com/xiph/vorbis/blob/v1.3.7/COPYING), restored beside
-their existing vendored code for binary distribution.
+每个 ZIP 和发布附件均有对应的 `.sha256` 校验文件。所有平台都用 LF 换行，Linux 的 `sha256sum --check` 也能校验在 Windows 上构建的包。
+与包同名的目录内含二进制文件、许可声明、运行说明 README 和 `build-info.json`。后者记录源码提交、源码 URL、链接约定和运行时文件的哈希（Windows 发布包按组件目录分别记录）。
+Linux ZIP 条目保留可执行权限位。若解压工具忽略权限位，解压后可能需执行 `chmod +x bf2`。Linux 二进制文件以 Ubuntu 22.04 的系统库为基准，编译器运行库沿用预设默认的静态链接。
 
-These packages require compatible Battlefield 2 1.50 content and game Python scripts.
-Windows packages include the Visual C++ runtime; client/editor use needs
-separately supplied Bink, D3DX25 and OpenAL components where applicable.
-Do not mix the rebuilt host's engine plugins with retail engine plugins. Follow
-[the build guide](building.md) for runtime setup and preserve original game images.
+`link_contract` 描述可执行文件的链接方式。每个 x86 README 单独标明语音服务器 DLL 使用诊断链接，服务器 README 还标明 AI DLL 的诊断链接。Windows 发布版 README 列出所有这些情形。语音 DLL 由项目重新构建，未再分发原版文件。
 
-Successful CI keeps these artifacts for 14 days: the per-role ZIPs as `packages-windows-x86`,
-`packages-windows-x64`, `packages-linux-x64`, `packages-macos-arm64` and `packages-macos-x86_64`;
-the Linux application input as `packages-linux-client`;
-the release packages as `release-windows`, `release-linux`, `release-linux-client` and `release-macos`; and
-`build-info-macos`. Download these from the Actions run. Available failure diagnostics are
-retained for seven days; compiler console output remains in the job log. Failed jobs do not
-upload packages.
+打包辅助脚本保留仓库内依赖源码的声明。为分发二进制文件，还在已有的 [libogg 1.3.6](https://github.com/xiph/ogg/blob/v1.3.6/COPYING) 和 [libvorbis 1.3.7](https://github.com/xiph/vorbis/blob/v1.3.7/COPYING) 源码旁恢复了未经修改的上游 COPYING 文件，随客户端一同分发。
 
-For local packaging after building the matching targets (Windows: in a Visual Studio
-developer prompt, which sets `VCToolsRedistDir`, or with `--vc-redist-dir`):
+这些包需要兼容的 Battlefield 2 1.50 内容和游戏 Python 脚本。
+Windows 包含 Visual C++ 运行库，客户端和编辑器还需按实际情况另备 Bink、D3DX25 和 OpenAL 组件。
+不要混用重建宿主和原版的引擎插件。请按[构建指南](building.md)配置运行环境，并保留原版游戏映像。
+
+CI 成功后，下列产物保留 14 天，可从 Actions 运行页面下载。分角色 ZIP 对应 `packages-windows-x86`、`packages-windows-x64`、`packages-linux-x64`、`packages-macos-arm64` 和 `packages-macos-x86_64`，Linux 应用程序的输入包为 `packages-linux-client`，发布包为 `release-windows`、`release-linux`、`release-linux-client`、`release-macos`，另有 `build-info-macos`。可用的失败诊断保留七天，编译器控制台输出留在作业日志中。失败的作业不上传包。
+
+在本地构建对应目标后可按下例打包。Windows 下使用已设置 `VCToolsRedistDir` 的 Visual Studio 开发者命令提示符，或传入 `--vc-redist-dir`。
 
 ```powershell
 python Code/Build/package_release.py --platform windows-x86 `
@@ -319,42 +244,33 @@ python Code/Build/package_release.py --platform windows-x86 `
   --revision (git rev-parse HEAD) --repository B2BF/OpenBF2
 ```
 
-Use `windows-x64` or `linux-x64` with the corresponding build directory; on Linux use
-`python3`. Run from the repository root and use a fresh output directory when changing
-platforms or source revisions. To assemble a release package from per-role ZIPs (both Windows
-legs' outputs below one directory for Windows):
+也可选用 `windows-x64` 或 `linux-x64` 及对应的构建目录，Linux 下用 `python3`。从仓库根目录运行，切换平台或源码版本时使用新的输出目录。要从分角色 ZIP 组装发布包，可按下例操作（Windows 两种架构的输出都放在同一目录下）。
 
 ```sh
 python3 Code/Build/package_release.py --release windows --packages-dir out/packages \
   --output-dir out/release --revision "$(git rev-parse HEAD)" --repository B2BF/OpenBF2
 ```
 
-Add `--allow-missing` to package an incomplete set for testing; releases never use it.
+测试时可加 `--allow-missing` 打包不完整的组件集，正式发布绝不使用它。
 
-## Installing a package
+<a id="installing-a-package"></a>
 
-Use your own Battlefield 2 **1.50** installation. Packages contain no game content
-and do not download any. Each archive's `README.txt` has commands for that specific
-platform and its folders. The procedures below are intentional packaging policy
-`[CHOSEN, not recovered]`.
+## 安装软件包
 
-### Windows: `openbf2-windows.zip`
+请自备 Battlefield 2 **1.50** 安装目录。包内不含游戏内容，也不会下载游戏内容。每个压缩包的 `README.txt` 都列出了对应平台和目录的具体命令。以下流程属于主动选定的打包策略 `[CHOSEN, not recovered]`。
 
-1. Extract the archive to `C:\OpenBF2`, which gives `C:\OpenBF2\openbf2-windows` with the
-   `x64\`, `x86\`, `server\` and `editor\` folders. Keep every DLL beside its EXE and do not
-   move files between folders. Each folder carries the Visual C++ runtime of its
-   architecture, so no redistributable needs to be installed. Supply the client/editor
-   dependencies listed below.
-2. In Command Prompt, change to your retail game installation, or your 1.50
-   dedicated-server installation for the server. This is the folder containing
-   `mods\`, `python\` and `pylib-2.3.4.zip`, **not** `mods\bf2`:
+<a id="windows-openbf2-windowszip"></a>
+
+### Windows 的 `openbf2-windows.zip`
+
+1. 将压缩包解压到 `C:\OpenBF2`，得到 `C:\OpenBF2\openbf2-windows`，内含 `x64\`、`x86\`、`server\` 和 `editor\`。每个 DLL 都应保留在对应 EXE 旁，切勿在目录间移动文件。各目录都有对应架构的 Visual C++ 运行库，无需安装可再发行组件。客户端和编辑器的其他依赖见下文。
+2. 打开命令提示符，切换到原版游戏安装目录。若运行服务器则切换到 1.50 专用服务器安装目录。选取包含 `mods\`、`python\` 和 `pylib-2.3.4.zip` 的根目录，**不要**进入 `mods\bf2`。
 
    ```bat
    cd /d "C:\Games\Battlefield 2"
    ```
 
-3. Run the appropriate command below. Replace the example installation and package
-   paths with your own. Servers use their stock settings as described below.
+3. 选用下面对应的命令，把示例中的安装路径和包路径换成自己的。服务器使用下文所述的原有设置。
 
    ```bat
    "C:\OpenBF2\openbf2-windows\x64\BF2.exe" +modPath mods/bf2 +fullscreen 0
@@ -363,45 +279,32 @@ platform and its folders. The procedures below are intentional packaging policy
    "C:\OpenBF2\openbf2-windows\server\bf2_w32ded.exe" +modPath mods/bf2
    ```
 
-The per-role CI artifacts install the same way from `C:\OpenBF2\<package-name>`; the x64
-server artifact's executable is `bf2_w64ded.exe`.
-A shortcut uses that command as **Target** and the game/server installation root as
-**Start in**. An independently built x64 editor uses the same `+loadMod bf2` procedure;
-CI does not package it. `+modPath` selects the mod; it does not relocate the root Python
-files. These steps replace no original EXE or DLL. To return to retail, launch the
-original executable or shortcut. Do not copy retail engine plugins into the package.
-For the x86 client and editor, the original game folder supplies `binkw32.dll` and
-`d3dx9_25.dll` (and the x86 client's PunkBuster `pb\` folder) through the working directory
-where required. The editor also takes `BF2OpenAL.dll` from there. The x86 client uses its
-bundled OpenAL Soft `BF2OpenAL.dll`. No package needs
-`NovintHFX.dll`: the Novint Falcon is archived (`Code/Archive/NovintFalcon`). The x64
-client uses none of the game folder's 32-bit DLLs. It needs the 64-bit `d3dx9_25.dll`
-from the DirectX End-User Runtime ([Native x64 client](building.md#native-x64-client)). Sound
-uses the packaged `BF2OpenAL.dll` (OpenAL Soft, see above). The x64 client has no
-PunkBuster: for servers that require it, use the x86 client.
-Both clients read CD keys from the retail registry (all-users installs) or from a per-user
-`%LOCALAPPDATA%\OpenBF2\Registry.dat` ([client registry file](registry-file.md)).
-This setup was checked against the code, without a runtime test here.
+分角色 CI 产物从 `C:\OpenBF2\<package-name>` 按相同方式安装，x64 服务器产物中的可执行文件为 `bf2_w64ded.exe`。
+若创建快捷方式，将该命令填入**目标**，游戏或服务器的安装根目录填入**起始位置**。单独构建的 x64 编辑器也用 `+loadMod bf2`，CI 不为其打包。`+modPath` 用于选择模组，不会改变根目录下 Python 文件的位置。
+以上步骤不会替换任何原版 EXE 或 DLL。要回到原版，启动原可执行文件或快捷方式即可。不要把原版引擎插件复制进软件包。
 
-### macOS: `openbf2-macos.dmg`
+x86 客户端和编辑器按需通过工作目录从原版游戏文件夹取得 `binkw32.dll` 和 `d3dx9_25.dll`（x86 客户端还需 PunkBuster 的 `pb\` 文件夹）。编辑器也从那里加载 `BF2OpenAL.dll`，x86 客户端则使用随包提供的 OpenAL Soft `BF2OpenAL.dll`。
+Novint Falcon 已归档（`Code/Archive/NovintFalcon`），所有包均无需 `NovintHFX.dll`。
+x64 客户端不使用游戏目录中的任何 32 位 DLL。它需要 DirectX 最终用户运行库的 64 位 `d3dx9_25.dll`（见[原生 x64 客户端](building.md#native-x64-client)）。声音使用随包提供的 `BF2OpenAL.dll`（OpenAL Soft，见上文）。x64 客户端没有 PunkBuster，连接要求启用它的服务器时，请改用 x86 客户端。
+两个客户端都从原版注册表（为所有用户安装时）或当前用户的 `%LOCALAPPDATA%\OpenBF2\Registry.dat` 读取 CD 密钥（见[客户端注册表文件](registry-file.md)）。
+此处已对照代码核对配置，尚未做运行时测试。
 
-Open the disk image and drag `OpenBF2.app` to Applications. Its setup assistant guides the
-rest and launches the embedded universal client; the app carries its own instructions.
-Release images are Developer ID signed, notarized and stapled.
+<a id="macos-openbf2-macosdmg"></a>
 
-### macOS per-architecture ZIPs (CI artifacts)
+### macOS 的 `openbf2-macos.dmg`
 
-The macOS client and server ZIPs are development artifacts, not release assets.
+打开磁盘映像，将 `OpenBF2.app` 拖到“应用程序”。应用自带说明，设置助理会引导你完成后续步骤，并启动内置的通用客户端。
+发布映像已用 Developer ID 签名、完成公证并装订公证票据。
 
-1. On macOS 11 or later, extract the matching package to
-   `~/Games/<package-name>`: `arm64` for Apple silicon, `x86_64` for Intel.
-2. Copy `mods/`, `python/` and `pylib-2.3.4.zip` from your existing Windows/Wine
-   Battlefield 2 1.50 installation into that folder, beside `bf2_client` or `bf2`.
-   Copy `Settings/` and `Profiles/` if present, and `admin/` if using its server
-   scripts. Keep the complete `mods/` tree, including ZIP archives and movies.
-   Use a case-insensitive volume: the engine lowercases game paths. Preserve file
-   and folder names. Keep the bundled `.dylib` files beside the executable.
-3. In Terminal, use your extracted package's actual name:
+<a id="macos-per-architecture-zips-ci-artifacts"></a>
+
+### macOS 分架构 ZIP（CI 产物）
+
+macOS 客户端和服务器 ZIP 仅供开发使用，不列入发布附件。
+
+1. 在 macOS 11 或更高版本上，把对应的包解压到 `~/Games/<package-name>`。Apple 芯片选 `arm64`，Intel 选 `x86_64`。
+2. 从已有的 Windows/Wine Battlefield 2 1.50 安装目录中复制 `mods/`、`python/` 和 `pylib-2.3.4.zip` 到该目录，与 `bf2_client` 或 `bf2` 并列。若有 `Settings/` 和 `Profiles/`，一并复制。若使用 `admin/` 中的服务器脚本，也复制该目录。保留完整的 `mods/` 目录树，包括 ZIP 和影片。引擎会将游戏路径转为小写，请使用不区分大小写的卷，保留文件和目录原名。随包提供的 `.dylib` 文件保留在可执行文件旁。
+3. 在终端使用实际解压出的包名执行下列命令。
 
    ```sh
    cd "$HOME/Games/openbf2-macos-arm64-client"
@@ -409,50 +312,33 @@ The macOS client and server ZIPs are development artifacts, not release assets.
    chmod +x bf2_client
    ```
 
-   For a server use `openbf2-macos-arm64-server` and `chmod +x bf2`; substitute `x86_64`
-   for `arm64` on Intel. These ZIPs are never notarized (release runs sign their binaries
-   with the Developer ID, other runs ad hoc; the package README says which applies), so
-   keep the `xattr` line.
-4. Start the client with `./bf2_client +modPath mods/bf2 +fullscreen 0`.
-   New user profiles are stored separately in
-   `~/Library/Application Support/OpenBF2/Profiles/`; copying the installation's
-   `Profiles/` does not migrate user profiles. For joining, configure your own CD
-   key in `~/Library/Application Support/OpenBF2/Registry.con` using this format
-   (single backslashes, no quotes; keep it private):
+   服务器改用 `openbf2-macos-arm64-server` 和 `chmod +x bf2`。Intel 机器把 `arm64` 换为 `x86_64`。这些 ZIP 一律不公证（发布流程用 Developer ID 签署二进制文件，其他流程用临时签名，具体见包内 README），请保留 `xattr` 这一行。
+4. 使用 `./bf2_client +modPath mods/bf2 +fullscreen 0` 启动客户端。新用户档案单独保存在 `~/Library/Application Support/OpenBF2/Profiles/`。复制安装目录中的 `Profiles/` 不会迁移用户档案。要加入服务器，请在 `~/Library/Application Support/OpenBF2/Registry.con` 按下列格式写入自己的 CD 密钥（单反斜杠、不加引号，请保密）。
 
    ```text
    HKEY_LOCAL_MACHINE\SOFTWARE\Electronic Arts\EA Games\Battlefield 2\ergc = YOUR-CD-KEY
    ```
 
-   Use your own unmarked key, not a Windows DPAPI `x9392` value.
+   请使用自己没有前缀标记的原始密钥，勿使用 Windows DPAPI 的 `x9392` 值。
 
-   To join Special Forces servers (`+modPath mods/xpack`), also add your Special Forces key.
-   Without it, the client drops the join silently and returns to the menu, as retail does:
+   要加入 Special Forces 服务器（`+modPath mods/xpack`），还需添加自己的 Special Forces 密钥。缺失该密钥时，客户端会与原版一样静默放弃加入并返回菜单。
 
    ```text
    HKEY_LOCAL_MACHINE\SOFTWARE\Electronic Arts\EA Games\Battlefield 2 Special Forces\ergc = YOUR-SF-CD-KEY
    ```
 
-   For a server, use the stock settings below, then run:
+   服务器沿用下文的原有设置，再执行以下命令。
 
    ```sh
    ./bf2 +modPath mods/bf2
    ```
 
-### Server configuration and Linux
+<a id="server-configuration-and-linux"></a>
 
-1. Run from the content root (alongside `mods/` and `python/`) with the server's
-   stock `mods/bf2/Settings/ServerSettings.con` and `mods/bf2/Settings/maplist.con`.
-   Optional `+config path/to/ServerSettings.con` and `+mapList path/to/maplist.con`
-   override these files; paths are relative to the content root. Choose settings,
-   maps and ports for your own server. Automated server tests must never use port
-   16567; this restriction applies to our tests, not end-user servers. macOS agent tests
-   must also use the [offline sandbox](macos-port.md#smoke-configuration).
-2. For Linux, extract `openbf2-linux.zip` to `~/Games`, which gives `~/Games/openbf2-linux`
-   (the CI artifact `openbf2-linux-x64-server.zip` installs the same way under its own name).
-   Copy your 1.50 server's `mods/`, `python/`, `pylib-2.3.4.zip`, and any `Settings/`,
-   `Profiles/` and used `admin/` into it. Use Linux server content with lowercase game paths.
-   Keep `libdice_py.so` and `libaidll.so` beside `bf2` and run:
+### 服务器配置与 Linux
+
+1. 从内容根目录（与 `mods/` 和 `python/` 同级）运行，使用服务器原有的 `mods/bf2/Settings/ServerSettings.con` 和 `mods/bf2/Settings/maplist.con`。可指定 `+config path/to/ServerSettings.con` 和 `+mapList path/to/maplist.con` 改用其他文件，路径相对于内容根目录。根据自己的服务器选择设置、地图和端口。自动化服务器测试严禁使用端口 16567，此限制仅适用于本项目的测试，最终用户的服务器不受限制。macOS 上的代理测试还必须使用[离线沙箱](macos-port.md#smoke-configuration)。
+2. Linux 下将 `openbf2-linux.zip` 解压到 `~/Games`，得到 `~/Games/openbf2-linux`（CI 产物 `openbf2-linux-x64-server.zip` 也按同样方式安装到其同名目录）。将 1.50 服务器的 `mods/`、`python/`、`pylib-2.3.4.zip` 以及已有的 `Settings/`、`Profiles/` 和用到的 `admin/` 复制进去。使用游戏路径为小写的 Linux 服务器内容。保持 `libdice_py.so`、`libaidll.so` 与 `bf2` 同目录，再执行下列命令。
 
    ```sh
    cd "$HOME/Games/openbf2-linux"
@@ -460,157 +346,74 @@ The macOS client and server ZIPs are development artifacts, not release assets.
    ./bf2 +modPath mods/bf2
    ```
 
-## Publishing a release
+<a id="publishing-a-release"></a>
 
-1. Commit and push the workflows and packaging helper along with the intended source.
-2. Create a release tag containing those files and publish a GitHub Release for it.
-   Publishing either a regular release or a prerelease triggers the workflow; merely
-   saving a draft does not. A tag push by itself starts no workflow.
-3. The workflow rebuilds that tagged commit, then, only after every platform succeeds,
-   attaches exactly the [release assets](#release-assets): `openbf2-macos.dmg`,
-   `openbf2-windows.zip`, `openbf2-linux.zip`, `openbf2-linux-x86_64-client.tar.gz`
-   and the OpenAL Soft source tarball, each with
-   its `.sha256`. It downloads only the `release-*` artifacts, checks every checksum, refuses
-   any other file, and checks that the Windows package holds both clients, the server and the
-   editor ([D3DX in release runs](#d3dx-in-release-runs)). Re-running the release workflow
-   replaces the same named assets on that release; it never creates or edits a release's notes.
-   Assets of earlier releases under other names (per-role ZIPs, `openbf2-macos-app.dmg`) stay
-   until deleted by hand.
+## 发布版本
 
-[Workflow reruns](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
-use the original commit. Pushing a packaging fix to the default branch does not change
-an existing release run; a new release tag must include the fix. For manual recovery of
-older artifacts with CRLF checksums, convert only the checksum files to LF, verify every
-asset with `sha256sum --check`, then upload the asset/checksum pairs to the existing release.
+1. 将工作流和打包辅助脚本连同要发布的源码一起提交、推送。
+2. 创建包含这些文件的发布标签，并为该标签发布 GitHub Release。正式版和预发布版都会触发工作流，仅保存草稿或单独推送标签均不触发。
+3. 工作流重新构建该标签对应的提交，待所有平台都成功后，仅附上这些[发布附件](#release-assets)，包括 `openbf2-macos.dmg`、`openbf2-windows.zip`、`openbf2-linux.zip`、`openbf2-linux-x86_64-client.tar.gz` 和 OpenAL Soft 源码包，以及它们各自的 `.sha256`。工作流只下载 `release-*` 产物，验证每项校验和，拒绝任何其他文件，并检查 Windows 包包含两个客户端、服务器和编辑器（见[发布运行中的 D3DX](#d3dx-in-release-runs)）。重新运行发布工作流会替换该版本的同名附件，绝不会创建或修改版本说明。早期版本使用其他名称的附件（分角色 ZIP、`openbf2-macos-app.dmg`）会一直保留，直至手动删除。
 
-The build jobs have `contents: read`. Only the asset-upload job has `contents: write`,
-using the built-in `GITHUB_TOKEN`; no personal token is needed. The macOS signing
-secrets are confined to the `release` environment (next section). Actions
-are pinned to verified release commit SHAs. Release tags are passed through environment variables
-instead of being inserted into shell code.
+[重新运行工作流](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)沿用原提交。向默认分支推送打包修复不会改变已有的发布运行，需用新发布标签纳入修复。
+手动恢复旧产物时，若校验文件使用 CRLF，只将校验文件转为 LF，用 `sha256sum --check` 验证每个附件，再将附件与校验文件成对上传到现有版本。
 
-This publication-triggered design requires mutable release assets. If the repository
-enables immutable releases, change the process to build and attach assets to a draft
-before publishing: GitHub prohibits adding/replacing assets after an immutable release
-is published. See [GitHub's release events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#release)
-and [immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases).
+构建作业使用 `contents: read`。只有上传附件的作业拥有 `contents: write`，使用内置的 `GITHUB_TOKEN`，无需个人令牌。macOS 签名机密仅存放在 `release` 环境（见下节）。各 Action 均锁定在已验证的发布提交 SHA。发布标签通过环境变量传递，避免直接插入 shell 代码。
 
-## macOS signing and notarization
+这种发布后触发的设计要求允许修改发布附件。若仓库启用不可变版本，请改为在发布前构建并将附件加入草稿。GitHub 禁止向已发布的不可变版本添加或替换附件。参见 [GitHub 的发布事件](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#release)和[不可变版本](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)。
 
-Release runs sign the macOS binaries with a Developer ID and notarize the disk image;
-every other run keeps the ad-hoc signature and uses no secrets. A run is a release run when the
-event is a published release or the ref is a `v*` tag (`BF2_RELEASE_SIGNING` in
-[build.yml](../.github/workflows/build.yml)). Only then do the `macos` and `macos-app`
-jobs use the protected environment `release`; pull requests, branch pushes and forks
-run without an environment and never see its secrets. A release run with missing
-secrets fails instead of shipping ad-hoc binaries.
+<a id="macos-signing-and-notarization"></a>
 
-`build.yml` is a reusable workflow, and a reusable workflow only receives environment
-secrets when its caller passes secrets on, so `ci.yml` and `release.yml` call it with
-`secrets: inherit`. A v* tag is signed in CI only through a manual dispatch on that tag;
-publishing a release or prerelease is the normal way.
+## macOS 签名和公证
 
-Secrets of the `release` environment (Settings > Environments > release):
+发布运行用 Developer ID 签署 macOS 二进制文件并公证磁盘映像。其他运行保留临时签名，不使用任何机密。
+当事件为发布版本，或引用是 `v*` 标签时，才算发布运行（见 [build.yml](../.github/workflows/build.yml) 中的 `BF2_RELEASE_SIGNING`）。只有这时 `macos` 和 `macos-app` 作业才使用受保护的 `release` 环境。拉取请求、分支推送和复刻仓库的运行都不使用该环境，无法读取其中的机密。发布运行若缺少机密会直接失败，避免分发临时签名的程序。
 
-| Secret | Content |
+`build.yml` 是可复用工作流，需要调用方转交机密才能收到环境机密，因此 `ci.yml` 和 `release.yml` 调用时都传入 `secrets: inherit`。CI 只会在手动针对某个 `v*` 标签触发时为该标签签名，通常通过发布正式版或预发布版来启动。
+
+`release` 环境（Settings > Environments > release）需要以下机密。
+
+| 机密 | 内容 |
 | --- | --- |
-| `MACOS_CERT_P12` | base64 of the exported "Developer ID Application" certificate with its private key (.p12) |
-| `MACOS_CERT_PASSWORD` | password of that .p12 |
-| `NOTARY_KEY_P8` | base64 of an App Store Connect API key (.p8, Developer access or higher); `macos-app` only |
-| `NOTARY_KEY_ID` | that key's ID; `macos-app` only |
-| `NOTARY_ISSUER_ID` | the issuer ID shown with the App Store Connect API keys; `macos-app` only |
+| `MACOS_CERT_P12` | 导出的“Developer ID Application”证书及其私钥（.p12）的 base64 编码 |
+| `MACOS_CERT_PASSWORD` | 该 .p12 的密码 |
+| `NOTARY_KEY_P8` | App Store Connect API 密钥（.p8，权限至少为 Developer）的 base64 编码，仅 `macos-app` 使用 |
+| `NOTARY_KEY_ID` | 该密钥的 ID，仅 `macos-app` 使用 |
+| `NOTARY_ISSUER_ID` | App Store Connect API 密钥旁显示的颁发者 ID，仅 `macos-app` 使用 |
 
-Restrict the environment's deployment branches and tags to the tag pattern `v*`.
-Required reviewers are optional; with them, each release run waits for an approval
-of the two `macos` legs and again for `macos-app`.
+将环境的部署分支和标签限制为匹配 `v*` 的标签。可选择设置必需审核人，此时每次发布运行都要等待两个 `macos` 分支获批，之后 `macos-app` 还需再次获批。
 
-[tools/macos/ci/release-signing.sh](../tools/macos/ci/release-signing.sh) does the work.
-It imports the .p12 into a temporary keychain (random password, added to the search
-list) and writes the API key to a file under `RUNNER_TEMP`; a final `if: always()`
-step deletes both. Secret values are passed to the steps that need them only.
+[tools/macos/ci/release-signing.sh](../tools/macos/ci/release-signing.sh) 负责具体操作。它将 .p12 导入临时钥匙串（随机密码，加入搜索列表），并将 API 密钥写入 `RUNNER_TEMP` 下的文件。最后的 `if: always()` 步骤会删除二者。各机密值仅传给实际需要的步骤。
 
-- **Standalone packages** (`macos` job): after the build, `libdice_py.dylib`,
-  `libaidll.dylib`, `bf2` and `bf2_client` are signed with the hardened runtime and a
-  secure timestamp, `bf2_client` with
-  [bf2_client.entitlements](../Code/Build/macos/bf2_client.entitlements). The ZIPs are
-  packaged with `--macos-signing developer-id` (README and `build-info.json` say so).
-  They are CI artifacts, not release assets, so they are not notarized: the job imports
-  only the certificate, no notary key, and makes no Apple submission. The signed client
-  files are what the `macos-app` job merges into the app.
-- **App** (`macos-app` job): the setup repository's `build-release.sh` gets
-  `SETUP_SIGN_IDENTITY` (the certificate's SHA-1), `SETUP_ENTITLEMENTS_CLIENT` (the
-  file above) and `SETUP_ENTITLEMENTS_APP` (the setup repository's own file) and signs
-  the dylibs, `bf2_client` and the app with the hardened runtime and a timestamp. The
-  job then checks the image's app (Developer ID, one Team ID, runtime, timestamp,
-  audio-input entitlement), signs the disk image, notarizes it, staples and validates
-  the ticket, runs `spctl -a -t open --context context:primary-signature` and writes
-  the `.sha256` last, after stapling. It then writes `openbf2-macos.build-info.json`
-  (`--macos-signing developer-id`: notarized and stapled) as the `build-info-macos`
-  artifact.
+- **独立包**（`macos` 作业）。构建后为 `libdice_py.dylib`、`libaidll.dylib`、`bf2` 和 `bf2_client` 签名，启用强化运行时和安全时间戳。`bf2_client` 还使用 [bf2_client.entitlements](../Code/Build/macos/bf2_client.entitlements)。ZIP 打包时传入 `--macos-signing developer-id`（README 和 `build-info.json` 均有注明）。这些 ZIP 仅作为 CI 产物，不随版本发布，因此不公证。该作业只导入证书，不导入公证密钥，也不向 Apple 提交任何内容。`macos-app` 作业用已签名的客户端文件合并生成应用。
+- **应用**（`macos-app` 作业）。安装程序仓库的 `build-release.sh` 接收 `SETUP_SIGN_IDENTITY`（证书的 SHA-1）、`SETUP_ENTITLEMENTS_CLIENT`（上述文件）和 `SETUP_ENTITLEMENTS_APP`（安装程序仓库自己的文件），为动态库、`bf2_client` 和应用签名，启用强化运行时并添加时间戳。随后作业检查映像中的应用（Developer ID、唯一的 Team ID、运行时、时间戳、音频输入权限），为磁盘映像签名、办理公证、装订并验证票据，运行 `spctl -a -t open --context context:primary-signature`，等装订完成后最后写入 `.sha256`。之后写出 `openbf2-macos.build-info.json`（`--macos-signing developer-id`，已公证并装订），作为 `build-info-macos` 产物。
 
-Any notarization status other than `Accepted` fails the job and prints `notarytool log`.
+公证状态若不是 `Accepted`，作业就会失败并输出 `notarytool log`。
 
-Entitlements: the client needs only `com.apple.security.device.audio-input` (voice
-chat). It generates no code at run time and reads no `DYLD_*` variables, and both of
-its libraries carry the same Team ID, so library validation stays on. The dedicated
-server and the libraries get none; entitlements on a dylib have no effect.
+客户端仅需要 `com.apple.security.device.audio-input` 权限（语音聊天）。它不会在运行时生成代码，也不读取 `DYLD_*` 变量，且两个库的 Team ID 相同，因此可保持库验证开启。专用服务器和库均不授予权限，动态库上的权限声明不起作用。
 
-Rotating the certificate or key: create the new Developer ID Application certificate
-(or API key), export it, base64-encode it (`base64 -i cert.p12 | pbcopy`) and replace
-the environment secrets; nothing in the repository changes. Let an old certificate
-expire rather than revoking it, unless its key was exposed: revoking can make Gatekeeper
-reject software it already signed.
+轮换证书或密钥时，新建 Developer ID Application 证书（或 API 密钥），导出后进行 base64 编码（`base64 -i cert.p12 | pbcopy`），再替换环境机密，仓库内无需改动。只要私钥未泄露，就让旧证书自然到期。撤销证书可能会让 Gatekeeper 拒绝此前用该证书签名的软件。
 
-## Windows signing
+<a id="windows-signing"></a>
 
-Release runs sign every Windows program and DLL OpenBF2 ships, in `openbf2-windows.zip` and in the installer, with
-the project's Certum code signing certificate (Certum Open Source Code Signing, key in Certum's SimplySign cloud);
-other runs leave them unsigned and never log in. Like macOS, only release runs give the `windows-app` job the
-protected environment `release`. Signing is on when that environment has the secret below. Without it, a published
-prerelease (and a manual run on a `v*` tag) builds unsigned with a warning, while a regular release fails before
-building; `release.yml` likewise refuses an `openbf2-windows.zip` whose `build-info.json` does not record `certum`
-unless the release is a prerelease. Turning an unsigned prerelease into a regular release afterwards keeps its
-unsigned assets: publish a new release once the secret is set.
+## Windows 签名
 
-All signing happens in one SimplySign session in the `Windows installer` job (`windows-app`): Certum does not
-document whether one account may be logged in on two machines at once, and each one-time code works only once.
-The `windows` legs therefore package unsigned, and on release runs `windows-package` waits for `windows-app` and
-assembles the release from the ZIPs it signed.
+发布运行会使用项目的 Certum 代码签名证书（Certum Open Source Code Signing，密钥保存在 Certum 的 SimplySign 云端），为 `openbf2-windows.zip` 和安装包中 OpenBF2 分发的所有 Windows 程序和 DLL 签名。其他运行不签名，也不登录。与 macOS 一样，仅发布运行中的 `windows-app` 作业可使用受保护的 `release` 环境。环境中设有下述机密时会启用签名。若缺少机密，发布预发布版（或对 `v*` 标签手动运行）会给出警告并构建未签名的程序，正式版则在构建前失败。除预发布版外，`release.yml` 也会拒绝 `build-info.json` 未记录 `certum` 的 `openbf2-windows.zip`。事后将未签名的预发布版转为正式版会保留原来未签名的附件，请在设置机密后发布新版本。
 
-Settings of the `release` environment (Settings > Environments > release):
+所有签名均在 `Windows installer` 作业（`windows-app`）的一次 SimplySign 会话中完成。Certum 未说明能否在两台机器上同时登录同一账号，且每个一次性验证码只能用一次。因此 `windows` 各分支先打包未签名的程序。发布运行中 `windows-package` 等待 `windows-app` 完成，再从已签名的 ZIP 组装发布包。
 
-| Name | Kind | Content |
+`release` 环境（Settings > Environments > release）使用以下设置。
+
+| 名称 | 类型 | 内容 |
 | --- | --- | --- |
-| `CERTUM_OTPAUTH_URI` | secret | the `otpauth://totp/...` URI of the SimplySign activation QR code |
-| `CERTUM_LOGIN` | variable, optional | the SimplySign login, if the URI's label (`Certum:<login>`) does not carry it |
-| `CERTUM_CERT_SHA1` | variable, optional | the thumbprint the certificate must have; update it after a renewal |
+| `CERTUM_OTPAUTH_URI` | 机密 | SimplySign 激活二维码中的 `otpauth://totp/...` URI |
+| `CERTUM_LOGIN` | 变量，可选 | 若 URI 标签（`Certum:<login>`）不包含登录名，则填入 SimplySign 登录名 |
+| `CERTUM_CERT_SHA1` | 变量，可选 | 证书必须具备的指纹，续期后需更新 |
 
-The URI holds the long-lived TOTP secret: with it and the login anyone can sign as the project, so it is stored only
-as an environment secret, and the environment can require the owner's approval for every run. Save it when the
-certificate is activated (the QR code shows it once); the same QR code can also be scanned with the SimplySign mobile
-app, since both generate the same codes. A manual login and the CI's login must not use the same 30-second code; the
-CI simply waits for the next one.
+URI 中含有长期有效的 TOTP 密钥，任何人拿到它和登录名就能以项目名义签名，因此仅将其存为环境机密，还可让该环境的每次运行都需所有者批准。激活证书时保存 URI（二维码只显示一次）。同一二维码也可用 SimplySign 手机应用扫描，两者生成的验证码相同。手动登录和 CI 登录不得使用同一个 30 秒验证码，CI 会等待下一个。
 
-[tools/windows/ci/simplysign.ps1](../tools/windows/ci/simplysign.ps1) `login` installs SimplySign Desktop (pinned
-version and SHA-256, used only with Asseco Data Systems' valid signature), computes the code (RFC 6238) and logs in
-with SimplySign Desktop's `/autologin` switch, at most three times and each time with a new code, since Certum may
-lock the account after repeated wrong codes. It waits until the certificate appears in the user's store and exports
-it with the runner's newest x64 signtool (SimplySign's key provider is 64-bit); `logout` ends the session at the end
-of the job, also after a failure. Everything is signed with SHA-256 and Certum's RFC 3161 timestamp
-(`http://time.certum.pl`); files that already carry a valid signature (Microsoft's Visual C++ runtime and DirectX
-setup, Qt's DLLs) stay as they are.
+[tools/windows/ci/simplysign.ps1](../tools/windows/ci/simplysign.ps1) 的 `login` 操作安装 SimplySign Desktop（固定版本和 SHA-256，仅在 Asseco Data Systems 签名有效时使用），按 RFC 6238 计算验证码并用 SimplySign Desktop 的 `/autologin` 开关登录。多次输错验证码可能导致 Certum 锁定账号，因此最多尝试三次，每次都用新验证码。脚本等待证书出现在用户证书存储中，再用运行器上最新的 x64 signtool 导出（SimplySign 的密钥提供程序为 64 位）。作业结束时，即便失败也会用 `logout` 结束会话。所有签名均使用 SHA-256 和 Certum 的 RFC 3161 时间戳（`http://time.certum.pl`）。已有有效签名的文件（Microsoft 的 Visual C++ 运行库和 DirectX 安装程序、Qt 的 DLL）保持原样。
 
-- **Per-role packages**: `package_release.py --sign-windows certum` verifies both legs' ZIPs, signs every program
-  and DLL in them with one call of [tools/windows/ci/sign.ps1](../tools/windows/ci/sign.ps1), which requires a valid,
-  timestamped signature with the project's certificate on each file it signed, and writes the ZIPs again with the
-  same entries, new `build-info.json` hashes, `windows_signing: certum`, the README note and new checksums
-  (artifact `signed-packages-windows`). `--release windows` carries the signing into `openbf2-windows.zip` and
-  refuses components that disagree. The installer embeds the clients from these signed ZIPs.
-- **Installer**: the setup's `windows/build-release.ps1 -Sign` signs what is still unsigned in the application
-  folder (OpenBF2.exe, SDL), then the installer and the uninstaller Inno Setup writes into it (Inno's `SignTool`
-  hook), and requires a valid signature on every program and DLL of the application folder and on the installer;
-  the `.sha256` is written after signing.
+- **分角色包。** `package_release.py --sign-windows certum` 验证两个架构的 ZIP，调用一次 [tools/windows/ci/sign.ps1](../tools/windows/ci/sign.ps1) 签署其中所有程序和 DLL。该脚本要求每个由它签署的文件都带有项目证书的有效签名和时间戳。随后按原条目重写 ZIP，更新 `build-info.json` 中的哈希，写入 `windows_signing: certum`、README 说明和新的校验和（产物 `signed-packages-windows`）。`--release windows` 将签名保留到 `openbf2-windows.zip`，并拒绝签名状态不一致的组件。安装程序从这些已签名的 ZIP 中嵌入客户端。
+- **安装程序。** 安装项目的 `windows/build-release.ps1 -Sign` 先签署应用目录中尚未签名的程序（OpenBF2.exe、SDL），再签署安装程序以及 Inno Setup 写入其中的卸载程序（使用 Inno 的 `SignTool` 钩子）。应用目录中的每个程序和 DLL 及安装程序都必须有有效签名。`.sha256` 在签名后写入。
 
-Renewing: Certum code signing certificates are valid for at most 459 days. After a renewal, update
-`CERTUM_CERT_SHA1` if it is set, and `CERTUM_OTPAUTH_URI` if the activation gave a new QR code. SmartScreen builds
-its reputation on the signer, so a new key can start with less of it.
+Certum 代码签名证书有效期最长 459 天。续期后，若已设置 `CERTUM_CERT_SHA1`，请予以更新。若激活时给出新二维码，也要更新 `CERTUM_OTPAUTH_URI`。SmartScreen 按签名者积累信誉，使用新密钥时初始信誉可能较低。

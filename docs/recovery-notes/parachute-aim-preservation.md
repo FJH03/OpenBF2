@@ -1,128 +1,110 @@
-# Parachute aim preservation
+<a id="parachute-aim-preservation"></a>
 
-The console bindings for `ObjectTemplate.maintainCameraOnEnter` and
-`ObjectTemplate.maintainCameraOnExit` were missing. Both template fields default
-to false, so stock scripts could not enable the existing camera-preservation
-paths. Deploying a parachute while looking down consequently left the new camera
-at its reset orientation instead of restoring the outgoing pitch.
+# 开伞时保持瞄准方向
 
-Stock `Vehicles/Air/parachute/Parachute.tweak` in
-the game's `mods/bf2/Objects_server.zip` sets both properties
-to 1. The repair registers those existing Boolean properties in
-`Code/BF2/Game/Objects/Game/ModuleWorldObjTemplGame.cpp`; it does not introduce a
-new camera rule or change the parachute's body rotation.
+此前缺少 `ObjectTemplate.maintainCameraOnEnter` 与 `ObjectTemplate.maintainCameraOnExit` 的控制台绑定。
+两个模板字段都默认为假，导致原版脚本无法启用已有的保持相机方向路径。
+因此，低头开伞后，新相机停留在重置朝向，未恢复切换前的俯仰角。
 
-## Original registration evidence
+原版 `Vehicles/Air/parachute/Parachute.tweak` 位于游戏的 `mods/bf2/Objects_server.zip` 中，将两个属性均设为 1。
+修复在 `Code/BF2/Game/Objects/Game/ModuleWorldObjTemplGame.cpp` 中注册这两个已有的布尔属性，没有引入新相机规则或改变伞体旋转。
 
-The original Battlefield 2 1.50 dedicated images were inspected directly in
-read-only IDA sessions:
+<a id="original-registration-evidence"></a>
 
-| Image | Architecture | Input MD5 |
+## 原版注册证据
+
+在只读 IDA 会话中直接检查以下 Battlefield 2 1.50 原版专用服务器映像。
+
+| 映像 | 架构 | 输入文件 MD5 |
 | --- | --- | --- |
-| `bf2` | ELF, x86 32-bit | `aa94014ed5d4308fb86655f5c890b59f` |
-| `bf2_w32ded.exe` | PE, x86 32-bit | `3ca127b1be4275196af93347714707f9` |
+| `bf2` | ELF，x86 32 位 | `aa94014ed5d4308fb86655f5c890b59f` |
+| `bf2_w32ded.exe` | PE，x86 32 位 | `3ca127b1be4275196af93347714707f9` |
 
-| Property | Linux ELF | Windows PE |
+| 属性 | Linux ELF | Windows PE |
 | --- | --- | --- |
-| `maintainCameraOnExit` | ConsoleClass1084 executor `0x863CFB0`, active predicate `0x863CD30` | registration `0x4B85B0`, executor `0x4B8700` |
-| `maintainCameraOnEnter` | ConsoleClass1085 executor `0x863D430`, active predicate `0x863D1B0` | registration `0x4B8780`, executor `0x4B88D0` |
+| `maintainCameraOnExit` | ConsoleClass1084 执行器 `0x863CFB0`，活动谓词 `0x863CD30` | 注册 `0x4B85B0`，执行器 `0x4B8700` |
+| `maintainCameraOnEnter` | ConsoleClass1085 执行器 `0x863D430`，活动谓词 `0x863D1B0` | 注册 `0x4B8780`，执行器 `0x4B88D0` |
 
-Both are Boolean set/get properties: zero arguments invokes the getter and
-returns a Boolean; one argument invokes the setter without a return value. The
-active predicate requires `getActiveTemplate(CID_PlayerControlObjectTemplate)`
-to succeed (CID 50370). Neither has an explicit range. The ELF enter converter
-at `0x863D2C0` parses a Boolean, and its range predicate at `0x863D1D0` returns
-false. The PE converters at `0x4B86A0` and `0x4B8870` use Boolean extraction;
-both active predicates resolve to `0x4C67C0`.
+二者都是可读写布尔属性。不带参数时调用读取方法并返回布尔值，带一个参数时调用设置方法，无返回值。
+活动谓词要求 `getActiveTemplate(CID_PlayerControlObjectTemplate)` 成功（CID 50370）。二者均无显式范围。
+ELF 的进入属性转换器 `0x863D2C0` 解析布尔值，范围谓词 `0x863D1D0` 返回假。
+PE 转换器 `0x4B86A0` 和 `0x4B8870` 使用布尔提取，两个活动谓词都解析到 `0x4C67C0`。
 
-The ELF executors dispatch the existing primary virtual slots: exit setter/getter
-`+0x230/+0x234`, enter setter/getter `+0x238/+0x23C`. The PE executors adjust to
-the template's secondary interface at `+0x22C`, using exit slots `+0xFC/+0x100`
-and enter slots `+0x104/+0x108`. Table `0x7D4FE8` resolves those to exit
-`0x5794C0/0x5794D0` and enter `0x5794E0/0x5794F0`; these are plain byte
-stores/reads of primary fields `+0x3FC/+0x3FD`. Production code uses the existing
-typed methods, not those retail offsets.
+ELF 执行器通过已有主虚函数槽位分派。
+退出时的设置和读取方法位于 `+0x230/+0x234`，进入时位于 `+0x238/+0x23C`。
+PE 执行器将接收者调整到模板 `+0x22C` 处的次级接口，使用退出槽位 `+0xFC/+0x100` 和进入槽位 `+0x104/+0x108`。
+表 `0x7D4FE8` 将它们解析到退出方法 `0x5794C0/0x5794D0` 和进入方法 `0x5794E0/0x5794F0`，
+这些方法只对主对象字段 `+0x3FC/+0x3FD` 做字节写入和读取。
+正式代码使用现有带类型的方法，未使用上述原版偏移。
 
-Registration belongs to ObjectTemplate access 2, category 15. In the ELF, the
-module's static initializer executes the category initializer through
-`0x8584E8B` (`0x8593380`, constructor call `0x85933A2`) before the exit
-and enter registration branches at `0x85852D7` and `0x85852ED`. Their name
-assignments are at `0x858F709` and `0x858F5DD`. PE namespace initializer
-`0x75F690` sets the same metadata before registration calls `0x75FCF5` and
-`0x75FD15`. The source patch scopes category 15 to these two properties and then
-restores the surrounding category 9.
+注册归属 ObjectTemplate，访问级别 2，类别 15。
+在 ELF 中，模块静态初始化器先通过 `0x8584E8B` 执行类别初始化器（`0x8593380`，构造函数调用位于 `0x85933A2`），
+再执行 `0x85852D7` 和 `0x85852ED` 处的退出及进入属性注册分支。
+名称分别在 `0x858F709` 和 `0x858F5DD` 处赋值。
+PE 命名空间初始化器 `0x75F690` 在注册调用 `0x75FCF5` 和 `0x75FD15` 之前设置相同元数据。
+源码补丁仅对这两个属性使用类别 15，随后恢复周围的类别 9。
 
-## Existing camera path
+<a id="existing-camera-path"></a>
 
-`GameServer::enterVehicle` captures the outgoing camera orientation before the
-old control object's `onEnter` and the new seat's `enter`. After entry it tests
-the new template's maintain-camera property and, when enabled, restores the
-middle orientation component as camera pitch and soldier look angle.
+## 已有相机路径
 
-| Operation | Linux ELF | Windows PE |
+`GameServer::enterVehicle` 在旧控制对象的 `onEnter` 和新座位的 `enter` 之前保存即将切出的相机朝向。
+进入后检查新模板的保持相机属性，若已启用，则将朝向的中间分量恢复为相机俯仰角及士兵视线上下角。
+
+| 操作 | Linux ELF | Windows PE |
 | --- | --- | --- |
-| Entry function | `0x80AF090` | `0x445080` |
-| Capture old camera orientation | `0x80AF184` | `0x445125` |
-| Notify old control object | `0x80AF24B` | `0x4451E2` |
-| Read maintain-camera-on-enter | `0x80AF286` | `0x44520B` |
-| Rebuild camera rotation | `0x80AF7FB` | `0x44529C` |
-| Set current camera rotation | `0x80AF858` | `0x4452BD` |
-| Set soldier look-up/down angle | `0x80AF889` | `0x4452DD` |
+| 进入函数 | `0x80AF090` | `0x445080` |
+| 保存旧相机朝向 | `0x80AF184` | `0x445125` |
+| 通知旧控制对象 | `0x80AF24B` | `0x4451E2` |
+| 读取进入时保持相机属性 | `0x80AF286` | `0x44520B` |
+| 重建相机旋转 | `0x80AF7FB` | `0x44529C` |
+| 设置当前相机旋转 | `0x80AF858` | `0x4452BD` |
+| 设置士兵视线上下角 | `0x80AF889` | `0x4452DD` |
 
-PE `Parachute::enter` at `0x599910` first delegates to
-`PlayerControlObject::enter`, then preserves position while making the chute
-body yaw-only. That matches the existing source. Restoring camera pitch occurs
-in the caller; retaining pitch on the chute body would change retail behavior.
+PE 的 `Parachute::enter` 位于 `0x599910`，先委托给 `PlayerControlObject::enter`，随后在保持位置的同时使伞体只保留偏航。
+此行为与现有源码相符。相机俯仰角由调用方恢复。
+若在伞体上保留俯仰角，就会改变原版行为。
 
-## Scope and validation
+<a id="scope-and-validation"></a>
 
-Only the two console bindings are restored. Defaults, virtual methods, camera
-algorithms, signatures, inheritance, object layouts and packet formats remain
-unchanged. Existing content can now select behavior already present in the
-engine. No named frontier in the registration module is retired.
+## 范围与验证
 
-`Code/Tests/parachute_aim_runtime.cpp` exercises the real console registration,
-Boolean parsing, ParachuteTemplate, GameServer entry, Soldier `onEnter` and Camera
-transforms. Its narrow collaborators supply successful seat ownership, absent
-animation instances and the required service/factory registry. The seat's actual
-physics, weapon and AI assembly is outside the fixture. The camera remains a
-child of the soldier, as in the stock setup.
+只恢复了两个控制台绑定。默认值、虚方法、相机算法、签名、继承、对象布局及数据包格式均未改变。
+已有内容现在可以选用引擎中已有的行为。未移除注册模块中任何具名边界。
 
-The strict Linux GCC `-O2` fixture passed all 34 checks. Entry retained pitches
-of +60 and -35 degrees. With the setting disabled, +60 reset to zero as expected.
-The checks also cover independent entry/exit flags, Boolean queries, original
-access/category metadata, excess arguments, an unrelated active template, and
-the adjacent binding's unchanged category.
+`Code/Tests/parachute_aim_runtime.cpp` 执行真实控制台注册、布尔解析、ParachuteTemplate、GameServer 进入流程、
+Soldier 的 `onEnter` 及 Camera 变换。范围有限的协作对象提供成功取得座位所有权的情形、
+无动画实例的状态和所需的服务及工厂注册表。
+夹具不涉及座位的实际物理、武器和 AI 装配。相机与原版设置相同，仍是士兵的子对象。
 
-Replacing only the game-template module object with its preserved pre-fix version
-produced 16 failures across 28 checks. Both enabled-entry cases reset to zero,
-reproducing the reported symptom. The six registration/metadata checks requiring
-the absent properties are skipped in that control; all three entry cases run.
-Soldier entry still records the vehicle and clears skydiving in both versions.
+严格链接的 Linux GCC `-O2` 夹具通过全部 34 项检查。
+进入时保留了 +60 度和 -35 度的俯仰角。禁用该设置后，+60 度按预期重置到零。
+还检查了独立进出标志、布尔查询、原始访问级别和类别元数据、过多参数、
+无关的活动模板及相邻绑定的类别保持不变。
 
-Run from Linux against a configured, built dedicated tree:
+仅将游戏模板模块目标文件换成保存的修复前版本，28 项检查中有 16 项失败。
+两个启用保持功能的进入用例都重置到零，复现了报告的症状。
+对照运行跳过了要求存在这两个属性的六项注册和元数据检查，三个进入用例均执行。
+两个版本中士兵进入时都仍记录载具并清除自由落体状态。
+
+在 Linux 下使用已配置和构建的专用服务器目录树运行以下命令。
 
 ```bash
 python3 Code/Tests/parachute_aim_runtime.py \
   --engine-build ~/bf2-build --output ~/bf2-parachute-aim-test
 ```
 
-The output directory must be outside the engine build. Use
-`--module-object /path/to/preserved/ModuleWorldObjTemplGame.cpp.o` for a negative
-control; the runner does not replace the engine's outputs.
+输出目录必须位于引擎构建目录之外。使用 `--module-object /path/to/preserved/ModuleWorldObjTemplGame.cpp.o` 作为反例对照，
+运行器不会替换引擎输出。
 
-Build checks passed: MSVC x86 C++14 permissive syntax for the changed module in
-both client and dedicated configurations, MSVC x86 syntax for the regression,
-Windows x86 dedicated compilation and diagnostic `/FORCE` link, and Windows
-x64/Linux x64 dedicated strict links. Scoped whitespace checks also passed.
+构建检查均通过，涵盖改动模块在客户端与专用服务器两种配置下的 MSVC x86 C++14 宽松模式语法检查、
+回归检查的 MSVC x86 语法、Windows x86 专用服务器编译及 `/FORCE` 诊断链接，
+以及 Windows x64/Linux x64 专用服务器严格链接。
+限定范围的空白字符检查也通过。
 
-No server or client session was started. Map loading, physical parachute
-deployment, networking, landing/exit and shutdown were not exercised. A
-joined-client retest must still check deployment while looking up and down,
-and exit behavior. Fixture and build success do not establish playable-client
-validation.
+未启动服务器或客户端会话，未执行地图加载、实际开伞、网络、着陆与退出降落伞以及关闭流程。
+客户端加入后仍需复测抬头和低头开伞及退出行为。
+夹具与构建成功不能证明客户端实际可玩。
 
-The existing `[RETIRE-WHEN: client-entervehicle-seams]` marker in
-`GameClient::enterVehicle` remains. Its removal requires live parachute
-deployment and death on a ladder; an isolated server-entry fixture does not
-satisfy that condition.
+保留已有的 `[RETIRE-WHEN: client-entervehicle-seams]` 标记，位置在 `GameClient::enterVehicle`。
+移除它需要在实际游戏中验证开伞及在梯子上死亡。独立的服务器进入流程夹具不满足该条件。

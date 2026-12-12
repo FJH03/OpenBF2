@@ -1,1 +1,1 @@
-render-view-ocs: operation_clean_sweep (coop, 2 still bots), fixed poses (airfield beach -560/30.7/505, west shore -605/30.7/552, palm hill -600/50.4/626) and world-point aims; captures view-shore, view-sun, view-sea, view-palms (water surface, shoreline, sky and sun, palms) for renderer screenshot comparisons.
+render-view-ocs 在 operation_clean_sweep（合作模式，2 个静止机器人）使用固定机位（机场海滩 -560/30.7/505、西岸 -605/30.7/552、棕榈山丘 -600/50.4/626），对准固定世界坐标，采集 view-shore、view-sun、view-sea 和 view-palms（水面、海岸线、天空与太阳、棕榈树），用于对比渲染器截图。

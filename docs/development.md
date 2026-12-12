@@ -1,141 +1,95 @@
-# Development guide
+<a id="development-guide"></a>
 
-## Before changing code
+# 开发指南
 
-Read [AGENTS.md](../AGENTS.md), inspect `git status --short`, and identify the image and
-subsystem you are changing. The worktree may contain work from other contributors; preserve
-it and agree on file ownership before editing overlapping code.
+<a id="before-changing-code"></a>
 
-Search the affected source for evidence markers and inspect the current implementation.
-Check the boundary's callers and the conditions attached to temporary code. Current source
-and freshly inspected binary instructions take precedence over old comments. If evidence
-required for recovery or a compatibility contract is missing, stop that part of the work
-and state what is needed.
+## 修改代码之前
 
-## Agent assistance and contribution ownership
+阅读 [AGENTS.md](../AGENTS.md)，查看 `git status --short` 的输出，确定要修改的二进制模块和子系统。工作树中可能已有其他贡献者的改动，请保留这些改动。若涉及同一段代码，请先协调好各自负责的文件。
 
-An agent implementing recovered engine behavior must have IDA or Ghidra connected and
-accessible, with the relevant original Battlefield 2 1.50 binaries loaded. Confirm the
-image and architecture and inspect instructions, symbols and cross-references before
-writing the implementation. If the tool or required binary evidence is unavailable,
-stop recovery work; do not fill the gap with guesses. Independent documentation, build
-maintenance and intentional non-retail work can proceed when they do not depend on that
-evidence. For intentional changes, use the approach already discussed in the linked issue
-and inspect the original where needed to establish affected behavior or compatibility.
+在受影响的源码中搜索证据标记，检查当前实现。查明哪些代码会调用相关接口，并核对临时代码附带的条件。当前源码和刚刚核实的二进制指令优先于旧注释。若缺少还原行为或确认兼容性约定所需的证据，请暂停相应工作并说明还缺什么。
 
-Agents must not create or submit pull requests, and must not reply to reviewer questions.
-They can prepare local changes and validation results for a human to review. The human
-author must fully understand every code change they submit, including its behavior,
-applicable binary evidence, the issue-discussed design, compatibility constraints and tests.
-The human submits the pull request, answers reviewers and owns the result.
+<a id="agent-assistance-and-contribution-ownership"></a>
 
-## Choose the basis for the change
+## 智能体协助与贡献责任
 
-Reconstruction defaults to the shipped behavior. A non-retail fix, improvement or feature
-is allowed only when a linked issue already contains discussion of the proposed approach
-before implementation begins. An issue title or a link added after the work is complete
-does not satisfy this requirement. AI may assist with implementation and validation of
-the discussed approach under the human ownership rules above.
+智能体还原引擎行为时，必须能连接并使用 IDA 或 Ghidra，且工具中已加载相关的《战地 2》1.50 原版二进制文件。编写实现前，先确认二进制模块和架构，再检查指令、符号和交叉引用。若工具不可用或缺少必要的二进制证据，请停止相应的还原工作，禁止猜测。不依赖这些证据的文档工作、构建维护以及有意改变原版行为的工作可以继续。对于有意改变原版行为的改动，应采用关联议题中已讨论的方案，并在需要确认受影响的行为或兼容性时查验原版。
 
-A retail fix is the exception. A change that corrects incorrect retail behavior needs no
-separate issue when it is a client fix, or a server fix that stays backwards compatible for
-unmodified retail clients. Add its entry to [Retail fixes](retail-fixes.md) in the same
-change; that guide defines incorrect behavior, backwards compatibility and the entry format.
-Beside the code, use `[CHOSEN, not recovered]` and name the entry in place of an issue.
-Server fixes that a retail client would notice, improvements, features and contract changes
-keep the issue workflow.
+智能体不得创建或提交拉取请求（PR），也不得回复审查者的问题。智能体可以准备本地改动和验证结果，供人类作者审阅。作者必须充分理解自己提交的每一项代码改动，包括行为、适用的二进制证据、议题中讨论的设计、兼容性约束和测试。作者本人负责提交拉取请求、回答审查问题，并对结果承担责任。
 
-Link the issue in the change description or documentation. Add the link beside the code
-when a future reader needs it to understand a deliberate departure from retail behavior.
-Use `[CHOSEN, not recovered]` for intentional policy and describe the new behavior plainly;
-never present an improvement as a recovered implementation. Discuss compatibility impact
-in the issue when changing an ABI, protocol or file-format contract, and verify original
-behavior wherever the design depends on it. An issue discussion does not establish an
-unknown signature or layout.
+<a id="choose-the-basis-for-the-change"></a>
 
-Editor-only code may use a modern design without retail-editor parity. Its features and
-fixes follow the same issue-discussion workflow. Shared game code defaults to the recovery
-rules, and editor output must remain loadable by the retail game.
+## 确定改动依据
 
-## Recover behavior accurately
+重建工作默认遵循原版发行时的行为。对于偏离原版行为的修复、改进或新功能，必须在开始实现前通过关联议题讨论拟采用的方案。仅有议题标题，或在工作完成后才补上链接，均不符合要求。在遵守上述作者责任规则的前提下，可以让 AI 协助实现和验证已讨论的方案。
 
-Read the original instructions before implementing a recovered function. Cross-check the
-symbolized Linux ELF and Windows PE where available. Mangled names establish parameter
-types and constness; callers and return-value use help establish return types. Keep the
-observed ordering, ownership, side effects, signedness, repeated virtual calls, and missing
-guards in a recovery change. Intentional fixes to those behaviors follow the linked issue's
-discussed approach or, for a retail fix, the rule above. A plausible rewrite is not evidence
-of the shipped implementation.
+修正原版错误行为时有一项例外。客户端修复，以及能与未经修改的原版客户端保持向后兼容的服务器修复，无须单独开议题。请在同一次改动中将相应条目加入[原版修复说明](retail-fixes.md)。该指南给出了错误行为和向后兼容的定义，并规定了条目格式。在相关代码旁标注 `[CHOSEN, not recovered]`，用条目名称代替议题编号。原版客户端能够感知的服务器修复，以及改进、新功能和兼容性约定的变更，仍须遵循议题讨论流程。
 
-Public signatures, inheritance, virtual order, class layout, serialized widths, event IDs,
-and protocol transitions are compatibility contracts. Verify retail layouts with MSVC x86;
-64-bit native builds need separate layout checks. STL layout and destructor slots differ
-across compilers, so use typed C++ interfaces and source-level container operations rather
-than copying decompiler internals or raw vtable offsets.
+请在变更说明或文档中附上议题链接。若后续读者需要通过议题了解为何有意偏离原版行为，也请在代码旁附上链接。用 `[CHOSEN, not recovered]` 标明项目主动采用的策略，直接说明新行为，绝不能将改进描述成还原的实现。如果要变更 ABI、协议或文件格式约定，请在议题中讨论兼容性影响。凡是设计依赖原版行为的地方，都要核实该行为。仅凭议题讨论无法确认未知的函数签名或内存布局。
 
-Place a recovered file at its attested path when one exists. An original `__FILE__` string
-or translation-unit symbol takes precedence over a placement inferred from a namespace.
-Record unverified placement as `[INFERRED]`. Use upstream sources for third-party libraries
-under `External/`.
+编辑器专用代码可以采用现代设计，无须与原版编辑器完全一致。相关功能和修复同样遵循议题讨论流程。与游戏共用的代码默认遵循还原规则，编辑器输出必须仍能由原版游戏加载。
 
-## Comments and evidence
+<a id="recover-behavior-accurately"></a>
 
-Use short API comments to explain what a function or class does. Describe meaningful
-arguments and return values, including null handling and failure results where applicable.
-Add a brief remark for ownership, required call order, an ABI constraint or a remaining
-boundary when the caller needs that information. Avoid restating the signature or narrating
-the implementation.
+## 准确还原行为
 
-For example:
+还原函数前，先阅读原版指令。在条件允许时，将带符号的 Linux ELF 与 Windows PE 交叉核对。通过编译器修饰后的符号名确定参数类型和 const 限定，结合调用方和返回值的使用方式判断返回类型。还原时应保留观察到的执行顺序、所有权、副作用、数值的有符号性、重复的虚函数调用，以及原版缺少保护性检查的行为。要有意修正这些行为，请遵循关联议题中的方案。符合原版修复条件时，适用上文的例外规则。看似合理的改写不能作为原版实现的证据。
+
+公开接口的签名、继承关系、虚函数顺序、类布局、序列化位宽、事件 ID 和协议状态转换都属于兼容性约定。请用 MSVC x86 验证原版布局，并单独检查原生 64 位构建的布局。不同编译器的 STL 布局和析构函数槽位可能不同。请使用有明确类型的 C++ 接口和源码层面的容器操作，避免照搬反编译器展示的内部实现或虚表的原始偏移。
+
+如果证据能确认还原文件的路径，请将文件放在该路径。原版 `__FILE__` 字符串或编译单元符号优先于根据命名空间推断的路径。未经核实的文件位置应标注 `[INFERRED]`。处理 `External/` 下的第三方库时，请使用上游源码。
+
+<a id="comments-and-evidence"></a>
+
+## 注释与证据
+
+用简短的 API 注释说明函数或类的用途。描述有实际意义的参数和返回值，必要时说明如何处理空值以及失败时返回什么。如果调用方需要了解所有权、调用顺序、ABI 约束或尚未实现的边界，请简要注明。避免重复函数签名或逐步讲述实现过程。
+
+下面的示例说明了如何记录参数和返回条件。
 
 ```cpp
-/// Tests whether this area applies to the player's team and current vehicle.
-/// @param player Player to test; may be null.
-/// @return False for a null player, no controllable vehicle, or a filter mismatch.
+/// 判断此区域是否适用于玩家所属的队伍和当前载具。
+/// @param player 待检查的玩家，可以为空指针。
+/// @return 玩家为空、没有可操控的载具或不符合筛选条件时返回 false。
 bool checkIfActiveToPlayer(world::IPlayer* player);
 ```
 
-Do not use decorative separators, emoji, all-caps emphasis, completion dates, byte counts,
-address headings or investigation stories. Keep necessary layout offsets next to the fields
-or ABI checks they describe, and preserve license and attribution notices. Guides should
-state their contracts and limitations directly.
+不要使用装饰性分隔线、表情符号、全大写强调、完成日期、字节数、以地址为标题的小节或调查过程叙述。必要的布局偏移应写在相应字段或 ABI 检查旁。保留许可证和署名声明。指南应直接说明约定和限制。
 
-Keep these markers when they affect how the code should be interpreted:
+下列标记会影响读者对代码的理解，适用时务必保留。
 
-| Marker | Meaning |
+| 标记 | 含义 |
 | --- | --- |
-| `[INFERRED]` | A name, path, or interpretation fits the evidence but is not directly attested. |
-| `[UNRESOLVED]` | An observed call or value is still unidentified; retain the raw evidence. |
-| `[PLATFORM]` | The original Windows and Linux implementations demonstrably differ. |
-| `[CHOSEN, not recovered]` | An intentional project decision or scaffold. |
-| `[FRONTIER]` | A known boundary whose real implementation is missing. |
-| `[TEMP]` | A test or harness fixture. |
-| `[RETIRE-WHEN: tag]` | Temporary debt with its implementation and validation conditions stated beside the marker. |
+| `[INFERRED]` | 名称、路径或解释与现有证据相符，但缺少直接证明。 |
+| `[UNRESOLVED]` | 已观察到某次调用或某个值，尚未确定其含义。须保留原始证据。 |
+| `[PLATFORM]` | 有证据表明 Windows 与 Linux 的原版实现确实不同。 |
+| `[CHOSEN, not recovered]` | 项目有意作出的决定或搭建的辅助实现。 |
+| `[FRONTIER]` | 已知的实现边界，实际功能仍未实现。 |
+| `[TEMP]` | 供测试或测试框架使用的夹具。 |
+| `[RETIRE-WHEN: tag]` | 临时保留的技术债务，须在标记旁写明移除前必须完成的实现和验证。 |
 
-A known-signature frontier normally logs its qualified method name to stderr, flushes,
-and aborts. Keep an unknown-signature boundary declaration-only or stop at a proven caller.
-Never invent a successful return, empty production implementation, or fake interface to
-make progress appear complete. The narrowly scoped exceptions are documented in
-[AGENTS.md](../AGENTS.md); do not generalize them to other seams.
+对于签名已知但尚未实现的方法，通常应将完整限定方法名写入标准错误流 stderr，刷新输出后中止进程。对于签名未知的接口，仅保留声明，或在已核实的调用方停止执行。禁止通过伪造成功返回值、在正式代码中留下空实现或虚构接口来制造已完成的假象。[AGENTS.md](../AGENTS.md) 列出的例外仅适用于明确指定的范围，不得推广到其他边界。
 
-## Validation
+<a id="validation"></a>
 
-Choose checks that exercise the changed contract. The usual Windows gates, run from the
-repository root, are:
+## 验证
+
+请选择能覆盖本次约定变更的检查。在仓库根目录运行以下常用的 Windows 检查命令。
 
 ```powershell
-# One translation unit, then the full syntax/semantic gate when needed.
+# 先检查一个编译单元，必要时再执行完整的语法和语义检查。
 cmd /c Code\Tests\syntaxcheck.cmd Code\BF2\path\File.cpp
 cmd /c Code\Tests\syntaxcheck.cmd
 
-# Focused object/physics runtime checks and boot-harness compile check.
+# 对象与物理系统的专项运行时检查，以及启动测试框架的编译检查。
 cmd /c Code\Tests\runtime_pair.cmd
 cmd /c Code\Build\_bmcheck.cmd
 
-# Actual client-event dispatch and network-status calls with typed observers, on x86 and x64.
+# 在 x86 和 x64 上，用有明确类型的观察器检查实际的客户端事件分派和网络状态调用。
 cmd /c Code\Tests\client_event_dispatch_runtime.cmd out\client_dispatch_local
 
-# Full compile and diagnostic links in an isolated output directory.
+# 在独立的输出目录中完整编译并执行诊断链接。
 $env:BF2_BUILD_OUT = "$PWD\Code\Build\obj_local_review"
 try {
     cmd /c Code\Build\build.cmd
@@ -144,58 +98,28 @@ try {
 }
 ```
 
-Choose a unique `BF2_BUILD_OUT`: the full build cleans its output directory. The batch
-helpers resolve `VsDevCmd.bat` through `BF2_VSDEVCMD` or `vswhere`; see the
-[Windows prerequisites](building.md#windows-prerequisites).
-The client-dispatch fixture also takes an isolated output directory. It checks secondary
-interface pointers, forwarded arguments, and null-client/connection handling without sockets
-or game content; it does not exercise a production connection.
-Every compile of engine code must set its image define and force-include `BuildConfig.h`.
-New translation units must enter both CMake's image manifests and the applicable full
-syntax gate; do not replace an image manifest with an unrestricted object glob.
+完整构建会清空输出目录，因此请为 `BF2_BUILD_OUT` 指定独占目录。批处理脚本通过 `BF2_VSDEVCMD` 或 `vswhere` 定位 `VsDevCmd.bat`，详见 [Windows 环境要求](building.md#windows-prerequisites)。
 
-For a shared header, interface, virtual signature, or layout change, run the full MSVC x86
-syntax gate and an isolated all-translation-unit build. Shared headers must also pass the
-Windows x64 strict link and Linux build. Test the client image when its compilation or
-behavior is affected. Editor framework changes have `bf2_editor_run_checks`; engine-backed
-editor changes need the relevant engine and file-format checks too.
+客户端事件分派夹具也需要独立的输出目录。它在不使用套接字或游戏内容的情况下检查次级接口指针、参数转发，以及客户端或连接为空时的处理方式。该检查不覆盖正式连接流程。
 
-A static archive proves compilation. A strict link proves symbol resolution. `/FORCE`
-diagnostic images can contain unresolved calls that fail only when executed. A bounded
-harness proves only its selected paths; direct `loadPath` calls, injected maps, synthetic
-players, and Python fixtures are not production startup acceptance.
+每次编译引擎代码都必须定义目标模块对应的宏，并强制包含 `BuildConfig.h`。新增编译单元既要纳入 CMake 的目标模块源码清单，也要纳入适用的完整语法检查。禁止用不加限制的目标文件通配模式代替模块清单。
 
-Server runtime claims use the real `BF2::init -> BF2Engine::startGame -> GameServer` path
-with representative content and configuration. Test the affected loading, ticks, client sessions,
-unload/reload, shutdown, receive-thread join and immediate rebind behavior. Stability results
-must state the run duration. Report the executable, arguments, environment flags, ports,
-branches exercised and remaining frontiers. Never use port 16567 for an agent-run or automated
-test or stop another session to obtain a port. Keep rebuilt binaries separate from the original
-executables, DLLs and reference installation.
+修改共享头文件、接口、虚函数签名或布局时，必须运行完整的 MSVC x86 语法检查，并在独立目录中构建全部编译单元。共享头文件还必须通过 Windows x64 严格链接和 Linux 构建。若改动影响客户端的编译或行为，请测试客户端程序。更改编辑器框架时使用 `bf2_editor_run_checks` 检查。涉及引擎的编辑器改动还需要通过相应的引擎和文件格式检查。
 
-For networking changes, exercise the affected packet paths and rejection of malformed or
-unknown input. Registration alone does not establish working dispatch or playable behavior.
-Use original server/client packet evidence and binary instructions for recovered protocol
-transitions; identify intentional changes through their linked issue. Keep packet captures
-and golden fixtures free of credentials and personal data.
+生成静态库能证明编译通过，严格链接成功能证明符号解析完成。通过 `/FORCE` 生成的诊断用二进制文件可能仍有未解析的调用，直到执行时才暴露问题。范围受限的测试框架只能验证选定的执行路径。直接调用 `loadPath`、注入地图、模拟玩家或使用 Python 夹具，都不能代替对正式启动流程的验收。
 
-## Finishing a change
+要说明服务器运行情况，必须使用有代表性的内容和配置，实际走通 `BF2::init -> BF2Engine::startGame -> GameServer` 路径。请测试受影响的加载流程、模拟更新、客户端会话、卸载和重新加载、关服、等待接收线程退出以及立即重新绑定端口等行为。稳定性测试结果必须注明运行时长。报告应列出可执行文件、参数、环境开关、端口、实际执行的分支和尚未实现的边界。智能体运行的测试和自动化测试一律禁用端口 16567，也不得为腾出端口而停止其他会话。请将重建版二进制文件与原版可执行文件、DLL 和参考安装目录分开存放。
 
-Before opening or updating a PR, use the [local CI command](local-ci.md) to verify
-the committed revision. It runs the Linux workflow locally and reports other
-platforms and production signing as unverified. An optional fast pre-push guard
-checks saved results without starting builds.
+修改网络代码时，请测试受影响的数据包处理路径，并验证能否拒绝格式错误或未知的输入。仅完成注册无法证明分派正常或游戏已可玩。还原协议状态转换时，必须依据原版服务器和客户端的数据包证据以及二进制指令。有意变更协议时，应通过关联议题标明变更。抓包记录和用作基准的测试夹具不得包含凭据或个人数据。
 
-Update the affected source comments and engineer guide when behavior or evidence changes.
-State each temporary boundary's removal conditions beside its marker, and remove it only
-after the required implementation and tests are complete. Remove harness overrides that
-would hide a new production implementation. Keep generated build logs and extraction scratch
-files in your own build directory.
+<a id="finishing-a-change"></a>
 
-A useful review records the behavior changed, its PE/ELF evidence for recovery or the linked
-issue and intentional design change (for a retail fix, its entry in
-[Retail fixes](retail-fixes.md)), tests and outcomes, unexercised paths, and remaining
-named frontiers relevant to the change. Distinguish startup, listening, loading, joining,
-and playable behavior. Do not stage or commit shared work unless asked.
-An agent reports its local changes and verification results; the human author handles
-pull-request submission and review discussion.
+## 完成改动
+
+在创建或更新 PR 之前，使用[本地 CI 命令](local-ci.md)验证已提交的版本。它会在本机运行 Linux 工作流，并将其他平台和正式发布签名标记为尚未验证。还可选用推送前的快速检查，直接核对已保存的结果，无须启动构建。
+
+行为或证据发生变化时，请同时更新相关源码注释和工程指南。在每个临时边界的标记旁写明移除条件，只有完成相应实现和测试后才能移除。清除测试框架中会遮蔽新增正式实现的覆盖代码。将生成的构建日志和提取过程中的临时文件保存在自己的构建目录。
+
+审查记录应说明行为变更、还原所依据的 PE/ELF 证据，或关联议题及有意进行的设计变更。若属于原版修复，请注明[原版修复说明](retail-fixes.md)中的对应条目。还应列出测试及结果、未执行的路径，以及与改动有关、仍未实现的具体接口。请明确区分启动、监听、加载、加入和实际可玩这几个阶段。未经要求，不得暂存或提交共享工作树中的改动。
+
+智能体负责报告本地改动和验证结果。人类作者负责提交拉取请求和参与审查讨论。

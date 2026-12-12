@@ -1,806 +1,866 @@
-# Engine architecture
+<a id="engine-architecture"></a>
 
-## Images and boundaries
+# 引擎架构
 
-The repository contains several images built from overlapping source sets. The root
-`CMakeLists.txt` defines the engine and client manifests; the directory tree alone does
-not determine what links into an image.
+<a id="images-and-boundaries"></a>
 
-`DEDICATED=1` selects the dedicated engine. `DEDICATED=0` selects the client and client
-DLL code. Every engine compilation force-includes `Core/BuildConfig.h`, which rejects a
-missing image define. A runtime `isDedicated()` check still matters in the client image:
-the retail client supports a dedicated mode, so a runtime branch cannot automatically be
-replaced by conditional compilation.
+## 各构建产物及其边界
 
-The client uses separate renderer (`RendDX9`), sound (`BF2Audio`), movie (`SwiffPlayer`),
-and Python (`dice_py`) components. Rebuilt renderer, sound, and movie plugins target the
-rebuilt host's native ABI and share its dynamic CRT and release STL layout. Mixing these
-plugins with the retail executable, or retail engine plugins with the rebuilt executable,
-is unsupported. The AI side-DLL has its own manifest and build target.
+仓库从多组部分重叠的源文件构建可执行文件和动态库。根目录的
+`CMakeLists.txt` 定义引擎和客户端的源文件清单。仅凭目录结构无法判断
+一个源文件最终会链接到哪个构建产物中。
 
-This is an intentional policy change under [issue #7](https://github.com/B2BF/OpenBF2/issues/7),
-`[CHOSEN, not recovered]`. Gameplay compatibility with retail clients and existing content
-remains a requirement. The first removal pass retires compatibility plugin builds and
-the `Memory.dll`/MSVCR71 heap adapters, and stages a rebuilt TextureAtlasBuilder with the
-client. TextureAtlasBuilder retains its static CRT and legacy float formatting because
-those choices preserve `.tai` output, independently of executable compatibility.
+`DEDICATED=1` 选择专用服务器引擎，`DEDICATED=0` 选择客户端及客户端 DLL 的代码。
+每次编译引擎都必须强制包含 `Core/BuildConfig.h`。缺少目标类型宏时，该头文件会拒绝编译。
+原版客户端也可以用专用服务器模式运行，因此客户端里的 `isDedicated()` 运行时检查仍有必要，
+不能一概替换成条件编译。
 
-The VC7.1 container and string adapters (`vc71::*`, `Msvcr71Heap`) are removed. The renderer,
-movie and audio plugins, the client and the editor hold this toolset's `std::string`,
-`std::vector`, `std::map`, `std::set` and `std::list` directly, and pass them across the image
-boundaries by reference or by value. Objects that embed them are sized with `sizeof` and
-constructed in place; their `// +0xNN` comments keep the retail offsets as evidence only.
-Container element types that no recovered code reads stay marked `[UNRESOLVED]`.
-`RendDX9Abi/PluginAbi.h` enforces the shared contract: `/MD` and `_ITERATOR_DEBUG_LEVEL=0` in
-every image. Recovered `__fastcall` factories are still published through stateless thunks.
-Dedicated/non-x86 alternatives and unresolved native frontiers retain their existing behavior.
+客户端分别使用渲染器（`RendDX9`）、声音（`BF2Audio`）、影片（`SwiffPlayer`）
+和 Python（`dice_py`）组件。重建的渲染、声音和影片插件采用重建宿主的原生 ABI，
+与宿主共用动态 CRT 和 Release 版 STL 布局。重建插件与原版可执行文件、
+原版引擎插件与重建可执行文件均不支持混用。AI 独立 DLL 有自己的源文件清单和构建目标。
 
-### Native x64 client
+这项策略调整见[议题 #7](https://github.com/B2BF/OpenBF2/issues/7)，
+标记为 `[CHOSEN, not recovered]`。游戏过程仍须兼容原版客户端和已有内容。
+第一阶段移除了兼容版插件构建和 `Memory.dll`/MSVCR71 堆适配器，
+并将重建的 TextureAtlasBuilder 随客户端一起部署。为保持 `.tai` 输出不变，
+TextureAtlasBuilder 继续使用静态 CRT 和旧式浮点格式化规则。这些选择与可执行文件兼容性无关。
 
-The client, its four DLLs and the editor also build as native x64 images
-(`[CHOSEN, not recovered]`, [issue #7](https://github.com/B2BF/OpenBF2/issues/7)). The x86
-images are unchanged and stay the fidelity reference. The rules that keep both correct:
+VC7.1 容器和字符串适配器（`vc71::*`、`Msvcr71Heap`）已移除。
+渲染、影片和音频插件以及客户端、编辑器直接使用当前工具链的 `std::string`、
+`std::vector`、`std::map`、`std::set` 和 `std::list`，并在模块之间按引用或按值传递。
+内嵌这些容器的对象用 `sizeof` 计算大小并就地构造。`// +0xNN` 注释只保留原版偏移作为依据。
+已还原的代码从未读取的容器元素类型继续标为 `[UNRESOLVED]`。
+`RendDX9Abi/PluginAbi.h` 要求各模块统一使用 `/MD` 和 `_ITERATOR_DEBUG_LEVEL=0`。
+已还原的 `__fastcall` 工厂仍通过无状态跳板函数对外提供。
+专用服务器和非 x86 平台的替代实现，以及原生代码中尚未解决的边界，均保留原有行为。
 
-- **Hand-built vtables.** Thunks are declared `RD9_THUNK name(void* self RD9_THUNK_EDX, ...)`
-  and called directly as `name(obj RD9_THUNK_ARG, ...)` (`Code/RendDX9Abi/ThunkAbi.h`). On x86
-  this is the `__fastcall` form with its dummy EDX parameter; on x64 the dummy is absent, because
-  it would shift every later argument. Calls through raw function pointers use `__thiscall`
-  pointer types without the dummy, which is the same ABI on x86 and correct on x64.
-- **Raw slots.** A vtable slot named by its retail byte offset is indexed `offset / 4`, never
-  `offset / sizeof(void*)`: MSVC keeps the slot order on x64.
-- **Layouts.** Retail size and offset asserts are gated on `_M_IX86`. Where code reached a field by
-  its retail byte offset, it now uses a named member, `offsetof`, or an accessor keyed by the
-  retail offset that maps to the native field and stops with `[FRONTIER]` on an unmapped offset:
-  `rendererTail*`, `rendererRenderSwitch` and the other Renderer accessors in
-  `RendDX9/RendDX9Base.h`, `raShaderConstantsAt` for the shader-constants block
-  (`RendDX9/RenderQueues.cpp`), and `Geom/ParticleSystem/ParticleRawLayout.h` for the particle
-  descriptors, instances, pools and renderers.
-- **Handles.** Values that carry a pointer are pointer-sized on x64 and keep `int` on x86: the meme
-  font and texture handles (`FontHandle`/`TextureHandle` in `External/BFMeme/Object.h`), the HUD
-  icon handles, and the SwiffPlayer render-capability argument (`intptr_t`).
-- **Platform selection.** A `[PLATFORM]` choice between the PE and ELF behaviour is gated on
-  `_MSC_VER` (Windows images), not `_M_IX86`; `_M_IX86` gates only x86 inline assembly and
-  x86 layouts.
+<a id="native-x64-client"></a>
 
-The Windows x64 client and dedicated server use the same native `aidll.dll`, built from
-the AI manifest with the host's CRT and STL ABI (`[CHOSEN, not recovered]`,
-[issue #11](https://github.com/kr4uzi/OpenBF2/issues/11)). The DLL exports only `initDll`
-and `deinitDll` by name; x86 retail ordinals are not an x64 contract. The server's former
-empty-name policy is retired. Windows link and runtime validation remain pending.
-Other x64 client limitations are listed under [Native x64 client](building.md#native-x64-client).
+### 原生 x64 客户端
 
-SwiffPlayer's wrapper now contains only its native host paths; the retail-host conditional
-arms have been removed under the same issue. The native ActionScript callback whitelist and
-the `swiff-native-as-host` and `swiff-host-bodies` frontiers remain, along with the RW-88
-callback/tracing, RW-89 crash-tracing, and RW-49 module-consolidation boundaries. `voipStopTest`
-and the other VoIP rows reach the recovered voice client (Game/VoipClient, 2026-11-13); their
-report-and-continue exception is retired. Its strings, player-stat records and
-queued-mouse storage are std containers. This removal does not change movie formats or callback
-behavior.
+客户端、配套的四个 DLL 和编辑器均可构建为原生 x64 版本
+（`[CHOSEN, not recovered]`，见[议题 #7](https://github.com/B2BF/OpenBF2/issues/7)）。
+x86 版本保持不变，继续作为还原准确性的参照。两个架构共用以下规则。
 
-## Source map
+- **手工构建的虚函数表**。跳板函数声明为 `RD9_THUNK name(void* self RD9_THUNK_EDX, ...)`，
+  直接调用形式为 `name(obj RD9_THUNK_ARG, ...)`（`Code/RendDX9Abi/ThunkAbi.h`）。
+  x86 使用带 EDX 占位参数的 `__fastcall` 形式。x64 省去该参数，否则后续参数都会错位。
+  通过原始函数指针调用时，使用不带占位参数的 `__thiscall` 指针类型。
+  该形式在 x86 上具有相同的 ABI，在 x64 上也能正确传参。
+- **原始槽位**。对于用原版字节偏移标识的虚函数表槽位，索引一律按 `offset / 4` 计算，
+  禁止使用 `offset / sizeof(void*)`。MSVC 在 x64 上仍保留原槽位顺序。
+- **布局**。原版大小和偏移断言只在 `_M_IX86` 下启用。原先通过原版字节偏移访问的字段，
+  现改用具名成员、`offsetof` 或按原版偏移查找原生字段的访问器。
+  访问器遇到未映射的偏移时会报告 `[FRONTIER]` 并停止。
+  相关实现包括 `RendDX9/RendDX9Base.h` 中的 `rendererTail*`、`rendererRenderSwitch`
+  及其他 Renderer 访问器，`RendDX9/RenderQueues.cpp` 中访问着色器常量块的
+  `raShaderConstantsAt`，以及处理粒子描述符、实例、池和渲染器的
+  `Geom/ParticleSystem/ParticleRawLayout.h`。
+- **句柄**。承载指针的值在 x64 上采用指针宽度，在 x86 上保留 `int`。
+  其中包括 meme 字体和纹理句柄（`External/BFMeme/Object.h` 中的
+  `FontHandle`/`TextureHandle`）、HUD 图标句柄和 SwiffPlayer 渲染能力参数（`intptr_t`）。
+- **平台选择**。`[PLATFORM]` 标记的 PE 与 ELF 行为分支使用 `_MSC_VER`
+  区分 Windows 构建，避免误用 `_M_IX86`。`_M_IX86` 仅用于 x86 内联汇编和 x86 布局。
 
-All engine paths below are relative to [Code/BF2](../Code/BF2/).
+Windows x64 客户端和专用服务器使用同一个原生 `aidll.dll`。它按 AI 源文件清单构建，
+与宿主使用相同的 CRT 和 STL ABI（`[CHOSEN, not recovered]`，
+见[议题 #11](https://github.com/kr4uzi/OpenBF2/issues/11)）。
+DLL 仅按名称导出 `initDll` 和 `deinitDll`。原版 x86 的导出序号不适用于 x64。
+服务器此前使用空名称的策略已移除。Windows 链接和运行时验证仍待完成。
+x64 客户端的其他限制见[原生 x64 客户端](building.md#native-x64-client)。
 
-| Area | Responsibilities and starting points |
+SwiffPlayer 包装层只保留原生宿主路径。根据同一议题，原版宿主的条件分支已移除。
+原生 ActionScript 回调白名单、`swiff-native-as-host` 和 `swiff-host-bodies`
+两处待还原边界仍保留。RW-88 回调与跟踪、RW-89 崩溃跟踪和 RW-49 模块合并的边界也保持不变。
+`voipStopTest` 和其他 VoIP 绑定已接入还原的语音客户端（Game/VoipClient，2026-11-13），
+原先允许报告问题后继续执行的例外已取消。字符串、玩家统计记录和鼠标事件队列均使用 std 容器。
+此次移除不改变影片格式或回调行为。
+
+<a id="source-map"></a>
+
+## 源码目录
+
+下表中所有引擎路径都相对于 [Code/BF2](../Code/BF2/)。
+
+| 目录 | 职责与入口 |
 | --- | --- |
-| `Game/Main/` | Process startup, `BF2`, `BF2Engine`, module assembly, and the main loop. |
-| `Core/` | Class and singleton registration, interfaces, events, settings, platform services, and diagnostics. |
-| `IO/Console/`, `IO/File/` | Console commands and scripts, filesystem access, archive mounting, and resource lookup. |
-| `IO/Network/` | Sockets, packets, connection transport, and networkable descriptions. `ProtocolLayer/` holds `NetServer` and `SWConnection`. |
-| `Game/GameServer/`, `Game/GameClient/` | Session ownership, connection handling, loading, and server/client update paths. |
-| `Game/GameLogic/`, `Game/Python/` | Level loading, game rules, and the embedded Python interface. |
-| `Game/Objects/`, `Scene/` | Object templates, live world objects, components, and world registration. |
-| `Game/GameEvents/`, `Game/Common/` | Serialized game events, shared game state, and ghost replication. |
-| `Physics/`, `Math/`, `Animation/` | Simulation, collision, transforms, skeletons, and animation. |
-| `Geom/`, `RendDX9/`, `RendMisc/` | Geometry resources, terrain, rendering, and renderer support. |
-| `Menu/`, `Sound/` | Client interface and audio integration. |
-| `External/` | Upstream dependencies and their local integration notes. |
+| `Game/Main/` | 进程启动、`BF2`、`BF2Engine`、模块装配和主循环。 |
+| `Core/` | 类和单例注册、接口、事件、设置、平台服务及诊断。 |
+| `IO/Console/`、`IO/File/` | 控制台命令与脚本、文件系统访问、归档挂载和资源查找。 |
+| `IO/Network/` | 套接字、数据包、连接传输和可联网对象描述。`NetServer` 和 `SWConnection` 位于 `ProtocolLayer/`。 |
+| `Game/GameServer/`、`Game/GameClient/` | 会话管理、连接处理、加载和客户端、服务器更新流程。 |
+| `Game/GameLogic/`、`Game/Python/` | 关卡加载、游戏规则及嵌入式 Python 接口。 |
+| `Game/Objects/`、`Scene/` | 对象模板、游戏世界中的活动对象、组件和世界注册。 |
+| `Game/GameEvents/`、`Game/Common/` | 游戏事件序列化、共享游戏状态与网络镜像复制。 |
+| `Physics/`、`Math/`、`Animation/` | 模拟、碰撞、变换、骨骼和动画。 |
+| `Geom/`、`RendDX9/`、`RendMisc/` | 几何资源、地形、渲染与渲染器支持。 |
+| `Menu/`、`Sound/` | 客户端界面与音频集成。 |
+| `External/` | 上游依赖及其在本项目中的集成说明。 |
 
-[Code/Tools/BF2Editor](../Code/Tools/BF2Editor/) contains the editor application.
-[Code/Tests](../Code/Tests/) contains focused fixtures and compile checks;
-[Code/Build](../Code/Build/) contains build helpers and diagnostic harnesses.
-These harnesses are scaffolding, not alternate production engine implementations.
+[Code/Tools/BF2Editor](../Code/Tools/BF2Editor/) 存放编辑器应用程序。
+[Code/Tests](../Code/Tests/) 存放针对特定功能的测试夹具和编译检查。
+[Code/Build](../Code/Build/) 存放构建辅助工具与诊断程序。
+这些诊断程序仅供测试，不能替代正式引擎实现。
 
-## From startup to a running server
+<a id="from-startup-to-a-running-server"></a>
 
-The production entry in `Game/Main/BF2.cpp` creates `BF2`, calls `init`, runs `BF2::run`
-until it returns false, then destroys the application. `BF2Engine` owns engine startup,
-command-line settings, the main loop, and shutdown. `Core/Module` and `ClassManager`
-provide registered factories and named singletons used during assembly.
+## 从进程启动到服务器运行
 
-For a dedicated session, `BF2::init` reaches `BF2Engine::startGame`, which assembles the
-game and invokes `GameServer::startServer`. The server constructs and initializes its
-`NetServer` before selecting and validating a map. A no-bot session still opens a real
-network listener.
+正式入口 `Game/Main/BF2.cpp` 创建 `BF2`，调用 `init`，
+循环执行 `BF2::run` 直到返回 false，最后销毁应用程序。
+`BF2Engine` 管理引擎启动、命令行设置、主循环和关闭流程。
+`Core/Module` 和 `ClassManager` 提供装配各模块所用的已注册工厂与具名单例。
 
-The selected map reaches `GameServer::loadPath`, then `GameLogic::load`. Loading mounts
-content, executes the level's console scripts, initializes game-mode Python, and publishes
-world state through the engine's event and object systems. The order is observable: script
-commands refer to registered types and resources, while synchronous load events can invoke
-other subsystems before loading returns.
+启动专用服务器时，`BF2::init` 进入 `BF2Engine::startGame`，
+后者装配游戏并调用 `GameServer::startServer`。
+服务器先构造并初始化 `NetServer`，再选择和验证地图。
+即使没有 Bot，服务器也会实际开启网络监听。
 
-On a client, `GameLogic::beginLoadStats` publishes the loading flag, fades main-menu
-or between-rounds music through `MusicPlayer`, and releases the old menu before
-posting the loading-screen events (BF2.exe `0x4EC030`). Only runtime dedicated mode
-sets the callback interval to 1/30 second; a client keeps the configured interval
-(initially 0.5 seconds). The client load callback yields with `System::sleep(0)`
-and services `BF2::handleInGameWinMessages` when the application exists. That method
-keeps each platform's event pump and quit handling. Process working-set housekeeping
-remains the `loadcallback-client-preamble` frontier.
+Win64 专用服务器和本地开房的主机在所有模式下都允许最多 128 名真人和 Bot
+共用名额（`[CHOSEN, not recovered]`）。`sv.maxPlayers` 限制总人数，
+命令行参数 `+maxPlayers` 可覆盖该设置。地图大小单独决定关卡布局。
+启用自动生成 Bot 后，`sv.coopBotCount` 指定补齐人数的目标，包含真人且受总人数上限约束。
+两项设置都默认为 128。达到目标人数后，每加入一名真人，就会替换一个 Bot。
+真人离开且玩家管理器已移除该玩家后，下一次 AI 更新会补齐空位。
 
-Successful demo playback disables HUD paint and update through
-`BF2HudManager::setPaint(false)` (BF2.exe `0x40653A`). A lightmap worker accepts a
-nonnull player's spawn-group selection without posting a gameplay request
-(`0x4E1C42`); ordinary clients retain the normal request path.
+远程连接使用 ID 0–127。Bot 使用现有单字节 ID 范围的上半段，255 留给本地房主。
+录像连接 129 不关联玩家。语音消息 103 保留 64 个远程条目和一个房主条目，
+更高编号的远程连接由服务器逐个刷新。GameSpy 的 `numplayers` 继续报告真人连接数。
+可选字段 `bf2_rostersize`（83）统计当前所有玩家记录，包括 Bot。
+扩容对局应使用互相匹配的重建版本。超过 64 人时原版客户端的兼容性仍待验证。
 
-`BF2::run` delegates each iteration to `BF2Engine::mainLoop`. Timing supplies the server's
-simulation step count and timestep; `GameServer::update` coordinates connection work,
-simulation, events, and outgoing state. Loading also pumps a special update path, so seeing
-an update call alone does not prove that normal simulation ran.
+<a id="parallel-ai-and-navigation"></a>
 
-Shutdown includes game unloading, owner and reference release, listener shutdown, and
-receive-thread completion. A successful startup test therefore also checks clean shutdown,
-immediate port reuse, and reload. Record the configuration and paths exercised with every
-test result; the presence of these methods does not establish runtime coverage.
+### AI 与寻路并行处理
 
-## Radio spam accounting
+本地 Win64 移植版使用 `Core/ParallelFor` 将 CPU 工作拆成同步执行的批次
+（[CHOSEN, not recovered]）。本地开房的客户端和专用服务器加载同一个 AI DLL。
+`BF2AI::init` 在服务注册后启动一个线程池。`BF2AI::clear` 在释放 AI 服务或卸载 DLL
+之前等待所有工作线程退出。模拟线程负责第一段任务，也可接手尚未开始的任务。
+小批量任务直接在调用线程中执行。批次之间，工作线程进入休眠。
 
-The radio and chat allowance belongs to each `Player`. Submission charges ordinary
-radio messages; `AUTO_` kit use messages bypass that charge. The server relay compares
-the low byte of the player ID with `0xFF` before charging: the hosted human has ID 255
-and shares the submission counter, while remote players have a separate server counter.
-Preserve this byte comparison on native ports. Comparing the full integer with `-1`
-charges the host again and charges it for bypassed and bot-generated server messages.
-The original checks are BF2.exe `0x4C8E8B`–`0x4C8E9D`, Windows dedicated
-`0x445F2B`–`0x445F3D` and Linux ia-32 `0x080AEBCB`–`0x080AEBE4`.
+默认情况下，Windows 按进程可用的物理核心数分配参与线程，其中包括模拟线程。
+启动前可设置 `BF2_WORKERS` 指定额外工作线程数。设为零时串行执行。
+线程数上限为调用线程留出一个逻辑处理器。地图、模组、数据包和插件接口均无需改动。
 
-The medic's automatic `get_up` line after a successful revive is charged as in retail:
-at the host submission (BF2.exe `0x4E1381`–`0x4E1393`), at the client's submission through
-HUD event 51 (`0x75A7E0`–`0x75A7FA`), and at the server relay under the player-ID rule
-above. HUD event 51 carries the message name in 32 bytes followed by the channel at
-offset `0x20`. A blocked player's revive line is refused; the local human receives
-`spam` on channel 14 and `HUD_HUD_MENU_CHAT_SPAM_MESSAGE`, with the host notice skipped
-on a dedicated server. This line is distinct from the defibrillator's bypassed
-`AUTO_MOODGP_usingshockpaddles` use message. The
-[AI radio fix](retail-fixes.md#ai-radio-messages-consume-one-allowance) keeps AI from-player
-messages charged once at relay. The limiter resets the entire interval
-window, rather than removing one message at a time. Windows images retain the double
-world-clock result during comparisons; the Linux dedicated image rounds each read to
-float. World time is in seconds. `Code/Tests/radio_spam_runtime.py --engine-build
-<build-directory> --output <check-directory>` uses the completed macOS client and
-dedicated objects to check submission, remote HUD dispatch, relay, clock boundaries
-and kit use without starting a game or opening devices or sockets. It compiles the
-successful-revive notification branch from source into the fixture; health changes,
-revive eligibility and production gameplay are not exercised.
+- 区域图和多边形网格的 A* 队列各自保留时间预算。每个并行搜索任务独占节点管理器、
+  开放集和关闭集。任务完成后，由模拟线程轮转队列。这样，同一时间片内可以推进更多搜索。
+- 障碍物扫描在信息网格保持不变时读取数据，为每个 Bot 分别写入结果。
+  位置查询与导航状态变更仍在模拟线程执行。
+- 听觉任务分批比较位置和阵营。模拟线程按声源和听者的原有顺序分派事件，
+  并保留原有的时间片进度游标。
 
-## Debugger detection at startup
+只有模拟线程可以提交批次。修改游戏世界、生成随机数和执行事件回调的操作都必须放在工作线程之外。
+每个批次都必须在调用方返回前完成。
 
-`[CHOSEN, not recovered]` `Core/SystemInfo.cpp` returns false from
-`PosixSystemInfo::getIsDebuggerInstalled` on every platform, retaining the Linux server's
-answer (ia-32 ELF `0x083D2C80`) on Windows too. Retail Windows (`BF2.exe` `0x004C47A0`,
-`bf2_w32ded.exe` `0x00442990`) reads `SOFTWARE\Dice`'s `forceNoDebugger` override
-(`BF2.exe` `0x004C47C8`, `0x004C47E5`, `0x004C4809`), tests the Visual Studio 7.0/7.1
-Visual C++ registry keys (`0x004C48DE`, `0x004C4900`), and reads AeDebug's `Debugger`
-value (`0x004C4922`, `0x004C4945`, `0x004C4967`). It excludes commands containing
-`drwtsn32` or `drwatson` (`0x004C4992`, `0x004C49B8`) and returns a Boolean
-(`0x004C4A14`). This queries debugger registrations.
+### 碰撞网格的空间索引
 
-When retail would report a registered debugger, OpenBF2 still takes the no-debugger
-startup choices: `BF2Engine::init` clears `hack-ignore-asserts` to `0` for non-dedicated
-clients, and the Windows `bf2WinMain` wrapper in `Game/Main/BF2.cpp` keeps its SEH
-crash-dump scope unless `+seh 0` is supplied. Retail's true answer skips that flag reset
-and bypasses the SEH scope. Dedicated mode queries the answer without resetting the flag.
+载具旋转更新中的网格相交查询使用 `Physics/CollisionFaceIndex.h` 的包围盒层次结构（BVH，
+`[CHOSEN, not recovered]`）。两个网格的整体包围盒相交后，首次查询按需建立各自的
+`col0` 局部空间索引。同一层的实例共享三角面和包围盒。每次查询使用当前变换遍历两棵树，
+跳过包围盒分离的区域，候选三角面仍交给原来的精确判定。遍历顺序随空间分区变化，
+调用方只依赖是否相交或所有接触点的最大距离。
 
-## Squad asset requests
+索引归主线程管理，键是当前 `CollisionLod` 内的包围盒地址。切换几何体时使用新层的索引。
+添加顶点或面、重新载入数据、销毁该层时清除对应条目。缓存不写入资源文件。
 
-Asset requests travel through `IssueSquadOrderEvent` (24), order type 2, to
-`SquadManager::issueRequest`. After storing and broadcasting the request, a squad with a
-leader and initialized AI posts ECAI/15: the complete `SquadOrder`, team, squad and first
-point. `AIEventListener` forwards artillery, UAV, vehicle-drop and supply requests to the
-strategic AI. The leader's ECHud/30 notification follows locally, except that a remote
-co-op leader receives a `PostRemoteEvent`. With no active AI, only leader ID 255 uses local
-delivery. An assigned commander's ECHud/29 notification follows the leader's notification.
-This ordering is shared by client and dedicated images (`BF2.exe` 0x4E60F0, dedicated PE
-0x45E710, Linux x86 ELF 0x0811DAE0).
+### Win64 客户端主线程耗时
 
-The retail asset-authorization rule still compares the sender's low byte with the full
-commander ID. The AI's local sender -1 becomes 255 and fails against an empty commander
-slot (-1). Restoring request delivery therefore restores AI handling and HUD feedback,
-but does not authorize assets without a commander. The AI rearms UAV requests for 30 seconds
-and other requests for 60 seconds, queues cooldown refusals for 2–5 seconds later, requires
-surviving artillery, and suspends automatic handling while a human commands the team.
+启动前将环境变量 `BF2_MODULE_TRACE` 设为已有的可写目录，即可采集主线程每帧耗时。
+默认关闭。启动时创建 `modules-启动时间戳-进程号.csv`、`vehicles-…csv` 和 `smoke-…csv`，后缀相同。客户端通过 `ClassManager`
+把同一份计数器交给 AI 和渲染 DLL，三个文件需配套构建。只有主线程写入计数器。
+数据按帧缓冲，每 60 帧、遇到至少 50 毫秒的帧或有烟雾事件时刷新。
 
-After configuring a macOS build, run
-`python3 Code/Tests/commander_requests_runtime.py out/build/<directory>` for headless checks
-with both image defines. The fixture executes production request, listener, courier, policy
-and asset-event code with synthetic squads, transport, clock and asset observers; it does
-not start a game or validate asset creation in a level.
+- `epoch_us` 是帧起点的 Unix 时间戳，单位为微秒。`frame_us` 从消息泵开始计时，
+  使用单调时钟，保留超过游戏帧时长上限的部分。`gap_us` 包含上一帧输出记录的时间。
+  分析对局时结合 `game`、`menu`、`focus` 和 `IdleSleep_us` 排除菜单与后台停顿。
+- 各段的 `_us` 是本帧累计经过的微秒数，`_n` 是计时次数。
+  `ticks` 是引擎计划步数，`SimStep_n` 是实际模拟步数。多步帧要结合步数判断每步开销。
+- 分项包含下级时间。先看 `GameUpdate`、`FrameObjects`、`Render` 等主循环阶段，
+  再看 `SimStep` 内的 `SimAI`、`SimPhysics`、`SimCollision`，或 `RenderFrame` 内的
+  `DrawWorld`、`DrawHud`、`DrawPresent`、`DrawQueryWait`。上下级耗时不能相加。
+- `JobDispatch`、`JobMain`、`JobWait` 分别统计并行批次的分发、主线程执行和等待尾部任务。
+  串行回退不计入这三项。渲染计时反映主线程调用和等待耗时，GPU 执行时间需另行采集。
 
-## Client audio defaults
+#### 载具更新和烟雾事件
 
-`[CHOSEN, not recovered]` New profiles and an explicit restore of audio defaults use
-provider `hardware` and quality `High` on every platform. The rounded physical-memory
-check retains `Low` below 768 MB. Software, Low and Medium remain selectable, and loading
-an existing `Audio.con` applies its saved values through the same setters as before.
-The [full-width memory read](retail-fixes.md#new-profiles-get-the-audio-quality-the-memory-check-intended)
-is a retail fix; preferring hardware and High is a separate port policy. Software with
-Low or Medium can lose single-fire weapon sounds on macOS; hardware with High avoids
-that path. No profile syntax, provider index, quality row or network contract changes.
+- `vehicles` 每行是一次非步兵受控对象更新。用 `frame` 和帧内从 1 开始的 `step` 对齐模拟步，
+  用 `root_id` 合并同一车体上的多个座位。`root` 是顶层模板，`controlled` 是本次更新的车体或座位模板。
+  `player` 是玩家编号，`bot` 为 1 表示机器人。非步兵受控对象也可能包含其他类型，分析时看模板名。
+- `total_ns` 是本次遍历耗时。每个节点只计自身的 `handleUpdate`，按受控对象、乘员本体、
+  其他子对象、特效和发射器分到 `body`、`occupant`、`child`、`fx`，余下的遍历和计时开销记入
+  `other_ns`。`slowest` 和 `slowest_ns` 标出最慢一次节点调用，已包含在分项中。
+  `modules` 中相应的 `Vehicle*` 分项以微秒汇总，均包含在 `PlayerVehicleUpdate` 内。
+- `smoke` 用 `frame` 和事件发生时的 `epoch_us` 与另两表对齐。`bot_input` 表示 Bot 发出输入，
+  `spawn` 记录实际生成的对象，每个对象一条。采集范围包括模板启用 `botCountermeasure`
+  或来源、生成对象模板名含 `smoke` 的事件，不区分大小写。用车体编号和来源模板区分不同用途。
+  `effect_start` 记录名称含 `smoke` 的特效通过距离检查并开始启动的时刻，可能包括受损冒烟。
+  独立特效的根对象可能已脱离载具，未知玩家和操作者类型记为 -1。一次输入可能对应多个对象和特效。
+- `PlayerBotCountermeasure` 记录 Bot 输入判断与处理。`ParticleUpdate` 和 `ParticleDraw`
+  记录全部粒子系统更新和绘制调用在主线程上的耗时。分析烟雾时对比事件前后相同模拟步数的帧。
 
-Retail `BF2.exe` 1.50 x86 `0x4B0C10` assigns `software` and selects Low/Medium around
-768 MB (`0x4B0C3F` calls the memory helper; `0x4B0C44` compares). Its apply helper
-`0x4B1420` maps hardware to BF2Audio provider 1 without EAX or 2 with EAX, both requesting
-`DirectSound3D`. BF2Audio builds its provider table at `0x100112A0`; `OpenALProvider::open`
-at `0x100118F0` loads `BF2OpenAL.dll` and passes that device name to `alcOpenDevice`
-at `0x10011A49`. A failed open closes the provider and returns error 4; it does not try
-software. `BfSoundEngine::openProvider` (`0x10005B70`) clears the active provider on
-failure, and `initialize` (`0x10006FA0`) returns that error. The settings wrapper
-`0x4B1750` retries the previous record (`0x4B179B`) and restarts music (`0x4B17AF`),
-then returns the original failure. Before the first successful apply, the constructor
-(`0x4B1B20`) leaves the current provider empty with EAX enabled: name lookup
-(`0x4B1240`) returns -1, plus EAX gives index 0 into `{6, 0, 1, 2, 3, 4}`
-(`0x8A3538`). Retrying that record therefore opens software row 6 at the current quality
-(now High on normal-memory machines). A successful retry clears status but still returns
-the original failure and leaves the requested settings pending. After a successful apply,
-failure instead retries the previously applied provider and quality. These are shared
-recovered paths.
+### 地图加载与主循环
 
-The native OpenAL backends already select a working default output when no physical
-hardware acceleration is available:
+选定地图后，执行流程进入 `GameServer::loadPath`，再进入 `GameLogic::load`。
+加载过程会挂载内容、执行关卡的控制台脚本、初始化游戏模式的 Python 代码，
+并通过引擎的事件和对象系统发布游戏世界状态。执行顺序会影响结果。
+脚本命令依赖已注册的类型与资源，同步加载事件也可能在加载函数返回前调用其他子系统。
 
-| Platform | Hardware device selection |
+在客户端，`GameLogic::beginLoadStats` 先发布加载标志，通过 `MusicPlayer`
+淡出主菜单或回合间音乐，释放旧菜单，随后发送加载画面事件（BF2.exe `0x4EC030`）。
+只有在运行时处于专用服务器模式时，回调间隔才会设为 1/30 秒。
+客户端保留配置的间隔，初始值为 0.5 秒。客户端加载回调通过 `System::sleep(0)`
+让出执行时间。若应用程序实例存在，还会调用 `BF2::handleInGameWinMessages`。
+该方法保留各平台的事件循环与退出处理。进程工作集管理仍待在
+`loadcallback-client-preamble` 边界还原。
+
+录像成功开始播放后，会通过 `BF2HudManager::setPaint(false)` 禁用 HUD
+绘制和更新（BF2.exe `0x40653A`）。光照贴图工作节点接受非空玩家的出生组选择，
+但不会发送游戏请求（`0x4E1C42`）。普通客户端沿用正常请求流程。
+
+`BF2::run` 每轮都调用 `BF2Engine::mainLoop`。计时逻辑确定服务器的模拟步数与时间步长，
+`GameServer::update` 协调连接处理、模拟、事件与状态发送。加载期间还会执行特殊更新流程，
+因此仅观察到更新调用，无法确认常规模拟是否已运行。
+
+关闭流程包括卸载游戏、释放所有者对象和引用、停止监听以及等待接收线程退出。
+完整的启动测试还须检查正常关闭、立即复用端口及重新加载。
+每次报告测试结果时都应记录配置和实际执行的路径。方法已存在并不意味着运行时已经执行过它。
+
+<a id="radio-spam-accounting"></a>
+
+## 无线电消息的防刷屏计数
+
+每个 `Player` 各自持有无线电和聊天消息额度。普通无线电消息在提交时扣减额度，
+以 `AUTO_` 开头的套件使用消息则免扣。服务器转发前会将玩家 ID 的低字节与 `0xFF` 比较，
+再决定是否计数。房主的 ID 为 255，提交和转发共用同一个计数器。
+远程玩家在服务器上有独立的计数器。原生移植版必须保留这项低字节比较。
+若改为将整个整数与 `-1` 比较，房主会被重复扣减额度，本应免扣的消息和 Bot 生成的
+服务器消息也会记到房主名下。原版检查位于 BF2.exe `0x4C8E8B`–`0x4C8E9D`、
+Windows 专用服务器 `0x445F2B`–`0x445F3D` 和 Linux ia-32 `0x080AEBCB`–`0x080AEBE4`。
+
+医护兵成功救活队友后自动发送的 `get_up` 语音沿用原版计数方式。
+房主提交时（BF2.exe `0x4E1381`–`0x4E1393`）和客户端通过 HUD 事件 51
+提交时（`0x75A7E0`–`0x75A7FA`）均计数，服务器转发时按上述玩家 ID 规则处理。
+HUD 事件 51 用前 32 字节存放消息名，随后在偏移 `0x20` 处存放频道。
+受限玩家的救援语音会被拒绝。本地真人玩家会在频道 14 收到 `spam`，
+同时收到 `HUD_HUD_MENU_CHAT_SPAM_MESSAGE`。专用服务器跳过房主通知。
+这条语音与使用电击器时免扣额度的 `AUTO_MOODGP_usingshockpaddles` 消息分开处理。
+[AI 无线电修复](retail-fixes.md#ai-radio-messages-consume-one-allowance)
+让以 AI 玩家身份发送的消息仅在转发时计数一次。限流器会重置整个时间窗口，
+不会逐条移除消息。Windows 构建在比较时保留世界时钟返回的双精度值，
+Linux 专用服务器每次读取后都会舍入为单精度。世界时间的单位为秒。
+`Code/Tests/radio_spam_runtime.py --engine-build
+<build-directory> --output <check-directory>` 使用已编译的 macOS 客户端和专用服务器目标文件，
+检查消息提交、远程 HUD 分派、转发、时钟边界和套件使用。检查期间无需启动游戏、
+打开设备或建立套接字。测试夹具从源文件编译成功救援后的通知分支，
+未覆盖生命值变化、救援资格或正式对局。
+
+<a id="debugger-detection-at-startup"></a>
+
+## 启动时检测调试器
+
+`[CHOSEN, not recovered]` 在所有平台上，`Core/SystemInfo.cpp` 的
+`PosixSystemInfo::getIsDebuggerInstalled` 都返回 false。
+Windows 也沿用 Linux 服务器的返回值（ia-32 ELF `0x083D2C80`）。
+Windows 原版（`BF2.exe` `0x004C47A0`、`bf2_w32ded.exe` `0x00442990`）
+读取 `SOFTWARE\Dice` 的 `forceNoDebugger` 覆盖值
+（`BF2.exe` `0x004C47C8`、`0x004C47E5`、`0x004C4809`），
+检查 Visual Studio 7.0/7.1 的 Visual C++ 注册表项（`0x004C48DE`、`0x004C4900`），
+再读取 AeDebug 的 `Debugger` 值（`0x004C4922`、`0x004C4945`、`0x004C4967`）。
+该逻辑排除包含 `drwtsn32` 或 `drwatson` 的命令（`0x004C4992`、`0x004C49B8`），
+最后返回布尔值（`0x004C4A14`）。这里查询的是已注册的调试器。
+
+即使原版会报告已注册调试器，OpenBF2 仍按没有调试器的情况启动。
+在非专用模式的客户端中，`BF2Engine::init` 将 `hack-ignore-asserts` 清零为 `0`。
+除非提供 `+seh 0`，`Game/Main/BF2.cpp` 中 Windows 版的 `bf2WinMain` 包装函数
+会保留用于生成崩溃转储的 SEH 保护范围。原版在检测结果为 true 时会跳过标志重置和 SEH 保护。
+专用服务器模式只查询结果，不重置标志。
+
+<a id="squad-asset-requests"></a>
+
+## 小队支援请求
+
+支援请求通过 `IssueSquadOrderEvent`（24）以命令类型 2 传到
+`SquadManager::issueRequest`。请求保存并广播后，如果小队有队长且 AI 已初始化，
+就会发送 ECAI/15，携带完整的 `SquadOrder`、阵营、小队和第一个点。
+`AIEventListener` 将炮击、无人机、载具空投和补给请求转交战略 AI。
+接着在本地发送队长的 ECHud/30 通知。若是合作模式中的远程队长，则通过 `PostRemoteEvent` 发送。
+AI 未启用时，只有 ID 为 255 的队长走本地通知流程。
+如已指派指挥官，队长收到通知后还会发送指挥官的 ECHud/29 通知。
+客户端和专用服务器使用相同的顺序（`BF2.exe` 0x4E60F0、专用服务器 PE 0x45E710、
+Linux x86 ELF 0x0811DAE0）。
+
+支援授权沿用原版规则，将发送者 ID 的低字节与完整的指挥官 ID 比较。
+AI 的本地发送者 ID 为 -1，取低字节后变成 255，与空缺的指挥官 ID（-1）不匹配。
+恢复请求传递后，AI 处理与 HUD 反馈随之恢复，但指挥官缺位时仍无法授权支援。
+AI 对无人机请求设置 30 秒冷却时间，其他请求为 60 秒。
+冷却期间的拒绝回复排入队列，延迟 2–5 秒发送。请求炮击要求仍有可用火炮。
+当真人担任本队指挥官时，AI 暂停自动处理请求。
+
+配置好 macOS 构建后，可运行
+`python3 Code/Tests/commander_requests_runtime.py out/build/<directory>`，
+分别用两种构建目标宏进行无界面检查。测试夹具使用模拟的小队、传输、时钟与支援观察器，
+执行正式的请求、监听器、传递、策略和支援事件代码。它不会启动游戏，也不验证关卡内支援对象的创建。
+
+<a id="client-audio-defaults"></a>
+
+## 客户端音频默认设置
+
+`[CHOSEN, not recovered]` 在所有平台上，新建配置和手动恢复音频默认值时，
+都选用 `hardware` 音频后端和 `High` 音质。物理内存取整后低于 768 MB 时仍选用 `Low`。
+用户依然可以选择 Software、Low 和 Medium。加载已有的 `Audio.con` 时，
+仍通过原有设置函数应用文件中保存的值。
+[按完整位宽读取内存](retail-fixes.md#new-profiles-get-the-audio-quality-the-memory-check-intended)
+属于原版缺陷修复。优先使用硬件后端和 High 音质是单独的移植策略。
+在 macOS 上，Software 配合 Low 或 Medium 可能丢失武器单发音效，硬件后端配合 High 可避开这条路径。
+配置文件语法、后端索引、音质选项和网络协议均保持不变。
+
+原版 `BF2.exe` 1.50 x86 在 `0x4B0C10` 指定 `software`，以 768 MB 为界选择
+Low 或 Medium（`0x4B0C3F` 调用内存辅助函数，`0x4B0C44` 执行比较）。
+应用设置的辅助函数 `0x4B1420` 将硬件后端映射到 BF2Audio 的后端 1（EAX 关闭）
+或 2（EAX 开启），两者均请求 `DirectSound3D`。
+BF2Audio 在 `0x100112A0` 建立后端表。位于 `0x100118F0` 的 `OpenALProvider::open`
+加载 `BF2OpenAL.dll`，在 `0x10011A49` 将该设备名传给 `alcOpenDevice`。
+打开失败时会关闭后端并返回错误 4，不会尝试软件后端。
+`BfSoundEngine::openProvider`（`0x10005B70`）在失败时清除当前后端，
+`initialize`（`0x10006FA0`）返回该错误。设置包装函数 `0x4B1750` 会重试先前的记录
+（`0x4B179B`），重新播放音乐（`0x4B17AF`），最后返回最初的失败结果。
+
+首次成功应用设置之前，构造函数（`0x4B1B20`）将当前后端留空并启用 EAX。
+名称查找（`0x4B1240`）返回 -1，计入 EAX 后得到索引 0，对应表
+`{6, 0, 1, 2, 3, 4}`（`0x8A3538`）的首项。因此重试这条记录时，会以当前音质打开
+编号为 6 的软件后端。内存充足的机器现在默认使用 High。重试成功后会清除错误状态，
+但仍返回最初的失败结果，请求的设置继续处于待应用状态。若此前已成功应用过设置，
+失败后会重试上一次生效的后端和音质。这些流程来自各平台共享的还原代码。
+
+当系统没有实际的硬件加速能力时，各平台的原生 OpenAL 后端已能选用可工作的默认输出设备。
+
+| 平台 | 选择硬件设备的方式 |
 | --- | --- |
-| macOS | `OpenAL.framework` accepts `DirectSound3D` and opens the default output, as measured in [Audio (S2.5)](macos-port.md#audio-s25). Both BF2OpenAL and OpenAL32 names load that framework. |
-| Windows | The [bundled OpenAL Soft 1.25.2](ci-releases.md#openal-soft-in-the-windows-clients) treats `DirectSound3D`, `DirectSound` and `MMSYSTEM` as default-device aliases in [`alcOpenDevice`](https://github.com/kcat/openal-soft/blob/1.25.2/alc/alc.cpp#L2770-L2798). It mixes in software without requiring a hardware sound card. |
-| Linux | `OpenALProvider::open` passes null to OpenAL Soft (`libopenal.so.1`) for non-system provider rows, selecting the native default output (issue #36). |
+| macOS | `OpenAL.framework` 接受 `DirectSound3D` 并打开默认输出，实测结果见[音频（S2.5）](macos-port.md#audio-s25)。BF2OpenAL 和 OpenAL32 两个名称都加载该框架。 |
+| Windows | [随包提供的 OpenAL Soft 1.25.2](ci-releases.md#openal-soft-in-the-windows-clients) 在 [`alcOpenDevice`](https://github.com/kcat/openal-soft/blob/1.25.2/alc/alc.cpp#L2770-L2798) 中把 `DirectSound3D`、`DirectSound` 和 `MMSYSTEM` 视为默认设备的别名。它通过软件混音，无需硬件声卡。 |
+| Linux | 对于非系统后端条目，`OpenALProvider::open` 向 OpenAL Soft（`libopenal.so.1`）传入空指针，选择系统原生默认输出（议题 #36）。 |
 
-No additional software retry is needed on these backends: the hardware and software rows
-open the same output, and the initial-apply path already retries software. Missing libraries,
-absent output devices and context failures still report initialization failure; changing
-the provider label cannot supply an absent device.
-EAX detection is optional for the hardware row, so lack of EAX does not refuse it. High
-is valid for every provider: `applyRecord` maps it to engine quality 0 and 32 voices;
-BF2Audio loads samples at 44100 Hz. Only UltraHigh requires creative and is downgraded
-to High on other providers. High is never downgraded.
+这些后端的硬件和软件选项会打开同一输出设备，首次应用设置的流程也已包含软件重试，
+因此无需再添加软件重试。如果缺少库、没有输出设备或创建上下文失败，初始化仍会报错。
+仅切换后端名称无法补上缺失的设备。
 
-`Code/Tests/audio_settings_runtime.cpp` checks the memory guard, exact saved lines,
-existing software/Low/Medium settings, and High on every provider through the real
-settings owner and typed sound observers. It also checks an initial hardware-open failure
-followed by a successful software retry, retaining High and the wrapper's original result.
-Run its `.cmd` runner on Windows x86, or
-`sh Code/Tests/audio_settings_runtime.sh <build-directory>` on macOS x86_64.
-This fixture opens no audio device.
+硬件后端可选用 EAX，缺少 EAX 时仍可启用。所有后端均可使用 High。
+`applyRecord` 将其映射为引擎音质 0 和 32 个发声通道，BF2Audio 以 44100 Hz 加载采样。
+只有 UltraHigh 要求使用 creative 后端，在其他后端上会降为 High。High 不会继续降级。
 
-## Client menu fonts
+`Code/Tests/audio_settings_runtime.cpp` 通过实际的设置管理对象和带类型的音频观察器，
+检查内存门槛、保存的逐行内容、已有的 Software/Low/Medium 配置及所有后端的 High 音质。
+它还检查首次打开硬件后端失败、随后重试软件后端成功的流程，确认 High 音质和包装函数
+最初的返回结果都得到保留。在 Windows x86 上使用配套的 `.cmd` 脚本，
+在 macOS x86_64 上运行 `sh Code/Tests/audio_settings_runtime.sh <build-directory>`。
+该测试夹具不会打开音频设备。
 
-The main, pause and between-rounds Flash menus use a centered 4:3 viewport.
-The menu renderer clears unused pixels to black, and the player translates pointer
-coordinates into the same rectangle. The selected display mode still supplies
-the full backbuffer for the game world and its HUD.
-At a font scale other than 1 (any menu width but 800 and 1024, such as 1066 on a
-1280x800 panel), RendDX9 keeps the shipped glyph layout and line measurement but puts
-each glyph quad on a whole pixel. Inside a word, equal font-unit steps get equal pixel
-steps, and the word stays centred on its shipped extent. Retail scales the font-unit
-positions to fractional pixels, so the gaps between letters vary
-(`GeomMisc/FontSystem/GlyphPixelSnap.h`).
-See [issue #45](https://github.com/kr4uzi/OpenBF2/issues/45).
+<a id="client-menu-fonts"></a>
 
-The rebuilt clients automatically draw menu text at the output resolution. When a
-bitmap font is enlarged, RendDX9 matches its shipped atlas against glyph outlines
-from the loaded SWF movies. A match supplies a higher-resolution texture with the
-original glyph positions, advances and kerning. Unmatched fonts and glyphs retain
-their bitmap appearance. The spawn and commander HUD font pages use the same matcher.
-SwiffPlayer and RendDX9 exchange outlines through the engine's named singleton
-registry, which also works when Windows loads the two plugins as separate DLLs.
-SWF curve precision follows the ratio of output pixels to movie pixels.
-A menu font whose best fit is weak (error above 0.05) is fitted again when another movie
-loads, and a better fit replaces its texture. Which typefaces are available depends on the
-order the movies load in: through the main menu, `DynamicText_13` first fitted TradeGothic
-(error 0.096). A start straight into the loading screen fits Helvetica Condensed Bold
-(error 0.011).
-See [issue #42](https://github.com/kr4uzi/OpenBF2/issues/42).
+## 客户端菜单字体
 
-## Client display modes and HiDPI UI
+主菜单、暂停菜单和回合间的 Flash 菜单使用居中的 4:3 视口。
+菜单渲染器用黑色填充未使用的像素，播放器把指针坐标映射到同一个矩形内。
+游戏世界和 HUD 仍使用所选显示模式的完整后缓冲区。
 
-`[CHOSEN, not recovered]` policy shared by the rebuilt clients
-(`RendMisc/DisplayModePolicy.h`, `Menu/MenuViewport.h`):
+菜单宽度既非 800 也非 1024 时，字体缩放比例不为 1。例如在 1280x800 面板上，
+菜单宽度为 1066。此时 RendDX9 保留原版字形布局和行宽测量方式，
+将每个字形四边形对齐到整数像素。单词内相等的字体单位间距对应相等的像素间距，
+整个单词仍在原版占用范围内居中。原版将字体单位位置缩放到分数像素，导致字母间距不均
+（`GeomMisc/FontSystem/GlyphPixelSnap.h`）。详见[议题 #45](https://github.com/kr4uzi/OpenBF2/issues/45)。
 
-- A new profile's resolution uses the preferred mode, the same rule on every
-  platform: the largest listed mode that fits the desktop. Windows and Linux list
-  pixel sizes; macOS lists GUI-usable logical point sizes, capped at the largest
-  HiDPI logical size when present. New Apple-silicon profiles therefore find and
-  select their desktop point size (1470x956 on an M2 at that desktop setting),
-  instead of its 2940x1912 backing size. When none fits, the rule selects a listed
-  whole multiple of the desktop, otherwise the smallest larger mode. On macOS and Linux a
-  fullscreen start without `+szx/+szy`, and the engine's own default sizes (the
-  presets' 800x600 and 1024x768, the empty profile's 800x600@60Hz), take the same
-  mode when the display does not list them. Windowed starts and explicit
-  `+szx/+szy` keep their size.
-- Any other profile resolution the display does not list runs as the closest listed
-  mode ([issue #4](https://github.com/kr4uzi/OpenBF2/issues/4)); `Video.con` keeps
-  the stored value until a resolution is set again.
-- Every successful device reset logs the back-buffer size, mode, refresh rate,
-  fullscreen, vsync and multisampling.
-- From 1350 lines the console is drawn at a whole-number scale, the back-buffer
-  height over 900 rounded (1600 and 1800 lines: 2, 2250: 3), with its bitmap font
-  as point-sampled blocks. It shows as many lines, at most the shipped 20, as cover
-  the share of the screen retail's console has at 1440x900 (1600 lines: 18 lines).
-  Below 1350 lines it is the shipped console.
-- macOS: the menu's `.ani` cursors are enlarged by `MenuViewport::bitmapScale`, the
-  4:3 menu viewport's height over 600 rounded down (1 below 1200 lines, 2 at 1600
-  and 1664, 3 at 1912), so they look no larger against the UI than in the 800x600
-  menu. On screen a cursor pixel covers that many back-buffer pixels, kept between
-  0.5 and 4 points per cursor pixel (`Platform/macOS/CursorScale.h`): 1.125 points
-  for 2560x1600 full screen on a 1440x900-point desktop.
-- macOS: Core Animation enlarges the drawable with nearest-neighbour filtering only
-  at a whole-number factor (linear otherwise, so 800x600 or 1650x1050 full screen on
-  a Retina panel is not jagged).
+重建客户端会自动按输出分辨率绘制菜单文本。放大位图字体时，RendDX9 将原版图集与
+已加载 SWF 影片中的字形轮廓匹配。匹配成功后会生成更高分辨率的纹理，
+同时保留原有的字形位置、步进宽度和字偶距。未匹配的字体与字形保持原有的位图外观。
+出生和指挥官 HUD 的字体页也使用同一匹配器。SwiffPlayer 和 RendDX9
+通过引擎的具名单例注册表交换轮廓。Windows 将两个插件作为独立的 DLL 加载时，
+这一机制同样有效。SWF 曲线精度取决于输出像素与影片像素的比例。
 
-## Client menu mouse queue
+如果菜单字体的最佳匹配仍较差（误差大于 0.05），加载下一部影片时会重新匹配。
+若结果更好，就替换该字体的纹理。可用字体取决于影片加载顺序。
+经主菜单进入时，`DynamicText_13` 最初匹配到 TradeGothic（误差 0.096）。
+直接进入加载画面时，匹配到 Helvetica Condensed Bold（误差 0.011）。
+详见[议题 #42](https://github.com/kr4uzi/OpenBF2/issues/42)。
 
-`[CHOSEN, not recovered]`: `SwiffPlayer::update` hands the movie one queued mouse sample
-per frame, as recovered, after dropping queued samples that the next one repeats
-(`External/gameswf/SwiffPlayer/QueuedMouse.h`). The loading and end-of-round screen
-(`BetweenRoundsLogic`) queues the pointer state once per 30 Hz input tick, so below 30
-frames a second each frame queues the same state more than once. Without the rule the
-queue grows on every frame and the movie falls behind the pointer: at 17 frames a second
-a click on JOIN GAME a minute after the level loaded takes most of a minute to reach
-the button. The movie still receives every distinct pointer state and button change, in
-order and one per frame. A frame that holds one input tick at most, the normal case
-above 30 frames a second, queues nothing the rule would drop.
-`bf2_swiff_queued_mouse_check` models both rates. A press and its release that arrive
-within one frame are still not seen by that screen, as recovered.
+<a id="client-display-modes-and-hidpi-ui"></a>
 
-## Anti-aliasing change without a restart
+## 客户端显示模式与 HiDPI 界面
 
-`[CHOSEN, not recovered]`, issue #60 (https://github.com/kr4uzi/OpenBF2/issues/60):
-retail reports "restart needed" for every anti-aliasing change (`VideoSettings::needsRestart`),
-and `VideoSettings::applyToOptions` pushes the level only while the settings repository's
-`GSLoadLevel` is empty, so after a match the edit is dropped by the read-back. Here both
-follow one rule (`RendMisc/AntialiasingPolicy.h`): while no game is loaded, Apply pushes
-the level and no restart is announced; while a game is loaded nothing is pushed and the
-restart notice stays. The renderer switches the level the way every start does
-(`videoOptionsChangeResolution`: device reset, multisample probes, define rebuild). Two
-renderer changes keep nothing stale: the probe's force and disable bytes, which only ever
-became set, are cleared before the probe re-derives them, and a switch that changes the
-`HASALPHA2MASK` define marks the effects for the reload the next level load runs
-(`dirty116`..`dirty118`, as a texture-filtering change does). Other multisample users
-(terrain, vegetation, post-production, render targets) read the state at draw time or are
-rebuilt by the device reset. `bf2_antialiasing_policy_check` covers the rule; the
-renderer side is verified by reading only.
+重建客户端共用以下 `[CHOSEN, not recovered]` 策略，
+实现位于 `RendMisc/DisplayModePolicy.h` 和 `Menu/MenuViewport.h`。
 
-## Client menu disconnect
+- **新建配置的分辨率**。所有平台都优先选择显示模式列表中不超过桌面尺寸的最大模式。
+  Windows 和 Linux 列出像素尺寸。macOS 列出图形界面可用的逻辑点尺寸，
+  若存在 HiDPI 模式，上限为最大的 HiDPI 逻辑尺寸。因此在 Apple 芯片的机器上，
+  新建配置能选到桌面的逻辑点尺寸。例如 M2 桌面设置为 1470x956 时，
+  选用 1470x956，而非对应的 2940x1912 物理像素尺寸。
+  若没有适合桌面的模式，优先选择列表中为桌面尺寸整数倍的模式，
+  否则选择大于桌面的最小模式。在 macOS 和 Linux 上，未指定 `+szx/+szy` 的全屏启动，
+  以及显示器未列出的引擎默认尺寸（预设的 800x600、1024x768 和空配置的 800x600@60Hz），
+  均按同一规则选取模式。窗口模式启动或显式给出 `+szx/+szy` 时保留指定尺寸。
+- **其他配置的分辨率**。若显示器未列出配置中的分辨率，运行时采用列表中最接近的模式
+  （见[议题 #4](https://github.com/kr4uzi/OpenBF2/issues/4)）。
+  在用户重新设置分辨率之前，`Video.con` 保留原有值。
+- **设备重置**。每次成功重置设备后，日志都会记录后缓冲区大小、显示模式、刷新率、
+  全屏状态、垂直同步和多重采样设置。
+- **控制台**。从 1350 行像素起，控制台按整数倍绘制。缩放倍数为后缓冲区高度除以 900
+  后四舍五入的结果，1600 和 1800 行为 2 倍，2250 行为 3 倍。位图字体采用点采样绘制成像素块。
+  显示行数按原版控制台在 1440x900 下所占的屏幕比例确定，最多保留原版的 20 行。
+  例如，屏幕高度为 1600 像素时显示 18 行。低于 1350 行像素时沿用原版控制台。
+- **macOS 菜单光标**。`.ani` 光标按 `MenuViewport::bitmapScale` 放大，
+  缩放倍数取 4:3 菜单视口高度除以 600 后的向下取整值，最低为 1。
+  高度低于 1200 行时为 1 倍，1600 和 1664 行时为 2 倍，1912 行时为 3 倍。
+  这样，光标相对于界面的大小不会超过 800x600 菜单中的比例。
+  屏幕上每个光标像素覆盖相应倍数的后缓冲区像素，并限制在 0.5 至 4 个逻辑点之间
+  （`Platform/macOS/CursorScale.h`）。例如，在 1440x900 点的桌面上以 2560x1600 全屏显示时，
+  每个光标像素占 1.125 点。
+- **macOS 画面缩放**。Core Animation 仅在整数倍放大绘图表面时使用最近邻过滤，
+  其余情况使用线性过滤，避免在 Retina 面板上以 800x600 或 1650x1050 全屏显示时出现锯齿。
 
-The stock `mainMenu.swf` disconnect page queues `dice.bf2.Logic.disconnectGame`
-through its UpdateManager, then polls `Logic.isGameRunning` while displaying the
-disconnect modal. A missing native callback leaves the game running and the page
-waiting indefinitely. `SwiffPlayer.cpp` registers the callback in the rebuilt plugin.
-It requests shutdown on the player's host while the separately looked-up registry
-host owns the busy cursor. The registry host may be absent; the player and its host
-are required. Arguments are ignored and the ActionScript result is left untouched.
+<a id="client-menu-mouse-queue"></a>
 
-This bridge follows the original x86 BF2 1.50 `SwiffPlayer.dll` (MD5
-`b4ef39939007a555f23829824c021e35`): registration at `0x1004DFC3` binds the
-callback at `0x1004CB10`; `0x10013520` establishes the cursor/busy scope. The callback
-invokes host slot `+0xB4`. In BF2.exe, `SwiffHost::requestShutdownGame` at `0x491860`
-queues event 17, and `BF2Engine::renderMenu` at `0x40BD10` consumes it through
-`shutdownGame(false)`. `SwiffHost::isGameRunning` at `0x486C90` reports whether
-the global game still exists. The movie clears its modal after that becomes false.
-The movie library is client-only; there is no dedicated-server ELF counterpart to
-this callback. No host layout, event ID, or network protocol changes are needed.
+## 客户端菜单鼠标队列
 
-`Code/Tests/swiff_disconnect_runtime.cmd` resolves the registered ActionScript
-member instead of calling `SwiffHost::requestShutdownGame` directly. It takes a
-fresh native plugin object directory and an isolated test output directory. The optional
-`native` argument remains accepted. Distinct registry and player hosts expose
-incorrect cursor ownership; the callback must preserve call order and the
-caller's result even when the host returns false. This boundary check does
-not establish joined-client teardown or reconnect stability. The existing
-`swiff-native-as-host`, `swiff-host-bodies`, and `RW-88` frontiers outside this
-callback remain subject to their existing recovery and validation requirements.
+`[CHOSEN, not recovered]` `SwiffPlayer::update` 会先丢弃队列中与下一次采样相同的鼠标采样，
+然后沿用已还原的逻辑，每帧向影片传递一个排队的采样
+（`External/gameswf/SwiffPlayer/QueuedMouse.h`）。
+加载画面和回合结束画面（`BetweenRoundsLogic`）按 30 Hz 的输入节拍将指针状态送入队列。
+当帧率低于每秒 30 帧时，同一帧可能重复加入相同状态。
+若不去重，队列会逐帧增长，影片中的指针也会逐渐落后于实际操作。
+例如在每秒 17 帧时，关卡加载完一分钟后点击 JOIN GAME，按钮要等将近一分钟才会收到点击。
+影片仍按原顺序每帧接收一个采样，所有不同的指针状态和按键变化都会保留。
+每帧最多一个输入节拍时，队列中没有可丢弃的采样。每秒超过 30 帧时通常如此。
+`bf2_swiff_queued_mouse_check` 模拟这两种速率。
+若在同一帧内按下并松开鼠标按钮，该画面仍感知不到这次操作，与还原行为一致。
 
-## End-of-round and load-game menus
+<a id="anti-aliasing-change-without-a-restart"></a>
 
-`EndOfRoundLogic` (class ID 121015) and `LoadGameLogic` (121038) implement only
-`IMenuLogic`. Their factories follow `BetweenRoundsLogic` and precede
-`LocalProfileManager` in the client module list (BF2.exe 1.50 x86
-`0x430BDA` / `0x430C19`). They are absent from dedicated builds and from the
-client's runtime dedicated class list.
+## 更改抗锯齿无需重启
 
-The retail allocations are 0x44 and 0x38 bytes, with primary tables at
-`0x8A2AF8` and `0x8A2C08`. Both contain the reference count, enabled/frame flags,
-borrowed player/host/renderer/console pointers and the saved control-map name.
-EndOfRoundLogic additionally stores a mouse-button byte and two coordinates.
-Native pointers and STL members follow the rebuilt host ABI; macOS x86_64 sizes
-are 88 and 72 bytes. These native sizes do not validate the retail x86 layout.
+`[CHOSEN, not recovered]`，见议题 #60 (https://github.com/kr4uzi/OpenBF2/issues/60)。
+原版每次更改抗锯齿设置都会提示“需要重启”（“restart needed”，`VideoSettings::needsRestart`）。
+`VideoSettings::applyToOptions` 仅在设置库中的 `GSLoadLevel` 为空时下发抗锯齿级别，
+因此对局结束后再修改，回读设置时就会丢失这次修改。
 
-EndOfRoundLogic loads `EndOfRound.swf`, disables the mouse device and forwards its
-cached pointer state. Its Escape-key input queues menu event 15 while a game exists
-and no host request is pending. `BF2Engine::activateMenu` accepts its class ID
-(`0x4033B0`, selection `0x403426`, creation call `0x40344C`). LoadGameLogic loads
-`loadGame.swf`, activates all input devices, samples unscaled mouse axes multiplied
-by 30 with truncation, and forwards console input when the console is open. Its
-Escape-key input queues event 9 while a game exists. No direct creation caller for
-LoadGameLogic was found in the retail executable; publishing its factory does not
-add a new menu transition.
+这两处现统一遵循 `RendMisc/AntialiasingPolicy.h` 中的规则。
+未加载游戏时，点击“应用”会下发级别，无需提示重启。游戏已加载时不下发级别，保留重启提示。
+渲染器沿用启动时的流程切换级别。`videoOptionsChangeResolution` 会重置设备、
+探测多重采样支持并重建宏定义。
+为避免旧状态残留，渲染器做了两项调整。首先，探测前会清除原本只置位不清零的
+强制启用和禁用标志字节，再重新计算。其次，若切换改变了 `HASALPHA2MASK` 宏定义，
+渲染器会标记相关特效，在下一次加载关卡时重新加载
+（`dirty116`..`dirty118`，与更改纹理过滤时相同）。
+地形、植被、后期处理和渲染目标等其他多重采样使用方会在绘制时读取状态，
+或在设备重置时重建。`bf2_antialiasing_policy_check` 覆盖上述策略，
+渲染器部分仅做过代码审查。
 
-Both logics enable the menu before looking up the movie services, preserve partial
-state when a required service is missing, and disable/unload it during teardown.
-Their resize and window Escape callbacks are shipped empty bodies. Menu input has
-no return value; the engine discards it. The separate `BetweenRoundsLogic` remains
-the loading and between-round screen selected by ModuleGame events 3 and 9
-(`0x410865`); events 7 and 8 do not create either of these classes.
+<a id="client-menu-disconnect"></a>
 
-`Code/Tests/menu_logics_runtime.py <build-directory>` checks the production class
-list, factory lookup, native fields, lifecycle and input paths with headless
-collaborators. It opens no window and initializes no game, content or audio device.
-It also checks that the dedicated executable and dedicated compilations of the two
-source files contain neither class. Movie appearance and live menu transitions
-require separate client validation.
+## 从客户端菜单断开连接
 
-## Object-owned sounds
+原版 `mainMenu.swf` 的断开连接页面通过 UpdateManager 将
+`dice.bf2.Logic.disconnectGame` 加入队列，显示断开连接对话框并轮询
+`Logic.isGameRunning`。如果缺少原生回调，游戏会继续运行，页面将一直等待。
+重建插件在 `SwiffPlayer.cpp` 中注册此回调。
+回调向播放器的宿主请求关闭游戏，另行从注册表查得的宿主负责忙碌光标。
+注册表中的宿主可以缺失，播放器及其宿主则必须存在。回调忽略参数，保留 ActionScript 原有的结果值。
 
-Weapon components request `Fire1P`, `Fire1P_Outdoor`, `Fire3P`, and their other
-samples through `SimpleObjectTemplate::createSoundFromTemplate`. The client factory
-looks up `S_<object-template-name>_<sound-name>` with sound class ID 9986001,
-requires an engine template and a nonempty filename, then passes that template and
-the owning object to `BfSound::createSound`. That facade assigns the sound's owner
-and obstruction evaluator. The same factory serves vehicle, projectile, soldier,
-and ambient object sounds.
+这段桥接逻辑遵循原版 x86 BF2 1.50 `SwiffPlayer.dll`
+（MD5 `b4ef39939007a555f23829824c021e35`）。
+`0x1004DFC3` 处的注册代码绑定 `0x1004CB10` 处的回调，
+`0x10013520` 建立光标和忙碌状态的作用域。回调调用宿主的 `+0xB4` 槽位。
+在 BF2.exe 中，位于 `0x491860` 的 `SwiffHost::requestShutdownGame`
+把事件 17 加入队列，位于 `0x40BD10` 的 `BF2Engine::renderMenu`
+通过 `shutdownGame(false)` 处理此事件。
+位于 `0x486C90` 的 `SwiffHost::isGameRunning` 报告全局游戏对象是否仍存在。
+返回 false 后，影片会关闭对话框。影片库只供客户端使用，专用服务器 ELF 中没有对应的回调。
+无需修改宿主布局、事件 ID 或网络协议。
 
-The original BF2 1.50 x86 BF2.exe client implementation is `0x624A20` (image MD5
-`4c843dcee79388341f72c3a7adb1ace6`); weapon initialization at `0x608920` calls it for
-all eleven weapon sound slots. Its four `impl()` calls and
-two filename reads are preserved, as are the runtime dedicated-mode and missing
-sound-facade guards. The symbolized dedicated ELF implementation at `0x081F2760`
-returns null without looking anything up. The shared source now selects that
-server implementation only for `DEDICATED=1`. Previously, the server body was also
-used in the client, leaving every weapon sound slot empty before firing reached
-the audio engine. This recovery changes no interface layout or sound-file format.
+`Code/Tests/swiff_disconnect_runtime.cmd` 通过解析已注册的 ActionScript 成员调用回调，
+不会直接调用 `SwiffHost::requestShutdownGame`。
+该脚本需要一个新建的原生插件目标文件目录和一个独立的测试输出目录。
+它仍接受可选参数 `native`。测试让注册表和播放器分别使用不同的宿主，
+借此发现光标归属错误。即使宿主返回 false，回调也必须保留调用顺序及调用方的结果值。
+这项边界检查未覆盖已加入对局的客户端退出和重连稳定性。
+回调之外的 `swiff-native-as-host`、`swiff-host-bodies` 和 `RW-88`
+仍须按各自原有的要求还原与验证。
 
-`Code/Tests/weapon_sound_runtime.cmd <isolated-output-directory> client` checks the
-factory guards, owner forwarding, all eleven weapon sound slots, single and
-automatic third-person firing, stopping, and sound release. Run it again with a
-different output directory and `dedicated` to check the server's null factory.
-The fixture copies the selected production bodies verbatim under their real
-headers and compiles the actual weapon sound component; its surrounding observers
-provide no audio device or game world. `BF2_TEST_FACTORY_SOURCE` can select a
-pre-fix source snapshot to verify that the client regression fails before the fix.
+<a id="end-of-round-and-load-game-menus"></a>
 
-Factory and weapon-component checks establish sound creation and playback dispatch;
-they do not establish audible output from a live joined client. Device playback,
-first/third-person mixing, and repeated gameplay still need runtime validation.
-Existing `bfsound-debug-draw` frontiers are outside this factory and remain unchanged.
+## 回合结束与游戏加载菜单
 
-Soldier templates create their `Death`, `Revive`, `Swim`, `Swim_Still`, and
-`Swim_Sprint` sound children through `SoldierTemplate::templateInitialize`
-(BF2.exe `0x5F4830`, ELF `0x081B8C20`) and the static
-`SoldierSound::initTemplates` helper (BF2.exe `0x7E2AD0`, ELF `0x083F2EC0`).
-This runs after the manager assigns the soldier template's name and before its
-`.tweak` file activates and configures those children. Without this hook, stock
-`ObjectTemplate.active S_<soldier>_Death` selects a missing template and the live
-soldier's Death sound lookup returns null. Both images create the children;
-dedicated sound creation still returns null. The death dispatch and first-person
-damage gate remain those of retail (`Soldier::handleMessage`, BF2.exe `0x5A7570`,
-ELF `0x081ACD90`; `SoldierSound::die`, BF2.exe `0x7E2CB0`, ELF `0x083F35E0`).
+`EndOfRoundLogic`（类 ID 121015）和 `LoadGameLogic`（121038）只实现了 `IMenuLogic`。
+这两个类的工厂位于客户端模块列表中，排在 `BetweenRoundsLogic` 之后、
+`LocalProfileManager` 之前（BF2.exe 1.50 x86 `0x430BDA` / `0x430C19`）。
+专用服务器构建和客户端运行时的专用模式类列表均不包含这两个类。
 
-Root vehicle initialization also creates a `GroundContactSound` when the client is
-not in dedicated mode and the template's `groundContactVolume` exceeds float epsilon
-(BF2.exe `0x5FA887..0x5FA93A`, constructor `0x5F4CB0`). Its fixed sound node borrows
-the vehicle; the vehicle owns the carrier and stops/releases its sound before deletion.
-Wheel discovery follows allocation. The existing tick and material-change paths
-(`0x5FBCDB..0x5FBD67`, `0x5F4DD0`, `0x5F4D20`) drive the retained null sound or
-the material-pair sound through the proportional controller. Dedicated images leave
-the carrier null.
+原版分别分配 0x44 和 0x38 字节，主虚函数表地址分别为 `0x8A2AF8` 和 `0x8A2C08`。
+两者都包含引用计数、启用和帧标志、借用的播放器、宿主、渲染器和控制台指针，
+以及保存的控制映射名称。EndOfRoundLogic 还保存一个表示鼠标按键的字节和两个坐标。
+原生指针与 STL 成员采用重建宿主的 ABI，在 macOS x86_64 上的对象大小分别是 88 和 72 字节。
+这些原生大小不能用于验证原版 x86 布局。
 
-## Client material effects
+EndOfRoundLogic 加载 `EndOfRound.swf`，禁用鼠标设备并转发缓存的指针状态。
+游戏存在且没有待处理的宿主请求时，按 Escape 会将菜单事件 15 加入队列。
+`BF2Engine::activateMenu` 接受该类 ID
+（`0x4033B0`，选择位置 `0x403426`，创建调用 `0x40344C`）。
+LoadGameLogic 加载 `loadGame.swf`，激活所有输入设备，
+采样未经缩放的鼠标轴值，乘以 30 后截断，并在控制台打开时转发控制台输入。
+游戏存在时，按 Escape 会将事件 9 加入队列。
+原版可执行文件中未发现直接创建 LoadGameLogic 的调用方，
+发布它的工厂不会增加新的菜单切换路径。
 
-`Soldier::triggerFootStepEffect` follows BF2.exe `0x5A7A50..0x5A7C08`: standing
-soldiers with an occupant outside first-person view create the material-pair effect
-within the camera distance limit (20 units by default). The transform includes the
-configured vertical offset and velocity lead; effect bundles receive a collision plane
-before transform assignment, initialization and message 0. Dedicated images retain
-the empty body. `EffectBundleTemplate::preCache` also warms child mesh-particle
-geometries after the base call on its first client precache (`0x642250`).
+两种菜单逻辑都会先启用菜单，再查找影片服务。缺少所需服务时保留部分状态，
+销毁时禁用并卸载菜单。原版的尺寸调整回调和窗口 Escape 键回调均为空函数。
+菜单输入没有返回值，引擎也不使用调用结果。
+ModuleGame 事件 3 和 9 仍选用独立的 `BetweenRoundsLogic`
+作为加载和回合间画面（`0x410865`）。事件 7 和 8 均不会创建上述两个类。
 
-Aircraft downwash remains missing: `AirDraftEffectBundleTemplate` is reconstructed,
-but its client runtime `AirDraftEffectBundle` is absent. The retail factory at
-`0x646880` constructs a 0x1D0-byte x86 object through `0x646400`; its runtime
-layout, virtual overrides and material/effect/sound ownership must be recovered
-together before enabling this factory. The current dedicated null factory does
-not establish client downwash support.
+`Code/Tests/menu_logics_runtime.py <build-directory>` 通过无界面的协作对象，
+检查正式代码的类列表、工厂查找、原生字段、生命周期和输入流程。
+它不打开窗口，也不初始化游戏、内容或音频设备。它还检查专用服务器可执行文件，
+以及这两个源文件按专用服务器模式编译出的目标文件，确认都不含这两个类。
+影片显示效果和实际菜单切换仍须在客户端中单独验证。
 
-## Content and the console
+<a id="object-owned-sounds"></a>
 
-Aircraft downwash is created by the client `AirDraftEffectBundleTemplate` factory;
-dedicated factories return null. Its runtime selects material-cell effects and
-sound using the aircraft engine and a downward object/terrain query. See the
-[air-draft recovery contract](recovery-notes/Game/air-draft-effect-bundle.md)
-for the client vtable, lifecycle, stock aircraft references and validation limits.
+## 由对象管理的音效
 
-`.con` files are executable engine configuration. The console binds command names such as
-`ObjectTemplate.*`, `Object.*`, and `sv.*` to typed engine operations. Templates describe
-shared object definitions; instantiated world objects carry live state. Registration and
-load order determine which names and resources a script can use.
+武器组件通过 `SimpleObjectTemplate::createSoundFromTemplate` 请求
+`Fire1P`、`Fire1P_Outdoor`、`Fire3P` 和其他音效采样。
+客户端工厂以声音类 ID 9986001 查找 `S_<object-template-name>_<sound-name>`。
+找到引擎模板且文件名非空后，工厂把该模板和所属对象传给 `BfSound::createSound`。
+该接口会指定声音的所有者和遮挡评估器。载具、投射物、士兵和环境对象的音效也使用同一工厂。
 
-`FileManager` resolves loose paths and mounted archives. The working directory, mod path,
-archive order, and level directory all affect lookup. Diagnose a missing command or resource
-at its registration or loading boundary before adding fallback behavior. Python game modes
-use the embedded interpreter and native bindings; a fixture that bypasses those scripts
-does not validate production content loading.
+原版 BF2 1.50 x86 客户端的实现位于 BF2.exe `0x624A20`
+（文件 MD5 `4c843dcee79388341f72c3a7adb1ace6`）。
+`0x608920` 处的武器初始化代码对全部 11 个武器音效槽位调用该实现。
+重建代码保留了其中四次 `impl()` 调用、两次文件名读取，以及对运行时专用模式和声音接口缺失的检查。
+带符号的专用服务器 ELF 在 `0x081F2760` 直接返回空指针，不执行任何查找。
+共享源码现在只在 `DEDICATED=1` 时选择该服务器实现。
+此前客户端也使用了服务器实现，导致开火逻辑进入音频引擎前，所有武器音效槽位就已为空。
+本次还原未改变接口布局或声音文件格式。
 
-The following inspection and administration commands are registered in both client and
-dedicated images. Game-logic commands require a live game logic; message commands also
-require its voice-message owner. Player edits require an active player.
+`Code/Tests/weapon_sound_runtime.cmd <isolated-output-directory> client`
+检查工厂的前置条件、所有者转发、全部 11 个武器音效槽位、第三人称单发和连发音效、
+停止播放及声音释放。换用其他输出目录和 `dedicated` 参数再次运行，
+即可检查服务器工厂是否返回空指针。
+测试夹具在真实头文件下原样复制所选正式函数体，并编译实际的武器音效组件。
+外围观察器不提供音频设备和游戏世界。可通过 `BF2_TEST_FACTORY_SOURCE` 选择修复前的源码版本，
+确认客户端回归检查在修复前会失败。
 
-| Commands | Arguments and result |
+工厂和武器组件检查覆盖了声音创建与播放请求分派。
+实际加入对局的客户端能否发出可听见的声音，还需验证设备播放、第一和第三人称混音以及多次对局。
+已有的 `bfsound-debug-draw` 待还原边界位于该工厂之外，保持不变。
+
+士兵模板通过 `SoldierTemplate::templateInitialize`
+（BF2.exe `0x5F4830`，ELF `0x081B8C20`）
+和静态辅助函数 `SoldierSound::initTemplates`
+（BF2.exe `0x7E2AD0`，ELF `0x083F2EC0`），
+创建 `Death`、`Revive`、`Swim`、`Swim_Still` 和 `Swim_Sprint` 音效子模板。
+这一步在管理器为士兵模板命名后、`.tweak` 文件激活并配置子模板之前执行。
+缺少这一步时，原版 `ObjectTemplate.active S_<soldier>_Death` 会选中一个不存在的模板，
+运行中士兵的 Death 声音查找就会返回空指针。
+客户端和专用服务器都会创建这些子模板，专用服务器创建声音时仍返回空指针。
+死亡消息分派和第一人称伤害判断沿用原版逻辑
+（`Soldier::handleMessage`，BF2.exe `0x5A7570`、ELF `0x081ACD90`，
+以及 `SoldierSound::die`，BF2.exe `0x7E2CB0`、ELF `0x083F35E0`）。
+
+当客户端不处于专用服务器模式，且模板的 `groundContactVolume` 大于单精度浮点数的
+机器精度时，根载具初始化还会创建 `GroundContactSound`
+（BF2.exe `0x5FA887..0x5FA93A`，构造函数 `0x5F4CB0`）。
+其固定声音节点借用载具。载具拥有声音载体，并在删除载体前停止和释放声音。
+分配完成后才查找车轮。现有的逐步更新和材质变更流程
+（`0x5FBCDB..0x5FBD67`、`0x5F4DD0`、`0x5F4D20`）
+通过比例控制器驱动保留的空声音或材质对音效。专用服务器中的载体保持为空。
+
+<a id="client-material-effects"></a>
+
+## 客户端材质特效
+
+`Soldier::triggerFootStepEffect` 遵循 BF2.exe `0x5A7A50..0x5A7C08` 的逻辑。
+当站立的士兵有操控者、处于非第一人称视角且在相机距离限制内时（默认 20 个单位），
+就会创建材质对特效。变换包含配置的垂直偏移和根据速度计算的提前量。
+特效组合对象先接收碰撞平面，然后才设置变换、初始化并接收消息 0。
+专用服务器保留空函数体。客户端首次预缓存时，`EffectBundleTemplate::preCache`
+还会在调用基类实现后预加载子级网格粒子的几何资源（`0x642250`）。
+
+早期仅还原了飞行器下洗气流特效模板 `AirDraftEffectBundleTemplate`。
+原版客户端的工厂位于 `0x646880`，通过 `0x646400` 构造大小为 0x1D0 字节的 x86 对象。
+重建客户端现已实现运行时对象 `AirDraftEffectBundle`。其布局、虚函数重写和材质、特效、声音的所有权
+见[下洗气流特效还原约定](recovery-notes/Game/air-draft-effect-bundle.md)。
+
+<a id="content-and-the-console"></a>
+
+## 游戏内容与控制台
+
+客户端通过 `AirDraftEffectBundleTemplate` 工厂创建飞行器下洗气流特效，
+专用服务器工厂返回空指针。运行时根据飞行器引擎状态和向下方对象、地形发起的查询，
+选择材质单元对应的特效和声音。客户端虚函数表、生命周期、原版飞行器引用和验证范围
+见[下洗气流特效还原约定](recovery-notes/Game/air-draft-effect-bundle.md)。
+
+`.con` 文件是引擎可执行的配置。控制台将 `ObjectTemplate.*`、`Object.*` 和 `sv.*`
+等命令名绑定到带类型的引擎操作。模板描述对象共享的定义，游戏世界中的对象实例保存运行时状态。
+注册顺序和加载顺序共同决定脚本可用的名称和资源。
+
+`FileManager` 负责解析散装文件路径和已挂载归档。
+工作目录、模组路径、归档顺序和关卡目录都会影响查找。
+遇到命令或资源缺失时，先从注册或加载环节排查原因，再考虑添加备用处理。
+Python 游戏模式使用嵌入式解释器和原生绑定。绕开这些脚本的测试夹具无法验证正式内容加载流程。
+
+下面的查询和管理命令已在客户端与专用服务器中注册。
+游戏逻辑命令要求存在活动的游戏逻辑对象。消息命令还要求该对象持有语音消息管理对象。
+修改玩家信息时，目标玩家必须处于活动状态。
+
+| 命令 | 参数与结果 |
 | --- | --- |
-| `pythonHost.sendCommand` | One command string and up to eight optional strings; dispatches Python event `ConsoleSendCommand` (33) as `(command, argsTuple)`. Omissions are empty strings; only trailing empty arguments are trimmed. Access level 2; returns Boolean true even when no handler runs. |
-| `squadManager.changeSquadName` | Squad name and Boolean; returns void. Renames the local human player's squad; an absent local player or squad manager does nothing. The Boolean is accepted but ignored; the manager receives false. A refused rename posts HUD event 15. Access level 2, category 0; requires the global game and a live player manager. |
-| `squadManager.listSquadMembers` | Team and squad integers; returns members in player-manager order as `id:<id> <name>` lines, each ending in a newline. Access level 2, category 0; requires the global game and a live player manager. |
-| `squadManager.listSquads` | Team integer; returns existing squad IDs 0 through 7 as `id:<id> <name> is private.` or `id:<id> <name> is public.` lines, each ending in a newline. An absent squad manager returns an empty string. Access level 2, category 0; requires the global game. |
-| `gameLogic.getTeamLanguage`, `gameLogic.getTeamName` | Team number; returns the configured string. |
-| `gameLogic.defaultLevel` | No argument reads the name; one string sets it. |
-| `gameLogic.setKit` | Team, kit type, kit template, soldier template. Types accept `KTMedic`, `Medic`, or `5` (the seven stock types); unknown tokens select the no-kit sentinel 13. |
-| `gameLogic.teleportTo` | Slash-separated position; moves the local human player's controlled vehicle and resets its cached physics node when present. Requires `GSIsServer` and live game logic. |
-| `gameLogic.teleportCameraTo` | Slash-separated position; moves the local human player's current camera object. Requires `GSIsServer` and live game logic. |
-| `gameLogic.getNumberOfTickets` | Unsigned team number; returns current tickets for team 1 or 2, or zero for another team. Requires `GSIsServer` and live game logic. |
-| `gameLogic.messages.playRadioMessage` | Team, message name, voice name, filter name; returns the message result integer. |
-| `gameLogic.messages.playHelpMessage` | Help key; returns the message result integer. |
-| `player.pickup` | Item template name; adds it to the controlled soldier on a server. |
-| `player.moveTo` | Slash-separated position; moves the root vehicle on a server, or returns a refusal string. |
-| `Player.create` | Player class name and player name; creates with automatic ID `-1`, returning the player pointer. |
-| `Object.template` | Read-only template pointer of the active object. |
-| `ObjectTemplate.writeBinary`, `ObjectTemplate.readBinary` | One filename; accepted no-ops, as in the shipped game. |
-| `kitTemplate.getType` | No arguments; returns the active AI kit's `KTSpecops` through `KTExtended6` token. Out-of-range values print no token. |
-| `reservedSlots.configFile`, `reservedSlots.load`, `reservedSlots.save` | Read/set the filename, load its console script, or save the current list; load/save return Boolean results. |
-| `reservedSlots.addNick`, `reservedSlots.removeNick`, `reservedSlots.clear`, `reservedSlots.list` | Add/remove one nickname, clear, or return newline-separated nicknames. Administrator access level 1. |
-| `sv.maxConnectionType` | No argument reads the connection-class name; one name sets the ceiling. Names are case-sensitive: `CTConnecting`, `CTModem28Kbps`, `CTModem56Kbps`, `CTCable128Kbps`, `CTCable256Kbps`, `CTLanT1` (values 0 through 5). Unknown names, including numeric tokens, select 6 and print `CTNumTypes`. Administrator access level 1. |
+| `pythonHost.sendCommand` | 一个命令字符串和最多八个可选字符串。以 `(command, argsTuple)` 的形式分派 Python 事件 `ConsoleSendCommand`（33）。省略的参数为空字符串，只移除末尾的空参数。访问级别 2，即使没有执行任何处理函数也返回布尔值 true。 |
+| `squadManager.changeSquadName` | 参数为小队名和布尔值，返回 void。重命名本地真人玩家所在小队。缺少本地玩家或小队管理器时不做操作。接口接受但忽略布尔参数，传给管理器的值始终为 false。若重命名遭拒，发送 HUD 事件 15。访问级别 2，类别 0，要求存在全局游戏对象和活动的玩家管理器。 |
+| `squadManager.listSquadMembers` | 阵营和小队编号均为整数。按玩家管理器中的顺序逐行返回成员，格式为 `id:<id> <name>`，每行末尾都有换行符。访问级别 2，类别 0，要求存在全局游戏对象和活动的玩家管理器。 |
+| `squadManager.listSquads` | 参数为整数阵营编号。列出 ID 0 至 7 中实际存在的小队，输出格式为 `id:<id> <name> is private.` 或 `id:<id> <name> is public.`，每行末尾都有换行符。缺少小队管理器时返回空字符串。访问级别 2，类别 0，要求存在全局游戏对象。 |
+| `gameLogic.getTeamLanguage`、`gameLogic.getTeamName` | 输入阵营编号，返回配置的字符串。 |
+| `gameLogic.defaultLevel` | 无参数时读取名称，提供一个字符串时设置名称。 |
+| `gameLogic.setKit` | 参数依次为阵营、套件类型、套件模板和士兵模板。原版七种套件类型均可用完整名称、简称或数字表示，如 `KTMedic`、`Medic` 或 `5`。未知标识会选中表示无套件的哨兵值 13。 |
+| `gameLogic.teleportTo` | 位置坐标用斜杠分隔。移动本地真人玩家控制的载具，若有缓存的物理节点则重置该节点。要求 `GSIsServer` 为真且游戏逻辑处于活动状态。 |
+| `gameLogic.teleportCameraTo` | 位置坐标用斜杠分隔。移动本地真人玩家当前的相机对象。要求 `GSIsServer` 为真且游戏逻辑处于活动状态。 |
+| `gameLogic.getNumberOfTickets` | 参数为无符号阵营编号。阵营 1 或 2 返回当前兵力值，其他阵营返回零。要求 `GSIsServer` 为真且游戏逻辑处于活动状态。 |
+| `gameLogic.messages.playRadioMessage` | 参数依次为阵营、消息名、语音名和过滤器名，返回整数消息结果。 |
+| `gameLogic.messages.playHelpMessage` | 输入帮助键名，返回整数消息结果。 |
+| `player.pickup` | 输入物品模板名，在服务器上将物品添加给受控士兵。 |
+| `player.moveTo` | 位置坐标用斜杠分隔。在服务器上移动根载具，若遭拒则返回说明字符串。 |
+| `Player.create` | 输入玩家类名和玩家名，以 `-1` 请求自动分配 ID，返回玩家指针。 |
+| `Object.template` | 当前活动对象的只读模板指针。 |
+| `ObjectTemplate.writeBinary`、`ObjectTemplate.readBinary` | 接受一个文件名，不执行操作，与原版一致。 |
+| `kitTemplate.getType` | 无参数。返回当前活动 AI 套件的类型标识，范围从 `KTSpecops` 到 `KTExtended6`。超出范围时不输出标识。 |
+| `reservedSlots.configFile`、`reservedSlots.load`、`reservedSlots.save` | 分别用于读写文件名、加载对应的控制台脚本或保存当前列表。加载和保存返回布尔值。 |
+| `reservedSlots.addNick`、`reservedSlots.removeNick`、`reservedSlots.clear`、`reservedSlots.list` | 分别用于添加或移除一个昵称、清空列表或返回用换行符分隔的昵称。管理员访问级别 1。 |
+| `sv.maxConnectionType` | 无参数时读取连接等级名称，传入一个名称时设置等级上限。名称区分大小写，`CTConnecting`、`CTModem28Kbps`、`CTModem56Kbps`、`CTCable128Kbps`、`CTCable256Kbps` 和 `CTLanT1` 依次对应值 0 至 5。未知名称和数字标识均选中值 6，输出 `CTNumTypes`。管理员访问级别 1。 |
 
-For example, `sv.maxConnectionType CTCable256Kbps` in `serversettings.con` sets the
-ceiling to class 4. Query `sv.maxConnectionType` to read the name back. Teleport commands
-need a local human player; a headless server normally has none, so they leave the world
-unchanged there. Camera teleport uses the current camera, including a vehicle camera.
+例如，在 `serversettings.con` 中写入 `sv.maxConnectionType CTCable256Kbps`
+将等级上限设为 4。执行 `sv.maxConnectionType` 可回读名称。
+传送命令需要本地真人玩家。无界面服务器通常没有本地真人玩家，此时命令不会改变游戏世界。
+相机传送使用当前相机，也适用于载具相机。
 
-`pythonHost.sendCommand` requires the host pointer and an already running interpreter.
-The host's normal initialization and round-state gates still decide which handlers run;
-its Boolean reply does not report whether a Python command succeeded. The stock
-`bf2.stats.fragalyzer_log` handler accepts `pythonHost.sendCommand falog 1` to enable
-Fragalyzer logging for the current round, or `falog 0` to disable it. With that handler
-initialized and the round playing, the Python output reports the logging state and
-announces its chosen log filename when enabling.
+`pythonHost.sendCommand` 需要宿主指针和已运行的解释器。
+宿主的正常初始化条件和回合状态仍决定哪些处理函数会执行。
+返回的布尔值不反映 Python 命令是否成功。原版 `bf2.stats.fragalyzer_log`
+处理函数接受 `pythonHost.sendCommand falog 1`，用于启用本回合的 Fragalyzer 日志，
+也可用 `falog 0` 关闭日志。当该处理函数已初始化且回合正在进行时，
+Python 输出会报告日志状态，启用时还会给出所选的日志文件名。
 
-Reserved nicknames load during `GameServer::init` from
-`<GSModDirectory>/settings/reservedSlots.con` (normally `mods/bf2/settings/reservedSlots.con`),
-resolved by the virtual filesystem. `+rsconfig <file>` overrides that filename. Each file
-line uses `reservedSlots.addNick "Nickname"`; `reservedSlots.save` writes that same syntax.
-After initialization, an administrator can read `reservedSlots.configFile` and
-`reservedSlots.list` to verify the selected file and loaded names. Loading merges with the
-current list; clear it explicitly before reloading if replacement is intended. Addition and
-reservation checks strip everything through the first space as a clan prefix; removal uses
-the stored spelling exactly. Matching and duplicate suppression are case-sensitive.
+`GameServer::init` 期间，服务器通过虚拟文件系统从
+`<GSModDirectory>/settings/reservedSlots.con`（通常为 `mods/bf2/settings/reservedSlots.con`）
+加载预留席位的昵称。`+rsconfig <file>` 可以覆盖该文件名。
+每行采用 `reservedSlots.addNick "Nickname"` 语法，`reservedSlots.save` 也按同一格式写入。
+初始化后，管理员可通过 `reservedSlots.configFile` 和 `reservedSlots.list`
+核对选定的文件与已加载的昵称。加载会与现有列表合并，如需替换，应先明确清空再重新加载。
+添加昵称和检查预留资格时，会把开头到第一个空格为止的内容作为战队前缀去掉。
+移除昵称时则必须与已保存的拼写完全一致。匹配和去重都区分大小写。
 
-The shared console catalogue includes these settings and inspection commands in both game images:
+客户端与专用服务器共用的控制台命令表还提供下列设置和查询命令。
 
-| Object | Commands and properties |
+| 对象 | 命令和属性 |
 | --- | --- |
-| `Console` | `workingPath`, `echo`, `echoErrors`, `maxLineSize`, `maxHistorySize`, `maxCommandHistorySize`, `useRelativePaths`, `allowMultipleFileLoad`; `listVariables [prefix]` (default `v_`), `listConstants [prefix]` (default `c_`), `run <file> [arg1..arg4]`, `bindKeyToConsoleScript <1..12> <script>`; registry reflection through `getArgumentTypes`, `getEnumName`, `getRange`, `getReturnType`, `getDelta`, `hasBundledType`, `getTypeDescription`, `isDynamic`, `isSetGet`, `hasRange`, `getCategory`, `getActiveMethods`. |
-| `FileManager` | `addPath <path>` makes the path the first search/write path; `fileExists`, `deleteFile`, `moveFile <from> <to>`, `copyFile <from> <to>`, `mountArchive`. Copy forwards the shipped `true` third argument; the POSIX filesystem refuses an existing destination and creates a hard link. |
-| `InputDevices` | `setInvertAxis <device> <axis> <bool>`, `setAxisScale <device> <axis> <float>`; unavailable devices return false. |
-| `ObjectTemplate` | Particle `nearCullingEnable` (ordinary sprites only) and `isStaticSystem` (sprite, mesh, trail and NSA systems), access 2/category Emitter. `setToolTipType <name>` uses full `TT*` or short case-sensitive names; unknown tokens, including numeric tokens, select 22. `vehicleCameraShake` accepts `CstNoShake`, `CstExplosion`, `CstMachinegun`, `CstHitShake`, `CstDieShake` and decimal -1..3. `grip` accepts eight `PGF*` bit names, their `c_` forms and numeric normalization; its published range remains 0..7 without clamping. `zoom.changeCameraViewMode` and `zoom.startCameraViewMode` accept `CVMFirstPerson`, `CVMInside`, `CVMNose`, `CVMChase`, `CVMFrontChase`, `CVMFlyBy`, `CVMTrace`, `CVMExternTrace` and single-digit numeric normalization. `listTemplateClasses` lists registered classes. `getTemplate [index]` returns a bundle child's template name, defaulting to the child selected by `addTemplate`/`setActiveTemplate`; invalid indices return empty text. `getHeatBarType` requires an engine template and advertises an int result, but retail publishes no value. |
-| Inspection | `physics.listProperties`; `CollisionManager.getNameOfObjectInFocus`, `identityRotateObjectInFocus`, `buildDebugCollisionMeshes`; `Object.setAsSkyLight` (lights only), `Object.getLightSourceMask`, `Object.addAbsolutePoint` (area templates only, no arguments; appends negative absolute x/z and creates a marker when `DirectionArrow` exists); `Player.listPlayerClasses`; `Terrain.refreshTerrainSampling`; `Editor.getActiveObjectTemplate` and `Editor.getActiveObject` return borrowed name/pointer proxies. |
+| `Console` | 设置包括 `workingPath`、`echo`、`echoErrors`、`maxLineSize`、`maxHistorySize`、`maxCommandHistorySize`、`useRelativePaths` 和 `allowMultipleFileLoad`。可执行 `listVariables [prefix]`（默认 `v_`）、`listConstants [prefix]`（默认 `c_`）、`run <file> [arg1..arg4]`、`bindKeyToConsoleScript <1..12> <script>`。通过 `getArgumentTypes`、`getEnumName`、`getRange`、`getReturnType`、`getDelta`、`hasBundledType`、`getTypeDescription`、`isDynamic`、`isSetGet`、`hasRange`、`getCategory` 和 `getActiveMethods` 查询注册表的反射信息。 |
+| `FileManager` | `addPath <path>` 将路径放在搜索和写入路径列表首位。还提供 `fileExists`、`deleteFile`、`moveFile <from> <to>`、`copyFile <from> <to>` 和 `mountArchive`。复制操作沿用原版传入的第三个参数 `true`。POSIX 文件系统在目标已存在时拒绝复制，目标不存在时创建硬链接。 |
+| `InputDevices` | `setInvertAxis <device> <axis> <bool>` 和 `setAxisScale <device> <axis> <float>` 在设备不可用时返回 false。 |
+| `ObjectTemplate` | 粒子属性 `nearCullingEnable` 仅用于普通精灵，`isStaticSystem` 用于精灵、网格、轨迹和 NSA 系统。两者的访问级别为 2，类别为 Emitter。`setToolTipType <name>` 接受完整的 `TT*` 名称或简称，区分大小写，未知标识和数字均选中 22。`vehicleCameraShake` 接受 `CstNoShake`、`CstExplosion`、`CstMachinegun`、`CstHitShake`、`CstDieShake` 和十进制数 -1..3。`grip` 接受八个 `PGF*` 位名称及其 `c_` 形式，也可将数字规范化。公开的取值范围仍为 0..7，写入时不做截断。`zoom.changeCameraViewMode` 和 `zoom.startCameraViewMode` 接受 `CVMFirstPerson`、`CVMInside`、`CVMNose`、`CVMChase`、`CVMFrontChase`、`CVMFlyBy`、`CVMTrace`、`CVMExternTrace`，也会规范化一位数字。`listTemplateClasses` 列出已注册的类。`getTemplate [index]` 返回组合对象的子模板名，默认使用 `addTemplate`/`setActiveTemplate` 选中的子对象，索引无效时返回空文本。`getHeatBarType` 要求使用引擎模板，对外声明返回 int，但原版不输出值。 |
+| 查询与检查 | 包括 `physics.listProperties`、`CollisionManager.getNameOfObjectInFocus`、`identityRotateObjectInFocus`、`buildDebugCollisionMeshes`、`Object.setAsSkyLight`（只用于光源）、`Object.getLightSourceMask`、`Object.addAbsolutePoint`（只用于区域模板，不带参数，追加取负后的绝对 x/z 坐标，存在 `DirectionArrow` 时创建标记）、`Player.listPlayerClasses` 和 `Terrain.refreshTerrainSampling`。`Editor.getActiveObjectTemplate` 和 `Editor.getActiveObject` 返回借用的名称或指针代理。 |
 
-Special Forces templates also expose `ObjectTemplate.MaxZiplineLength`, `EntryRadius`,
-`collisionStartRadius`, `heightOffset` and `distanceCannotEnter` on zipline templates;
-`ropeScaleFactor` on zipline-rope templates; and `MaxRopeLength` plus integer `NumberOfLinks`
-on grappling-rope templates. These shared properties feed the existing placement, entry,
-link scaling and rope initialization paths. Content's `setMaxZiplineLength`, `setEntryRadius`,
-`setMaxRopeLength` and `setNumberOfLinks` spellings use the console's existing `set` aliases.
-`ObjectTemplate.shakeFactor` writes the player-control template value read by
-`PlayerControlObject::getShakeFactor`. These properties have access 2/category 15.
-`ZiplineTemplate::setZiplineSoldierHeight` also updates the shared Vars handle
-`zipline-soldier-height` before its own member, so existing riders see the new height.
+《特种部队》的滑索模板还提供 `ObjectTemplate.MaxZiplineLength`、`EntryRadius`、
+`collisionStartRadius`、`heightOffset` 和 `distanceCannotEnter`。
+滑索绳模板提供 `ropeScaleFactor`。抓钩绳模板提供 `MaxRopeLength` 和整数属性 `NumberOfLinks`。
+这些共享属性用于现有的放置、进入、绳节缩放与绳索初始化流程。
+游戏内容中使用的 `setMaxZiplineLength`、`setEntryRadius`、`setMaxRopeLength`
+和 `setNumberOfLinks` 写法沿用控制台现有的 `set` 别名。
+`ObjectTemplate.shakeFactor` 写入玩家控制模板的值，由 `PlayerControlObject::getShakeFactor` 读取。
+这些属性的访问级别为 2，类别为 15。
+`ZiplineTemplate::setZiplineSoldierHeight` 在更新自身成员前，
+会先更新共享的 Vars 句柄 `zipline-soldier-height`，让已在滑索上的玩家也能使用新高度。
 
-Player-control templates expose `ObjectTemplate.seatPosition` and `seatRotation` as
-Vec3 properties (access 2/category 15). Rotation writes preserve translation; the rotation
-getter retains the shipped cache initialized by its first call, even across templates.
-The same category exposes `listenerObstruction`, `groundContactVolume` and
-`damagedAmbientSoundLimit`. All three clamp writes to 0..1; PE maps NaN to zero,
-while ELF retains it, and both preserve signed zero. Listener obstruction is read by
-the local occupant's environment and soldier sound; the damaged limit selects the
-damaged ambient sample by the root object's health fraction. In the client image,
-a root vehicle outside runtime dedicated mode allocates its ground-contact sound
-carrier only above `FLT_EPSILON`, then discovers its drive wheels. The dedicated image
-does not allocate that carrier. Stock HMMWV and Vodnik templates author ground volume
-1 and obstruction 0.45/0.4; the AH1Z authors obstruction 0.5 and damaged limit 0.15.
+玩家控制模板将 `ObjectTemplate.seatPosition` 和 `seatRotation` 作为 Vec3 属性提供
+（访问级别 2，类别 15）。写入旋转时保留平移分量。
+读取旋转时沿用原版首次调用建立的缓存，切换模板后也会保留。
+同一类别还提供 `listenerObstruction`、`groundContactVolume` 和 `damagedAmbientSoundLimit`。
+三个属性写入时都限制在 0..1。PE 将 NaN 映射为零，ELF 保留 NaN，两者都保留零的符号。
+本地乘员的环境和士兵音效会读取听者遮挡值。受损音效阈值按根对象的生命值比例选择受损环境音采样。
+客户端未运行在专用服务器模式时，根载具仅在地面接触音量高于 `FLT_EPSILON` 时分配声音载体，
+随后查找驱动轮。专用服务器不分配该载体。
+原版 HMMWV 和 Vodnik 模板的地面接触音量均为 1，遮挡值分别为 0.45 和 0.4。
+AH1Z 的遮挡值为 0.5，受损音效阈值为 0.15。
 
-`Object.setTeam <int>` is an access-2/category-0 static method for the active object
-only when its template is an object-spawner template. It dispatches the live spawner's
-`setTeam`; the separate `Object.team` property initializes both its start and live team.
-`LocalPlayer.firstCommanderSelectDelay` and `commanderSelectDelay` are access-2/category-0
-dynamic float properties, available only with `GSIsServer` true and a published squad
-manager. They keep the first/subsequent election defaults 15/10 and accept raw values
-without clamping. These bindings are shared by both game images.
+`Object.setTeam <int>` 是访问级别 2、类别 0 的静态方法。
+仅当当前活动对象采用对象生成器模板时，该方法才会调用运行中生成器的 `setTeam`。
+独立属性 `Object.team` 则同时初始化生成器的起始阵营和当前阵营。
+`LocalPlayer.firstCommanderSelectDelay` 和 `commanderSelectDelay`
+是访问级别 2、类别 0 的动态浮点属性。只有 `GSIsServer` 为真且小队管理器已发布时才可使用。
+首次和后续选举的默认延迟分别为 15 和 10，写入时直接接受原始值，不限制范围。
+客户端和专用服务器共用这些绑定。
 
-`ObjectTemplate.respawnDelay` has separate receivers for destroyable objects, dynamic bundles
-and destroyable-window bundles. `GameLogic` copies their values into spawners; the dynamic
-bundle's default `-1` selects no respawn. Window state updates also read their template delay.
-The dynamic-bundle binding has category 14; the window binding has category 0.
+`ObjectTemplate.respawnDelay` 分别由可破坏对象、动态组合对象和可破坏窗户组合对象接收。
+`GameLogic` 将其值复制到生成器。动态组合对象的默认值 `-1` 表示不重生。
+更新窗户状态时也会读取模板中的延迟。动态组合对象绑定的类别为 14，窗户绑定的类别为 0。
 
-`ObjectTemplate.LightAffectionFactor` accepts sprite, mesh, trail and non-screen-aligned
-particle templates, excluding emitters. It forwards to the renderer descriptor and then
-refreshes derived state, which selects the authored factor or the light manager's default
-for negative values. Its access is 2/category 19. Special Forces tear-gas effects
-author `0.2`; underwater effects author `0`. The setter tolerates an absent renderer
-descriptor; the getter requires one, including in a dedicated image.
+`ObjectTemplate.LightAffectionFactor` 接受精灵、网格、轨迹和不与屏幕对齐的粒子模板，
+不接受发射器。它先把值传给渲染器描述符，再刷新派生状态。
+该状态采用内容指定的系数。给定值为负数时使用光照管理器的默认值。
+此属性的访问级别为 2，类别为 19。《特种部队》的催泪瓦斯特效设置为 `0.2`，水下特效设置为 `0`。
+缺少渲染器描述符时仍可调用写入函数。读取函数则要求描述符存在，专用服务器也一样。
 
-`Console.run` returns the script-open status as text (`0`/`1`); script output is discarded.
-The particle flags forward to renderer descriptors: near culling drives the sorted sprite
-collector's distance/age fade and alpha rejection; static systems enable initial simulation
-prewarming. Additive collection keeps its separate shipped behavior. The flags do not create
-renderer descriptors in a dedicated image. `HeightmapCluster.compileWaterMeshesIntoHeightmap`
-remains unpublished while its absorbed-water-object state update is unresolved.
+`Console.run` 以文本形式返回脚本打开状态（`0`/`1`），丢弃脚本输出。
+粒子标志会转交渲染器描述符。近距离剔除控制有序精灵收集器按距离和存活时间淡出，
+并执行透明度剔除。静态系统会启用初始模拟预热。
+加法混合收集仍沿用原版的独立行为。专用服务器不会因为设置这些标志而创建渲染器描述符。
+`HeightmapCluster.compileWaterMeshesIntoHeightmap` 仍未发布，
+其中已并入高度图的水体对象状态更新逻辑尚待确认。
 
-`Code/Tests/console_bindings_runtime.py` exercises the registry, real console, loose-file
-operations, enum conversions, template selectors and forwarding into typed descriptor observers.
-It covers rope content aliases, shared rider height, seat transforms and their cached getter,
-sound property clamps, vehicle shake reads, independent respawn receivers, spawner team dispatch,
-election-delay availability and particle light write/refresh ordering across all four accepted
-classes without a window or game startup. The ground-contact check copies the production
-allocation tail verbatim and uses a retained null-sound observer; it exercises the guards and
-real carrier constructor, not the preceding world initialization or audible output.
-It requires a completed macOS renderer-enabled client build;
-particle-manager construction, particle collection, rendered pixels and a joined player are untested.
+`Code/Tests/console_bindings_runtime.py` 检查注册表、实际控制台、散装文件操作、
+枚举转换、模板选择器以及向带类型的描述符观察器转发数据的流程。
+它无需打开窗口或启动游戏，即可检查绳索内容的别名、滑索使用者共享高度、
+座位变换及其读取缓存、声音属性范围限制、载具震动值读取、各类重生延迟的独立接收对象、
+生成器阵营分派、选举延迟属性的可用条件，以及四个允许设置粒子光照系数的类的写入与刷新顺序。
+地面接触检查原样复制正式代码的分配末段，使用保留的空声音观察器，
+覆盖前置条件和实际的声音载体构造函数，未覆盖之前的游戏世界初始化和声音输出。
+该检查要求先构建启用了渲染器的 macOS 客户端。
+粒子管理器构造、粒子收集、实际绘制的像素和玩家加入对局仍未测试。
 
-The client `BFGameEffector` keeps the recovered deferred material-effect consumer
-(BF2.exe `0x81FC40`). The append of a copied position and two material IDs
-(`0x81FCF6..0x81FD25`) is withheld at the `ai-material-effect-drain-caller` frontier
-until the frame caller is recovered and validated: without a drain, production records
-would accumulate for the entire session. This is an owner-requested
-`[CHOSEN, not recovered]` omission; immediate effect dispatch remains live.
-The consumer uses the AI update clock, checks its budget after each dispatch,
-and clears the entire queue even when the budget stops the walk. Both dedicated images
-have empty queue/consumer bodies. A per-frame caller has not been established in the
-inspected BF2.exe or AIDLL.dll; ordinary bot reach and visible effects remain unverified.
-`ServerGameLogic::uPlaying` skips ticket processing on client lightmap-rendering nodes
-(`0x4E0A24`); the dedicated images retain their state/enable gate without that node test.
-The rendering-node startup option remains unregistered.
-`Code/Tests/ai_effect_queue_runtime.py` checks the linked client and dedicated effector
-with typed material, game-logic and clock observers, including budget exhaustion,
-equality, unordered clock values and copied queue records seeded through a test-only
-friend. It also checks that repeated immediate effects do not allocate or grow the
-queue. It calls the consumer directly and does not establish a frame-scheduling
-path or audible output.
+客户端 `BFGameEffector` 保留了还原的延迟材质特效队列处理函数（BF2.exe `0x81FC40`）。
+复制位置和两个材质 ID 并追加到队列的操作（`0x81FCF6..0x81FD25`）
+暂时停在 `ai-material-effect-drain-caller` 边界，需先还原并验证每帧调用该处理函数的位置。
+缺少清空队列的调用时，正式运行中的记录会在整个会话期间不断累积。
+这是项目负责人要求的 `[CHOSEN, not recovered]` 取舍，即时特效分派仍然有效。
+处理函数使用 AI 更新时钟，每次分派后检查时间预算。即使因预算耗尽而提前停止遍历，也会清空整个队列。
+两个专用服务器版本的入队和处理函数体均为空。
+在已检查的 BF2.exe 和 AIDLL.dll 中尚未确定每帧调用的位置，
+常规 Bot 能否触发这条路径以及特效是否可见仍待验证。
 
-### The `openbf2` console extension
+`ServerGameLogic::uPlaying` 在客户端光照贴图渲染节点上跳过兵力值处理（`0x4E0A24`）。
+专用服务器保留状态和启用条件检查，不检查是否为渲染节点。
+渲染节点启动选项仍未注册。
+`Code/Tests/ai_effect_queue_runtime.py` 通过带类型的材质、游戏逻辑和时钟观察器，
+检查已链接的客户端和专用服务器特效执行对象，包括预算耗尽、时间恰好相等、
+时钟值无序比较，以及通过测试专用友元写入的队列记录副本。
+它还检查重复触发即时特效时是否分配或扩充队列，预期两者都不会发生。
+该检查直接调用队列处理函数，未覆盖逐帧调度路径和声音输出。
 
-`openbf2.*` is an OpenBF2 extension, not a recovered command; no retail image defines it. It is
-`[CHOSEN, not recovered]` under [issue #39](https://github.com/B2BF/OpenBF2/issues/39).
-`Game/Main/OpenBF2Console.cpp` registers it from `ModuleBF2::init`.
+<a id="the-openbf2-console-extension"></a>
 
-`openbf2.addModDll <file>` loads a native module at run time: either an OpenBF2 plugin that exports
-`initDll(IClassManager*)` (initialized through the same handshake as `Core/PluginDll.cpp`, a false
-return unloads it) or a module that does its work in `DllMain` and exports no `initDll`, which is
-kept loaded. A bare name resolves to `.\<file>` on Windows and `lib<stem>.so` on Linux. The command:
+### `openbf2` 控制台扩展
 
-- exists only in the dedicated-server image; it compiles out of the client and editor, so a
-  downloaded map cannot reach it on a player's machine;
-- refuses any call dispatched from a mounted-archive script (`OldConsole::isDispatchingArchiveScript`),
-  so bundled map or mod `.con` files cannot load native code. Operator callers — a loose server
-  `.con`, rcon, Python, or the server console — are allowed.
+`openbf2.*` 是 OpenBF2 新增的扩展，所有原版程序都未定义该命令。
+此项调整标为 `[CHOSEN, not recovered]`，见[议题 #39](https://github.com/B2BF/OpenBF2/issues/39)。
+`Game/Main/OpenBF2Console.cpp` 在 `ModuleBF2::init` 中注册该扩展。
 
-A module's `DllMain` runs on load, so an integration that patches the host from `DllMain` takes
-effect without an `initDll`. bf2hub is such a module: its `DllMain` patches the engine's `dice_py`
-import slots (`Py_InitModule4`, `PyImport_ImportModule`) so that its `bf2hublib` and `bf2.bf2hub`
-Python modules are injected when the engine registers its `host` module and imports `bf2`. This only
-takes effect when the module is loaded **before** Python initialization — load it from
-`ServerSettings.con` or `Init.con`, which run before `GameServer::init` calls
-`pythonHost()->initialize()`, not from a map script that runs afterward.
+`openbf2.addModDll <file>` 在运行时加载原生模块。
+若模块为导出 `initDll(IClassManager*)` 的 OpenBF2 插件，
+则按 `Core/PluginDll.cpp` 的握手流程初始化。若初始化返回 false，就卸载插件。
+若模块在 `DllMain` 中完成工作且未导出 `initDll`，则保持加载。
+仅指定文件名时，Windows 将其解析为 `.\<file>`，Linux 将其解析为 `lib<stem>.so`。
+此命令有以下限制。
 
-This loader does not itself reroute sockets. bf2hub's GameSpy/master-server redirection relied on an
-install-time patch of the host's import table that a runtime load does not reproduce; select the
-provider with `+onlineProviderConfig` instead (see [Online services](building.md#online-services)).
+- 仅专用服务器包含此命令，客户端和编辑器在编译时就会排除该命令，
+  因而下载的地图无法在玩家机器上调用它。
+- 拒绝由已挂载归档内的脚本分派的所有调用（`OldConsole::isDispatchingArchiveScript`），
+  防止打包到地图或模组中的 `.con` 文件加载原生代码。
+  允许服务器管理者通过独立的服务器 `.con` 文件、rcon、Python 或服务器控制台调用。
 
-## The editor
+模块的 `DllMain` 在加载时执行，因此在 `DllMain` 中修补宿主的集成模块无需
+`initDll` 即可生效。bf2hub 就是这种模块。它的 `DllMain` 会修改引擎的
+`dice_py` 导入槽位（`Py_InitModule4`、`PyImport_ImportModule`），
+使引擎注册 `host` 模块并导入 `bf2` 时注入 `bf2hublib` 和 `bf2.bf2hub` 两个 Python 模块。
+只有在 Python 初始化**之前**加载模块才会生效。
+应在 `ServerSettings.con` 或 `Init.con` 中加载，这两个脚本在
+`GameServer::init` 调用 `pythonHost()->initialize()` 之前执行。
+之后才运行的地图脚本已错过加载时机。
 
-The editor targets this engine's 1.50 content contract. Its application, UI, command history,
-and editing modules are new code. It shares engine code with the client and isolates
-editor-specific changes in shared translation units with `BF2_IMAGE_EDITOR`.
+加载器本身不重定向套接字。bf2hub 对 GameSpy 和主服务器的重定向依赖安装时修补宿主导入表，
+运行时加载无法复现这一步。请用 `+onlineProviderConfig` 选择服务提供方
+（见[在线服务](building.md#online-services)）。
 
-Lightmap generation is shared renderer code recovered from the 1.50 RendDX9 image: the terrain's
-light sampler (`Geom/TerrainLightSampling.cpp`), the static-mesh light sampler
-(`Geom/LightmapGeneration/MeshLightSampling.cpp`) and the generator (`Geom/LightmapGeneration/`).
-1.50 never creates the generator. Only the editor's renderer flavour (`BF2_RENDDX9_EDITOR=1`)
-publishes the 2006 editor's `lightmapGeneration` console object over it, using the 2006 binding
-names (`init`, `traceTerrain`, the settings and `light.*` rows). This is chosen behaviour, not
-recovered 1.50 behaviour. Both traces are recovered: the intensity trace (the shipped default) and
-the colour trace (`enableIntensityLightmaps 0`), which writes RGB lightmaps from what each light's
-views see over the ambient colour. The colour trace has not yet been compared with a retail-editor
-golden.
+<a id="the-editor"></a>
 
-An object is traced from its mesh's precomputed sample grid: `<template path>/Meshes/<template
-name>.samples` for geom 0, lod 0, otherwise `.samp_<geom><lod>` (the SMP1 and SMP2 layouts and an
-older one without a magic word). No stock archive ships these files; the art exporters write them.
-A template with `lightmapOverride` caps the grid at its `setLightmapSizeAll` size. The sampler writes
-the object's lightmap, dilated and converted to DXT1 (DXT5 when `lightmapFormat` is not 1) with mips,
-as `<Editor_LevelSavePath>/<GSLevelDirectory><GSLoadLevel>/Lightmaps/Objects/<template>` plus the
-position suffix the game's loader expects. Outside the renderer's editor mode the game reads object
-lightmaps only from the level's atlas (`Lightmaps/Objects/LightmapAtlas.tai`). The 1.50 rows `StaticMeshRenderer.loadAllLightMapFilesDLL
-<directory> <extension>` (one atlas, named `LightmapAtlas`) and `StaticMeshRenderer.loadAllLightMapFiles
-<directory> <extension>` (numbered batches `LightmapAtlas0`, `LightmapAtlas1`, ...) pack a directory's
-lightmaps through TextureAtlasBuilder.dll, reading and writing under `Editor_LevelSavePath`; the
-directory is the level's object-lightmap directory relative to that root
-(`<GSLevelDirectory><GSLoadLevel>/Lightmaps/Objects/`) and the extension `.dds`. Both
-bind in the native and editor flavours, as do `GeometryTemplate.setLightmapSizeAll` and
-`Object.geometry.GenerateLightmapForThisInstance`; the retail-compatible flavour publishes no console
-rows. The editor mounts `bf2editor/LightmapSamples*.zip` at `Objects` when the object archives are
-mounted, as the retail editor's setup did. Its object trace starts from the level's own object
-lightmaps - the level's atlas cut back into single lightmaps (`Framework/LightmapAtlas`), then the
-single lightmaps the editor kept in `Editor/Lightmaps/Objects` - so the re-packed atlas keeps every
-object the trace does not reach; stock levels ship only their atlas. The re-packed atlas goes into
-`Lightmaps/Objects` and the traced single lightmaps into `Editor/Lightmaps/Objects`.
-The game's 1.50 `StaticMesh.fx` comments out its include of the lightmap-generation techniques the
-trace draws static meshes with as occluders; the editor's flavour compiles it with that include
-(`RendDX9/Effect.cpp`), as the retail editor's own shader did, so terrain lightmaps carry the
-objects' shadows. This is chosen behaviour for the editor; the game images are unchanged.
+## 编辑器
 
-Editable roads are shared renderer code recovered from the 1.50 RendDX9 image (`Geom/RoadEditable.cpp`,
-`Geom/RoadTemplate.cpp`, `Geom/RoadEditableRenderer.cpp`, `GeomMisc/EditorSpline.cpp`,
-`GeomMisc/PerlinNoise.cpp`); 1.50 binds no console rows for them. Their interfaces are declared in
-headers the renderer and the editor both include (`Geom/IRoadEditable.h`, `Geom/IRoadTemplate.h`,
-`Geom/IRoadEditableRenderer.h`, `GeomMisc/IEditorSpline.h`, `GeomMisc/IPerlinNoise.h`), whose strings
-are the renderer's host string in its image and `std::string` in the editor's. The editor's road
-module (`App/RoadNetwork`) makes the objects through the class manager, keeps them alive (a road holds
-no reference to its spline, template or noise) and implements the retail editor's road rows over them.
-In the editor's renderer flavour `RoadEditable` takes its buffers out of the buffer manager when it
-drops them: the shipped body releases a dropped vertex buffer a second time on its next rebuild, which
-the retail Memory.dll heap absorbed. This is chosen behaviour for the editor; the game images keep the
-shipped body.
+编辑器以本引擎 1.50 版的内容契约为目标。应用程序、界面、命令历史和编辑模块都是新写的代码。
+编辑器与客户端共用引擎代码。在共用的编译单元里，用 `BF2_IMAGE_EDITOR` 隔离编辑器专用改动。
 
-The editor's `App/` layer owns the window, engine host, editing session, and renderer
-integration. `Framework/` supplies command history, selection, settings, file readers and
-writers, and source-control interfaces. Editing tools live with the application. Its framework
-checks run without starting the engine, while viewport and content tests need a game
-installation and the rebuilt editor renderer.
+光照贴图生成用的是从 1.50 版 RendDX9 映像还原的渲染器共用代码，包括地形光照采样器
+（`Geom/TerrainLightSampling.cpp`）、静态网格光照采样器
+（`Geom/LightmapGeneration/MeshLightSampling.cpp`）及生成器（`Geom/LightmapGeneration/`）。
+1.50 从不创建该生成器。只有编辑器的渲染器版本（`BF2_RENDDX9_EDITOR=1`）才会基于它公开
+2006 版编辑器的 `lightmapGeneration` 控制台对象，并沿用 2006 版的绑定名称（`init`、
+`traceTerrain`、各设置项及 `light.*` 命令）。这是有意选定的行为，未从 1.50 还原。
+两种追踪算法均已还原。强度追踪是发行版的默认方式，颜色追踪（`enableIntensityLightmaps 0`）
+则根据每盏灯光各视图所见的内容，在环境色之上写出 RGB 光照贴图。颜色追踪尚未与原版编辑器的基准文件比对。
 
-The editor uses Dear ImGui and ImGuizmo for its interface. Its renderer and texture atlas
-DLLs are built separately from the client's plugin outputs. The source-control interface
-registers `NullSourceControl` by default; editing does not require Perforce. Console
-bindings expose editing operations through the same session used by the UI; see the
-[editor console](editor-console.md) for commands and replay behavior.
+对象追踪从网格预计算的采样网格开始。geom 0、lod 0 用 `<template path>/Meshes/<template
+name>.samples`，其余用 `.samp_<geom><lod>`，包括 SMP1、SMP2 布局及不带魔数的更早布局。
+原版压缩包均不含这些文件，它们由美术资源导出器写出。设有 `lightmapOverride` 的模板把采样网格
+限制在 `setLightmapSizeAll` 指定的尺寸内。采样器对对象光照贴图做膨胀处理，转换为带多级渐远纹理的
+DXT1（`lightmapFormat` 不为 1 时用 DXT5），写入
+`<Editor_LevelSavePath>/<GSLevelDirectory><GSLoadLevel>/Lightmaps/Objects/<template>`
+并加上游戏加载器要求的位置后缀。渲染器在编辑器模式之外只从关卡图集
+（`Lightmaps/Objects/LightmapAtlas.tai`）读取对象光照贴图。1.50 的命令 `StaticMeshRenderer.loadAllLightMapFilesDLL
+<directory> <extension>`（单个图集，名为 `LightmapAtlas`）和 `StaticMeshRenderer.loadAllLightMapFiles
+<directory> <extension>`（按批次编号为 `LightmapAtlas0`、`LightmapAtlas1` 等）通过
+TextureAtlasBuilder.dll 打包目录中的光照贴图，在 `Editor_LevelSavePath` 下读写。
+目录参数为关卡对象光照贴图目录相对于该根目录的路径（`<GSLevelDirectory><GSLoadLevel>/Lightmaps/Objects/`），
+扩展名为 `.dds`。原生版和编辑器版均绑定这两条命令，也会绑定 `GeometryTemplate.setLightmapSizeAll`
+及 `Object.geometry.GenerateLightmapForThisInstance`。原版兼容版本不公开任何控制台命令。
+编辑器在挂载对象压缩包时将 `bf2editor/LightmapSamples*.zip` 挂载到 `Objects`，与原版编辑器的设置相同。
+对象追踪以关卡自身的对象光照贴图为起点，先将关卡图集切分还原为单张光照贴图
+（`Framework/LightmapAtlas`），再使用编辑器保留在 `Editor/Lightmaps/Objects` 下的单张光照贴图。
+这样重新打包的图集便能保留追踪未覆盖的每个对象。原版关卡只附带图集。
+重新打包的图集放在 `Lightmaps/Objects`，追踪生成的单张光照贴图放在 `Editor/Lightmaps/Objects`。
+游戏 1.50 版的 `StaticMesh.fx` 注释掉了引入光照贴图生成技法的指令，追踪时要用这些技法将静态网格绘制为遮挡物。
+编辑器版与原版编辑器自身的着色器一样，在编译时启用这条引入指令（`RendDX9/Effect.cpp`），
+这样地形光照贴图就会包含对象的阴影。此行为专为编辑器选定，游戏映像保持不变。
 
-Retail-compatible files and `.con` semantics are the editor's compatibility boundary.
-Compare output with retail-editor golden files. An unfinished operation reports its failure;
-it must not claim to have saved or compiled content. Follow the [editor build steps](building.md#editor)
-for its dependencies, checks, and output directories.
+可编辑道路使用从 1.50 版 RendDX9 映像还原的渲染器共用代码（`Geom/RoadEditable.cpp`、
+`Geom/RoadTemplate.cpp`、`Geom/RoadEditableRenderer.cpp`、`GeomMisc/EditorSpline.cpp`、
+`GeomMisc/PerlinNoise.cpp`）。1.50 没有为它们绑定控制台命令。接口声明位于渲染器和编辑器共同包含的头文件中
+（`Geom/IRoadEditable.h`、`Geom/IRoadTemplate.h`、`Geom/IRoadEditableRenderer.h`、
+`GeomMisc/IEditorSpline.h`、`GeomMisc/IPerlinNoise.h`）。这些接口中的字符串在渲染器映像中使用宿主字符串类型，
+在编辑器映像中使用 `std::string`。编辑器的道路模块（`App/RoadNetwork`）通过类管理器创建对象，
+维护其生命周期（道路不持有对其样条、模板或噪声的引用），并基于这些对象实现原版编辑器的道路命令。
+在编辑器的渲染器版本中，`RoadEditable` 丢弃缓冲区时会将其从缓冲区管理器中移除。
+发行版的实现会在下次重建时再次释放已丢弃的顶点缓冲区，原版 Memory.dll 的堆容忍了这次重复释放。
+此行为专为编辑器选定，游戏映像保留发行版的实现。
 
+编辑器的 `App/` 层负责窗口、引擎宿主、编辑会话及渲染器集成。`Framework/` 提供命令历史、选择、
+设置、文件读写器和版本控制接口。编辑工具位于应用程序一侧。框架检查无需启动引擎，
+视口和内容测试则需要已安装的游戏以及重新构建的编辑器渲染器。
 
-Every editor save is planned before anything is written (`Framework/SavePlan`): each part of the
-level - its object and settings files, the gameplay layers, templates, materials, animation systems,
-descriptions, painted maps, compiled terrain, overgrowth, roads, lightmaps - adds the files it would
-write and the step that marks it saved, without writing. The plan can be shown first (File > Save,
-`EditorLevel.preview`, with a line diff of each text file). Writing it puts each new file beside its
-target, copies every file it replaces into the level's backup folder
-(`bf2editor/Backups/<mod>/<level>/<date and time>/`, with a manifest), and only then replaces the
-targets; if one cannot be replaced, the ones already replaced are put back, so a save never leaves the
-level half written. A part that cannot be saved (a file from a mounted archive, one source control
-refuses) is reported and left unsaved; the other parts are written. A backup can be put back with
-every save after it (`EditorLevel.restore`), which is itself a backed-up save. The retail editor wrote
-each file as it went and kept no backup; this is chosen behaviour for the editor.
+编辑器的界面使用 Dear ImGui 和 ImGuizmo。其渲染器和纹理图集 DLL 与客户端插件分开构建。
+版本控制接口默认注册 `NullSourceControl`，编辑无需 Perforce。控制台绑定通过界面所用的同一会话
+公开编辑操作。命令及重放行为见[编辑器控制台](editor-console.md)。
 
-The HUD editor is an addition; the retail editor left HUD scripts to a separate tool. Unless started with
-`+hud 0`, the editor runs the client's own HUD start-up: the HUD's modules, the `HudManager` singleton the renderer
-takes its paint hook from, and `BF2HudManager::init`. The renderer then updates and paints the HUD
-itself. `App/HudEditor` decides whether the HUD is drawn through the renderer's retail
-`renderer.drawHud` row: in soldier mode, or while the panel previews it. A preview holds the
-selected part's show variables and runs the HUD's widget update, which the game runs only for a player
-in a vehicle. `Framework/HudSetup` keeps the scripts `HudSetupMain.con` runs as lossless lines and
-tracks hudBuilder's selection across them, so every row belongs to its node. An edit is a line edit
-through the undo history. A row the builder can safely take again is replayed on the live HUD; a
-failing builder row ends the process, so the editor checks the live object and the row's words first.
-`Bf2TransformNode` reports where each node is updated, so the view's outline follows the game's own
-layout; that hook is compiled only into the editor's copy of the file. The save rewrites the menu
-archives that hold the scripts (`Framework/ArchiveRewrite`). The engine keeps its archives open, so a
-save part may unmount them just before the save plan replaces its targets and mount them again
-afterwards.
+编辑器的兼容性边界是兼容原版的文件和 `.con` 语义。请将输出与原版编辑器的基准文件比对。
+未完成的操作会报告失败，绝不能声称已保存或编译内容。依赖、检查和输出目录见
+[编辑器构建步骤](building.md#editor)。
+
+每次保存时，编辑器在写入任何内容前都会先制订计划（`Framework/SavePlan`）。
+关卡的各部分，包括对象和设置文件、玩法图层、模板、材质、动画系统、描述、绘制的贴图、已编译的地形、
+植被、道路及光照贴图，都会将待写文件及标记为已保存的步骤加入计划，此时尚不写入。
+可以先预览计划（File > Save、`EditorLevel.preview`，包含各文本文件的逐行差异）。
+执行计划时，先将各新文件写到其目标文件旁，将所有待替换文件复制进关卡备份目录
+（`bf2editor/Backups/<mod>/<level>/<date and time>/`，附有清单），然后才替换目标文件。
+如果某个文件无法替换，已替换的文件会恢复，保证保存操作不会使关卡处于只写了一半的状态。
+无法保存的部分（文件来自挂载的压缩包，或版本控制拒绝写入）会报告问题并保持未保存状态，其余部分照常写入。
+恢复一份备份时也可一并回退其后的所有保存（`EditorLevel.restore`），恢复本身也是一次带备份的保存。
+原版编辑器逐个写入文件，不留备份。上述行为是为本编辑器选定的。
+
+HUD 编辑器是新增功能，原版编辑器把 HUD 脚本交给单独的工具处理。除非以 `+hud 0` 启动，
+编辑器会执行客户端自身的 HUD 启动流程，依次启动 HUD 各模块、向渲染器提供绘制钩子的
+`HudManager` 单例和 `BF2HudManager::init`。随后渲染器自行更新并绘制 HUD。
+`App/HudEditor` 通过渲染器的原版命令 `renderer.drawHud` 控制是否绘制 HUD，
+在士兵模式下或面板预览 HUD 时开启绘制。预览会保持所选部分的显示变量，并执行 HUD 的控件更新。
+游戏只对处于载具中的玩家执行这项更新。`Framework/HudSetup` 逐行无损保留 `HudSetupMain.con`
+运行的脚本，并跨脚本跟踪 hudBuilder 的当前选择，使每行都归属于相应节点。
+每次编辑都是经过撤销历史记录的行级编辑。对于构建器可安全再次执行的行，编辑器会在运行中的 HUD 上重放。
+构建器命令行一旦失败就会终止进程，因此编辑器会先检查运行中的对象和该行的各个词项。
+`Bf2TransformNode` 报告各节点更新后的位置，使视图的轮廓跟随游戏自身的布局。
+这个钩子只编译进编辑器所用的那份文件。保存时会重写容纳脚本的菜单压缩包（`Framework/ArchiveRewrite`）。
+引擎会保持压缩包打开，因此某个保存部分可以在保存计划替换目标文件之前卸载这些压缩包，随后再重新挂载。

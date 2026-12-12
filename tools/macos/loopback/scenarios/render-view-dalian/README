@@ -1,1 +1,1 @@
-render-view-dalian: dalian_plant (conquest, no bots); fixed poses (lake plateau -80/154.3/136, road -89.6/152.0/157, construction-site yard -167.5/154.2/-16.5, main entrance -190/154.2/-250) and world-point aims; captures view-horizon, view-water, view-road, view-shadows, view-vegetation for renderer screenshot comparisons.
+render-view-dalian 在 dalian_plant（征服模式，无机器人）使用固定机位（湖边高地 -80/154.3/136、道路 -89.6/152.0/157、建筑工地院内 -167.5/154.2/-16.5、主入口 -190/154.2/-250），对准固定世界坐标，采集 view-horizon、view-water、view-road、view-shadows 和 view-vegetation，用于对比渲染器截图。
