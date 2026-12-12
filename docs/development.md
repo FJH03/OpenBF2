@@ -89,8 +89,8 @@ cmd /c Code\Build\_bmcheck.cmd
 # 在 x86 和 x64 上，用有明确类型的观察器检查实际的客户端事件分派和网络状态调用。
 cmd /c Code\Tests\client_event_dispatch_runtime.cmd out\client_dispatch_local
 
-# 在独立的输出目录中完整编译并执行诊断链接。
-$env:BF2_BUILD_OUT = "$PWD\Code\Build\obj_local_review"
+# 仅在没有可用缓存且需要完整诊断链接时使用独占目录。
+$env:BF2_BUILD_OUT = "$PWD\out\build\current\diagnostic-obj"
 try {
     cmd /c Code\Build\build.cmd
 } finally {
@@ -98,13 +98,13 @@ try {
 }
 ```
 
-完整构建会清空输出目录，因此请为 `BF2_BUILD_OUT` 指定独占目录。批处理脚本通过 `BF2_VSDEVCMD` 或 `vswhere` 定位 `VsDevCmd.bat`，详见 [Windows 环境要求](building.md#windows-prerequisites)。
+按[构建缓存检查步骤](building.md#incremental-builds)选择构建目录。有可用缓存时增量编译，没有可用缓存时全量编译。上面的 `build.cmd` 会清空输出目录，切勿将 `BF2_BUILD_OUT` 指向现有缓存。批处理脚本通过 `BF2_VSDEVCMD` 或 `vswhere` 定位 `VsDevCmd.bat`，详见 [Windows 环境要求](building.md#windows-prerequisites)。
 
 客户端事件分派夹具也需要独立的输出目录。它在不使用套接字或游戏内容的情况下检查次级接口指针、参数转发，以及客户端或连接为空时的处理方式。该检查不覆盖正式连接流程。
 
 每次编译引擎代码都必须定义目标模块对应的宏，并强制包含 `BuildConfig.h`。新增编译单元既要纳入 CMake 的目标模块源码清单，也要纳入适用的完整语法检查。禁止用不加限制的目标文件通配模式代替模块清单。
 
-修改共享头文件、接口、虚函数签名或布局时，必须运行完整的 MSVC x86 语法检查，并在独立目录中构建全部编译单元。共享头文件还必须通过 Windows x64 严格链接和 Linux 构建。若改动影响客户端的编译或行为，请测试客户端程序。更改编辑器框架时使用 `bf2_editor_run_checks` 检查。涉及引擎的编辑器改动还需要通过相应的引擎和文件格式检查。
+修改共享头文件、接口、虚函数签名或布局时，按上述规则构建受影响的正式目标，确认相关编译单元已重编。MPR 仅在 Win64 上验证。非 MPR 改动还须运行完整的 MSVC x86 语法检查，共享头文件还须通过 Windows x64 严格链接和 Linux 构建。若改动影响客户端的编译或行为，请测试客户端程序。更改编辑器框架时使用 `bf2_editor_run_checks` 检查。涉及引擎的编辑器改动还需要通过相应的引擎和文件格式检查。
 
 生成静态库能证明编译通过，严格链接成功能证明符号解析完成。通过 `/FORCE` 生成的诊断用二进制文件可能仍有未解析的调用，直到执行时才暴露问题。范围受限的测试框架只能验证选定的执行路径。直接调用 `loadPath`、注入地图、模拟玩家或使用 Python 夹具，都不能代替对正式启动流程的验收。
 

@@ -6,12 +6,16 @@
 
 #include <cfloat>                                  // FLT_EPSILON - calculateAndClipAngle
 #include <cmath>
+#include <cstring>
+#include <limits>
 #include <string>
 
 #include "../../../Core/Ids.h"
 #include "../../../Core/Debug.h"                    // the attested RotationalBundle.cpp:540 line
+#include "../../../Core/StringUtil.h"
 #include "../../../Game/Utility/Vars.h"              // the sound-smooth-time var (updateRotationalSound)
 #include "../../../Math/Math.h"                      // smooth_in_out
+#include "../IPlayer.h"
 #include "../IObjectComponent.h"                     // the armor component word (updateRotationalSound)
 #include "../ObjectLayoutAccess.h"                   // +0x3C armorComponent, +0x44 physicsNode
 #include "../../../Physics/IPhysicsNode.h"           // getRotationalSpeed - updateRegulate
@@ -25,6 +29,47 @@ namespace dice {
 namespace hfe {
 namespace world {
 
+namespace {
+
+bool configuredJoint(const std::string& name, const char* option)
+{
+    for (const char* entry = Vars::queryString(option); *entry;)
+    {
+        const char* end = std::strchr(entry, '/');
+        const size_t length = end ? static_cast<size_t>(end - entry) : std::strlen(entry);
+        if (length == name.size() && compareIgnoreCase(entry, name.c_str(), static_cast<int>(length)) == 0)
+            return true;
+        if (!end) break;
+        entry = end + 1;
+    }
+    return false;
+}
+
+constexpr float noWorldAim = std::numeric_limits<float>::quiet_NaN();
+
+float worldElevation(const Mat4& pose)
+{
+    return std::atan2(pose.m[9], std::hypot(pose.m[8], pose.m[10]));
+}
+
+} // namespace
+
+// [CHOSEN, not recovered] Mods opt individual single-axis joints in by template name.
+RotationalBundle::WorldAimAxis RotationalBundle::worldAimAxisFor(const RotationalBundleTemplate& t)
+{
+    if (t.getClassID() != CID_RotationalBundleTemplate || t.m_automaticReset || t.m_maxSpeed.z != 0.0f)
+        return WorldAimAxis::None;
+    if (t.getInputToYaw() != io::PINone && t.m_maxSpeed.x > 0.0f && t.m_acceleration.x != 0.0f
+        && t.m_maxSpeed.y == 0.0f && t.m_minRotation.x == 0.0f && t.m_maxRotation.x == 0.0f
+        && !t.m_automaticYawStabilization && configuredJoint(t.getName(), "vehicle-hold-yaw"))
+        return WorldAimAxis::Yaw;
+    if (t.getInputToPitch() != io::PINone && t.m_maxSpeed.y > 0.0f && t.m_acceleration.y != 0.0f
+        && t.m_maxSpeed.x == 0.0f && t.m_minRotation.y < t.m_maxRotation.y
+        && !t.m_automaticPitchStabilization && configuredJoint(t.getName(), "vehicle-hold-pitch"))
+        return WorldAimAxis::Pitch;
+    return WorldAimAxis::None;
+}
+
 // The constructor - 0x81E9C50 (C2) / 0x81E9EA0 (C1), 580 B. Bundle(template); the three vptrs;
 // the whole own block zeroed except +0x178 (1.0), +0x188 (1) and +0x198 (0.5); +0x196 set when the
 // template's continousRotationSpeed has any length (> 1e-4 squared) or it auto-rotates on enter;
@@ -33,7 +78,7 @@ namespace world {
 // 12-byte stub answers 0) and, when there is one, its volume and pitch evaluators pointed at
 // +0x18C and its parent set to this object's ISoundNode.
 RotationalBundle::RotationalBundle(const RotationalBundleTemplate* objectTemplate)
-    : Bundle(objectTemplate)
+    : Bundle(objectTemplate), m_worldAimAxis(worldAimAxisFor(*objectTemplate)), m_worldAimTarget(noWorldAim)
 {
     m_currentRotation.x = m_currentRotation.y = m_currentRotation.z = 0.0f;                    // +0x140
     m_currentRotationalSpeed.x = m_currentRotationalSpeed.y = m_currentRotationalSpeed.z = 0.0f; // +0x14C
@@ -118,6 +163,7 @@ void RotationalBundle::disableCachedObject()
     m_dword190 = 0;
     m_byte194 = false;
     m_inputRegulateAmount = 0.5f;
+    m_worldAimTarget = noWorldAim;
     SimpleObject::disableCachedObject();
 }
 
@@ -189,6 +235,48 @@ void RotationalBundle::applyRotation(const Vec3& rotation)
     setRelativeTransformation(relativeAtRotation(*this, accepted));
 }
 
+// [CHOSEN, not recovered] Resolve the desired world angle in the joint's plane,
+// without passing the change of coordinates through the mouse-input motor.
+void RotationalBundle::applyWorldAimHold()
+{
+    if (m_worldAimAxis == WorldAimAxis::None || std::isnan(m_worldAimTarget))
+        return;
+
+    Mat4 base;
+    base.rotMult(*getBundleTransformation(), getParent()->getAbsoluteTransformation());
+    if (m_worldAimAxis == WorldAimAxis::Yaw)
+    {
+        const float determinant = base.m[0] * base.m[10] - base.m[8] * base.m[2];
+        if (determinant <= 0.0001f)
+            return; // The horizontal projection is edge-on or upside down.
+
+        const float x = std::sin(m_worldAimTarget);
+        const float z = std::cos(m_worldAimTarget);
+        const float yaw = std::atan2(x * base.m[10] - z * base.m[8],
+                                     z * base.m[0] - x * base.m[2]) * 57.295776f;
+        if (std::fabs(std::remainder(yaw - m_currentRotation.x, 360.0f)) <= 0.0001f)
+            return;
+        m_currentRotation.x = yaw;
+    }
+    else
+    {
+        const float verticalReach = std::hypot(base.m[5], base.m[9]);
+        if (base.m[5] <= 0.0f || verticalReach <= 0.0001f)
+            return;
+
+        // The joint's forward Y is base.forward.y * cos(pitch) - base.up.y * sin(pitch).
+        const float requested = std::sin(m_worldAimTarget) / verticalReach;
+        const float reachable = (std::max)(-1.0f, (std::min)(1.0f, requested));
+        const float localPitch = (std::atan2(base.m[9], base.m[5]) - std::asin(reachable)) * 57.295776f;
+        const auto& t = weaponClearance::jointTemplate(*this);
+        const float pitch = (std::max)(t.m_minRotation.y, (std::min)(t.m_maxRotation.y, localPitch));
+        if (std::fabs(pitch - m_currentRotation.y) <= 0.0001f)
+            return;
+        m_currentRotation.y = pitch;
+    }
+    applyRotation(m_currentRotation);
+}
+
 // Compensates yaw for parent rotation relative to the root before applying the local rotation.
 void RotationalBundle::applyStabilizedRotation()
 {
@@ -232,6 +320,8 @@ void RotationalBundle::applyStabilizedRotation()
 // [min, max] (max tested first); then applyStabilizedRotation through the vtable.
 void RotationalBundle::setState()
 {
+    // A replicated pose is also the starting point for any replayed mouse input.
+    m_worldAimTarget = noWorldAim;
     const RotationalBundleTemplate* t = static_cast<const RotationalBundleTemplate*>(m_template);
     if (t->m_automaticReset)                                                                   // template +0x1E8
     {
@@ -254,6 +344,8 @@ void RotationalBundle::handleMessage(TemplateMessage message, IPlayer* player, b
 {
     const RotationalBundleTemplate* t = static_cast<const RotationalBundleTemplate*>(m_template);
     const int m = static_cast<int>(message);
+    if (m == 2 || m == 3)
+        m_worldAimTarget = noWorldAim;
     if (m == 3)
     {
         if (t->m_startAutoRotateOnEnter)
@@ -741,7 +833,24 @@ void RotationalBundle::handleUpdate(float deltaTime, unsigned int flags)
     if (t->m_maxSpeed.y != 0.0f) calculateAndClipAngle(t, 1, deltaTime);
     if (t->m_maxSpeed.z != 0.0f) calculateAndClipAngle(t, 2, deltaTime);
 
-    if (t->m_automaticYawStabilization)                             // template +0x1EC
+    if (m_worldAimAxis == WorldAimAxis::Yaw && !std::isnan(m_worldAimTarget))
+    {
+        const float manualYaw = std::remainder(m_currentRotation.x - before.x, 360.0f);
+        m_worldAimTarget = std::remainder(m_worldAimTarget + manualYaw * 0.01745329252f, 6.283185307f);
+        m_currentRotation.x = before.x;
+        applyWorldAimHold();
+    }
+    else if (m_worldAimAxis == WorldAimAxis::Pitch && !std::isnan(m_worldAimTarget))
+    {
+        const bool moved = m_currentRotation.y != before.y;
+        if (moved)
+            applyRotation(m_currentRotation);
+        if (moved || m_rotationInput.y != 0.0f)
+            m_worldAimTarget = worldElevation(getAbsoluteTransformation());
+        else
+            applyWorldAimHold();
+    }
+    else if (t->m_automaticYawStabilization)                        // template +0x1EC
     {
         applyStabilizedRotation();
     }
@@ -826,6 +935,7 @@ void RotationalBundle::handlePlayerInput(IPlayer* player, const io::PlayerInput&
     // the claim-the-controls arm - see above
     if (player && m_inputOwner == player)
     {
+        m_worldAimTarget = noWorldAim;
         io::PlayerInput& victim = const_cast<io::PlayerInput&>(input);
         for (int i = 0; i <= 63; ++i)
             victim.inputs[i] = 0.0f;                         // the caller'S array
@@ -864,6 +974,31 @@ void RotationalBundle::handlePlayerInput(IPlayer* player, const io::PlayerInput&
     m_rotationInput.x = readMappedInput(input, t->getInputToYaw());
     m_rotationInput.y = readMappedInput(input, t->getInputToPitch());
     m_rotationInput.z = readMappedInput(input, t->getInputToRoll());
+
+    if (m_worldAimAxis != WorldAimAxis::None)
+    {
+        const bool yaw = m_worldAimAxis == WorldAimAxis::Yaw;
+        if (!pcoIsRoot || (yaw && pcoObject != getParent()) || !player || player->getIsAIPlayer())
+        {
+            m_worldAimTarget = noWorldAim;
+        }
+        else
+        {
+            if (std::isnan(m_worldAimTarget))
+            {
+                const Mat4& pose = getAbsoluteTransformation();
+                if (!yaw)
+                    m_worldAimTarget = worldElevation(pose);
+                else if (pose.m[8] * pose.m[8] + pose.m[10] * pose.m[10] > 0.0001f)
+                    m_worldAimTarget = std::atan2(pose.m[8], pose.m[10]);
+            }
+            if (!std::isnan(m_worldAimTarget))
+            {
+                if (yaw) m_regulate.x = 0.0f;
+                else     m_regulate.y = 0.0f;
+            }
+        }
+    }
 
     if (pcoIsRoot || !(flags & 4u))
     {

@@ -428,6 +428,9 @@ void performMobileCollisionUpdate(float deltaTime, world::IObject* object,
                 classId == world::CID_SoldierTemplate ||
                 classId == world::CID_ParachuteTemplate)
                 continue;                                                   // stepped in its own right
+            // The hull has completed its own movement/collision update.
+            if (classId == world::CID_RotationalBundleTemplate)
+                static_cast<world::RotationalBundle*>(child)->applyWorldAimHold();
         }
 
         performMobileCollisionUpdate(deltaTime, child, includeControlObjects);

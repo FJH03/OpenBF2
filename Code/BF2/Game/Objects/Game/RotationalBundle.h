@@ -44,6 +44,8 @@ public:
 
     // non-virtual
     void setState();
+    // Reapply a held world-space angle after the parent transform changes.
+    void applyWorldAimHold();
     // returns bool, not void - handleUpdate uses it as `if (goToSleep(dt)) return;`, the
     // first refusal for a bundle at rest. The void declaration was wrong.
     bool goToSleep(float);
@@ -89,6 +91,11 @@ protected:
     /* 0x19C */ IPlayer* m_inputOwner;                // [CHOSEN] name
     /* 0x1A0 */ ISound* m_rotationSound;
     /* 0x1A4 */ Vec3    m_regulate;                   // +0x1A4 +0x1A8 / +0x1AC
+
+    enum class WorldAimAxis : unsigned char { None, Yaw, Pitch };
+    static WorldAimAxis worldAimAxisFor(const RotationalBundleTemplate&);
+    WorldAimAxis m_worldAimAxis;
+    float m_worldAimTarget;
 };
 
 } // namespace world

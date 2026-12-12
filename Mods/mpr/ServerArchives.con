@@ -14,6 +14,8 @@ fileManager.mountArchive Common_server.zip Common
 fileManager.mountArchive Booster_server.zip Objects
 
 Vars.set vehicle-weapon-clearance 1
+Vars.set vehicle-hold-yaw us_tnk_m1a1_Turret/mpr_lav25_Turret
+Vars.set vehicle-hold-pitch us_tnk_m1a1_Barrel_Base/us_tnk_m1a1_gunner_Camera_base/mpr_lav25_BarrelBase/mpr_lav25_hud_Spring
 Vars.set host-squad-access 1
 Vars.set host-kit-unlocks 1
 Vars.set corpse-kit-appearance 1

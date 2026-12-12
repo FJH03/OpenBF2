@@ -6,6 +6,16 @@
 会选择 Ninja（macOS 使用 Unix Makefiles）和构建配置。Windows 预设要求先初始化 Visual Studio 开发环境，
 不会自动把 x64 编译器切换到 x86 模式。在 IDE 中，请选择架构匹配的 Visual Studio 工具链。
 
+<a id="incremental-builds"></a>
+
+## 复用构建缓存
+
+同一工作区最多保留一套构建缓存。首次配置默认用 `out/build/current`，下文示例中的构建目录按实际目录替换。缓存可用时，在原目录执行 `cmake --build <构建目录> --target <目标>`。没有可用缓存时，完整构建所需目标。切换不兼容的配置时替换旧缓存，保留已有运行文件和资源。Windows 客户端目标仍会按下文说明重建插件。
+
+1. 核对 `CMakeCache.txt` 中的源码根目录、工具链、架构和配置，确认目标来自当前工作树。不要把源码快照的构建目录用于当前工作树。
+2. 使用 MSVC 和 Ninja 时，在相同的开发者环境和代码页下配置、编译。用 `ninja -C <构建目录> -t deps` 检查已编译的引擎对象。强制包含的 `Core/BuildConfig.h` 应出现在依赖中。即使显示 `VALID`，这类对象的依赖数为零也说明缓存不可用。
+3. 修改共享头文件后，先用 `ninja -C <构建目录> -n <目标>` 检查重编范围。若预演只列出重新配置步骤，先完成配置再检查。若依赖缺失，检查 `CMakeFiles/rules.ninja` 中的 `msvc_deps_prefix` 是否与编译器 `/showIncludes` 的输出一致。消除差异后重新生成受影响的对象和依赖记录，再验证新缓存。
+
 <a id="targets-and-outputs"></a>
 
 ## 构建目标和输出

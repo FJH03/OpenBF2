@@ -129,8 +129,11 @@
   启动冒烟测试、长时间稳定性测试、关服及端口重新绑定探测，都必须显式指定 16567 以外的空闲端口。
   使用 16567 可能将所有者踢出当前游戏。测试配置的 `sv.serverPort`、测试程序的 `BF2_PORT`
   和测试客户端的目标端口必须一致。不得依赖默认端口，也不得为了腾出端口停止或重启所有者的服务器。
-- 全量构建会清空输出目录。并行作业时，须将 `BF2_BUILD_OUT` 设为代理独占的目录。
-  不得复用或删除其他代理的构建目录，也不要依赖其他构建可能正在改写的共享日志。
+- **整个工作区最多保留一套构建缓存。有可用缓存就增量编译，没有可用缓存才全量编译。**
+  所有代理共用同一构建目录，首次构建默认用 `out/build/current`。客户端和服务端使用各自的正式目标，共用此目录。
+  禁止按任务、日期、代理或目标另建缓存。遇到其他作业占用时先协调，串行构建。
+  按[构建指南](docs/building.md#incremental-builds)核对源码、架构、工具链、配置及头文件依赖。缓存有效时原地增量构建，保留正式目标自动执行的插件步骤。
+  切换不兼容的配置或依赖记录失效时，只替换已确认的旧构建缓存，再全量构建所需目标。不得清空整个输出目录或删除已有运行文件、资源、源码和日志。
 - 仓库涵盖多个原版二进制映像，各有独立的源码清单。仅用于 AIDLL 的翻译单元不得编入引擎映像。
   不得以递归通配目标文件代替清单，也不得将 `Core/DllModule.cpp` 链接到 `bf2_w32ded`。
 - 不要在 `Code/BF2` 里留下临时提取的转储、清单或链接日志。临时分析文件放在代理独占的构建目录或临时目录，
@@ -164,18 +167,18 @@ cmd /c Code\Tests\runtime_pair.cmd
 # 启动测试程序的编译检查
 cmd /c Code\Build\_bmcheck.cmd
 
-# 在独立目录中全量编译并做诊断链接（选用独占目录）
-$env:BF2_BUILD_OUT = "$PWD\Code\Build\obj_agent_name"
+# 仅在无可用缓存且需要诊断链接时使用，脚本只能清理专用中间文件目录
+$env:BF2_BUILD_OUT = "$PWD\out\build\current\diagnostic-obj"
 cmd /c Code\Build\build.cmd
 Remove-Item Env:BF2_BUILD_OUT
 ```
 
 原生 Linux x86-64 移植版（`bf2` 和 `libdice_py.so`）使用 `linux-x64` 预设及 GCC 或 Clang 构建。
-从这份 Windows 工作副本构建时，使用 WSL 发行版，并在 `/mnt/d` 外选取代理独占的构建目录。
+从这份 Windows 工作副本构建时，使用 WSL 发行版，在 `/mnt/d` 外使用固定目录，同样遵守只保留一套缓存的规则。
 
 ```bash
-cmake --preset linux-x64 -B ~/bf2-linux-<agent>      # 需要 cmake、ninja、g++、libncurses-dev
-cmake --build ~/bf2-linux-<agent> --target bf2 dice_py_check
+cmake --preset linux-x64 -B ~/bf2-linux-current      # 需要 cmake、ninja、g++、libncurses-dev
+cmake --build ~/bf2-linux-current --target bf2 dice_py_check
 ```
 
 共享头文件的改动必须在三套工具链上全部通过，包括上述 MSVC 检查、`msvc-x64` 严格链接和 Linux 构建。
@@ -184,7 +187,7 @@ cmake --build ~/bf2-linux-<agent> --target bf2 dice_py_check
 
 新增 `.cpp` 文件时，确保递归构建发现机制和显式的全量语法检查清单均已覆盖。
 修改广泛引用的头文件、接口、虚函数签名或布局后，除本地翻译单元外，还须运行全量语法检查，
-并在隔离目录中构建全部翻译单元。
+并按上述缓存规则构建受影响的正式目标，确认依赖改动头文件的翻译单元已重编。
 
 酌情使用 `docs/building.md` 记录的 CMake 目标。只启动而不驱动后续流程的冒烟测试不会覆盖
 `GameServer::startServer`、套接字绑定、地图加载、数据包分发或客户端加入。

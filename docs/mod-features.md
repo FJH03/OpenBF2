@@ -26,6 +26,17 @@ Vars.set host-kit-unlocks 0
 
 接入新车型时，确保武器挂在对应的活动炮架下，并让炮管或炮架、车体和甲板的 **`col0` 碰撞网格**贴合各自外形。引擎用这些面算接触位置。后甲板只有可见模型、炮管碰撞体过短，都会留下可见的穿模。M1A1 和 T-90 的后部轮廓不同，两辆车共用这个开关，各自的限位角由各自的网格决定，无需填写车名或车尾俯角表。
 
+## 驾驶时保持主炮朝向
+
+`vehicle-hold-yaw` 和 `vehicle-hold-pitch` 是 `[CHOSEN, not recovered]` 的玩法试验，默认不启用。在 `ServerArchives.con` 中用斜杠分隔对应旋转关节的模板名，并重新启动游戏。MPR 给 M1A1 和 LAV-25 的主炮塔、炮管和炮镜配置了：
+
+```text
+Vars.set vehicle-hold-yaw us_tnk_m1a1_Turret/mpr_lav25_Turret
+Vars.set vehicle-hold-pitch us_tnk_m1a1_Barrel_Base/us_tnk_m1a1_gunner_Camera_base/mpr_lav25_BarrelBase/mpr_lav25_hud_Spring
+```
+
+驾驶员入座后记录世界朝向。转车时横转关节抵消偏航，车头起伏时俯仰关节抵消高低变化；移动鼠标仍使用模板原有的速度和加速度。机械俯仰与防穿模限位仍生效，超出限位时无法保持原朝向。横稳只适用于可全周横转的独立关节，垂稳只适用于有俯仰限位的独立关节；单独挂载的炮镜要和主炮一起启用。不对 AI 生效。联机试验请让重建端使用相同的设置；网络格式不变。
+
 ## 本地练习时
 
 - **想和 AI 自由组队**，设 `Vars.set host-squad-access 1`。自己开离线游戏时，主机玩家可以从列表直接换到同阵营的其他小队、加入私人小队，也可以在倒地或等待重生时入队。六人满队里有普通 AI 队员时，由一名 AI 让位。队长和真人保留位置。指挥官选择入队会卸任。
