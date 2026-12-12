@@ -1,6 +1,7 @@
 // Path:     [ATTESTED] Physics/CollisionMeshTemplate.cpp in both dedicated PE and ELF diagnostics.
 
 #include "CollisionMeshTemplate.h"
+#include "CollisionFaceIndex.h"
 
 #include <cfloat>                                 // FLT_EPSILON - engine normalisation
 #include <cmath>                                  // sqrtf / fabsf - buildEdgeInfo
@@ -8,6 +9,7 @@
 #include <cstring>                                // memset
 #include <cstdio>                                 // debug-template name suffix
 #include <map>                                    // debug faces grouped by material
+#include <unordered_map>
 #include "../Core/Debug.h"
 #include "../Core/Ids.h"
 #include "../Core/SettingsRepostitory.h"         // settings->boolGet("keepAINav") - dice's spelling
@@ -42,6 +44,65 @@ static_assert(sizeof(DebugXMeshFaceColorInfo) == 20, "debug face-color record wi
 }
 namespace world {
 
+// [CHOSEN, not recovered] Index only layers used for mesh-pair queries. Keep
+// the derived data out of the collision asset layout and the mesh interface.
+namespace meshQuery {
+static std::unordered_map<const LocalBoundingBox*, FaceIndex> indexes;
+
+const FaceIndex& indexFor(ICollisionMesh& mesh, const LocalBoundingBox& layer)
+{
+    auto found = indexes.find(&layer);
+    if (found != indexes.end())
+        return found->second;
+    return indexes.emplace(&layer, FaceIndex(mesh)).first->second;
+}
+
+FaceIndex::FaceIndex(ICollisionMesh& mesh)
+{
+    const auto* source = static_cast<const CollisionFace*>(mesh.getFaceVector(0));
+    const auto* vertices = static_cast<const Vec3*>(mesh.getVertexVector(0));
+    const int count = mesh.getFaceCount(0);
+    faces.reserve(count);
+    for (int i = 0; i < count; ++i)
+    {
+        const Triangle face = triangle(source[i], vertices);
+        faces.push_back({face, bounds(face)});
+    }
+    if (count)
+    {
+        nodes.reserve(count);
+        build(0, count);
+    }
+}
+
+int FaceIndex::build(int first, int count)
+{
+    Bounds box = faces[first].box;
+    for (int i = first + 1; i < first + count; ++i)
+    {
+        include(box, faces[i].box.lo);
+        include(box, faces[i].box.hi);
+    }
+    const int index = static_cast<int>(nodes.size());
+    nodes.push_back({box, first, count, 0});
+    if (count <= 4)
+        return index;
+
+    // Median split on the longest axis also balances coincident centroids.
+    const float x = box.hi.x - box.lo.x, y = box.hi.y - box.lo.y, z = box.hi.z - box.lo.z;
+    const auto axis = x >= y && x >= z ? &Vec3::x : y >= z ? &Vec3::y : &Vec3::z;
+    auto begin = faces.begin() + first;
+    const int half = count / 2;
+    std::nth_element(begin, begin + half, begin + count, [axis](const Face& a, const Face& b) {
+        return a.box.lo.*axis + a.box.hi.*axis < b.box.lo.*axis + b.box.hi.*axis;
+    });
+    build(first, half);
+    const int right = build(first + half, count - half);
+    nodes[index].right = right;
+    return index;
+}
+} // namespace meshQuery
+
 // Initializes LOD bounds, BSP, empty containers, and null debug/adjacency storage.
 CollisionLod::CollisionLod()
 {
@@ -54,6 +115,7 @@ CollisionLod::CollisionLod()
 // be released separately by CollisionMeshTemplate::destroyDebugMeshes.
 CollisionLod::~CollisionLod()
 {
+    meshQuery::indexes.erase(&boundingBox);
     delete[] faceAdjacency;
 }
 
@@ -177,6 +239,7 @@ const CollisionLod* CollisionMeshTemplate::getValidLod(int geom, int lod) const
 void CollisionMeshTemplate::addVertex(int geom, int lod, const Vec3& v)
 {
     CollisionLod* l = getValidLod(geom, lod);
+    meshQuery::indexes.erase(&l->boundingBox);
     l->vertices.push_back(v);
     LocalBoundingBox& bb = l->boundingBox;                    // expand(), inline: min/max per axis
     if (v.x < bb.m_min.x) bb.m_min.x = v.x;  if (v.x > bb.m_max.x) bb.m_max.x = v.x;
@@ -194,7 +257,9 @@ void CollisionMeshTemplate::addFace(int geom, int lod, unsigned int a, unsigned 
     f.v1 = static_cast<short>(b);
     f.v2 = static_cast<short>(c);
     f.material = material;
-    getValidLod(geom, lod)->faces.push_back(f);
+    CollisionLod* l = getValidLod(geom, lod);
+    meshQuery::indexes.erase(&l->boundingBox);
+    l->faces.push_back(f);
 }
 
 void CollisionMeshTemplate::verifyPivot() const {}          // 5 B - empty, as shipped
@@ -381,6 +446,7 @@ bool CollisionMeshTemplate::load(io::INonlinearStream* stream, const IObjectTemp
 
             unsigned int faceCount = 0;
             readU32(stream, faceCount);
+            meshQuery::indexes.erase(&lod->boundingBox);
             lod->faces.resize(faceCount);
             if (faceCount) stream->read(&lod->faces[0], 8 * faceCount);
 

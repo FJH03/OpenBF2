@@ -1,5 +1,6 @@
 // Ability display. [INFERRED] Source split from Menu/BF2HudManager.cpp.
 #include "BF2HudManager.h"
+#include "../Game/PlayerCapacity.h"
 #if !defined(_MSC_VER) || !defined(_M_IX86)
 #include "../Math/PortableX87.h"
 #endif
@@ -161,7 +162,7 @@ void BF2HudManager::artillery()
     if (launchArtillery(false)) {
         world::IPlayer* player = world::playerManager->getLocalHumanPlayer();
         if (player) {
-            for (int squad = 0; squad < 10; ++squad) {
+            for (int squad = 0; squad < kSquadSlots; ++squad) {
                 const int team = player->getTeam();
                 static_cast<ISquadManager*>(squadManager)->setIsAccepted(
                     team, squad, false, static_cast<OrderType>(2),
@@ -267,7 +268,7 @@ bool BF2HudManager::supplies(bool silent)
         HudCommander* commander = m_field13c;
         beginSupplyCooldown(now, commander->m_supplyDuration, commander->m_supplyRemaining,
                             commander->m_supplyReloading, commander->m_supplyDeadline);
-        for (int squad = 0; squad < 10; ++squad) {
+        for (int squad = 0; squad < kSquadSlots; ++squad) {
             const int currentTeam = player->getTeam();
             static_cast<ISquadManager*>(squadManager)->setIsAccepted(
                 currentTeam, squad, false, static_cast<OrderType>(2),
@@ -308,7 +309,7 @@ bool BF2HudManager::uav(bool silent)
             game->sendGameEvent(static_cast<unsigned>(-1), event);
         enableVOHelpMessage(20);
         disableVOHelpMessage(18);
-        for (int squad = 0; squad < 10; ++squad) {
+        for (int squad = 0; squad < kSquadSlots; ++squad) {
             const int team = player->getTeam();
             static_cast<ISquadManager*>(squadManager)->setIsAccepted(
                 team, squad, false, static_cast<OrderType>(2),
@@ -353,7 +354,7 @@ bool BF2HudManager::vehicleDrop(bool silent)
             eventManager->postEventNextUpdate(ECGameLogic, 15, event);
         else
             game->sendGameEvent(static_cast<unsigned>(-1), event);
-        for (int squad = 0; squad < 10; ++squad) {
+        for (int squad = 0; squad < kSquadSlots; ++squad) {
             const int team = player->getTeam();
             static_cast<ISquadManager*>(squadManager)->setIsAccepted(
                 team, squad, false, static_cast<OrderType>(2),

@@ -18,6 +18,7 @@
 
 #include "../../../IGame.h"
 #include "../../../IGameLogic.h"
+#include "../../../VehicleTimings.h"
 #include "../../../Utility/Vars.h"
 
 #include "../../../../Core/EventManager.h"
@@ -1056,6 +1057,12 @@ IObject* FireComp::setupProjectile(const Mat4& transform, Vec3& velocity)
 
         m_firedProjectiles.push_back(object);
         IObject* const rootParent = getRootParent(firearm());
+#if defined(_WIN64) && !DEDICATED
+        if (bf2timing::current() && (firearm()->m_template->isBotCountermeasure() ||
+            bf2timing::smokeName(firearm()->getTemplate()->getName()) ||
+            bf2timing::smokeName(object->getTemplate()->getName())))
+            bf2timing::smokeEvent("spawn", firearm(), player, object);
+#endif
 
         const Vec3& position = object->getAbsolutePosition();
         const float aboveWater = position.y

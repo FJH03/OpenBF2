@@ -1,6 +1,7 @@
 // Squad lifetime, membership, orders, and commander control. [INFERRED] source filename.
 
 #include "SquadManager.h"
+#include "../../PlayerCapacity.h"
 #include "../SpawnSystem/SpawnGroup.h"   // ISpawnGroup::setSquad / setTeam
 #include "../SpawnSystem/SpawnManager.h"   // reAddDynamicSpawnGroups - the spawn-group re-wiring
 
@@ -84,7 +85,7 @@ int SquadManager::create(int teamId, const std::string& name)
     return team->createSquad(name);
 }
 
-// Creates ten named squads on each team, alternating team 1 and 2 for each name.
+// Creates the unassigned slot and all playable squads on each team, alternating team 1 and 2 for each name.
 SquadManager::SquadManager()
     : m_refCount(1)                                     // +0x04
     , m_firstCommanderSelectDelay(15.0f)                // +0x14
@@ -93,8 +94,8 @@ SquadManager::SquadManager()
     , m_orderMarker1(0)                                 // +0x20
     , m_orderMarker2(0)                                 // +0x24
 {
-    // Create ten identically named squads for each team, pairing team 1 then team 2.
-    for (int i = 0; i <= 9; ++i)                        // ELF: v1 = 9 .. -1
+    // Create matching names on both teams.
+    for (int i = 0; i < kSquadSlots; ++i)
     {
         const std::string name(kSquadNames[i]);
         create(1, name);                                // team 1
@@ -116,13 +117,13 @@ void SquadManager::removeAllSquads()
 }
 
 // Recreates surviving squads' dynamic spawn groups under their previous IDs after map reload.
-// Requires all ten squads on both teams. Iteration is squad-major, team 1 then 2,
+// Requires all squad slots on both teams. Iteration is squad-major, team 1 then 2,
 // and restores squad before team on each recovered group.
 extern IBase* spawnManager;
 
 void SquadManager::reAddDynamicSpawnGroups()
 {
-    for (int i = 0; i <= 9; ++i)
+    for (int i = 0; i < kSquadSlots; ++i)
     {
         for (int team = 1; team <= 2; ++team)
         {
@@ -234,7 +235,7 @@ void SquadManager::inviteToSquad(int teamId, int squadId, int playerId,
                                  bool invite, bool suppressEvent)
 {
     world::IPlayer* const player = world::playerManager->getPlayerFromId(playerId);
-    if (!player || player->getTeam() != teamId)
+    if (!player || player->getTeam() != teamId || squadId < 1 || squadId > kSquadsPerTeam)
         return;
 
     if (invite)
@@ -366,7 +367,7 @@ bool SquadManager::addToSquad(int /*unused*/, int squadId, int playerId, int tea
 // second privacy query on the true branch.
 void SquadManager::sendSquadManagerState(int connectionId)
 {
-    for (int squadId = 0; squadId < 10; ++squadId)
+    for (int squadId = 0; squadId < kSquadSlots; ++squadId)
     {
         Squad* const team1Squad = getSquad(1, squadId);
         if (team1Squad->getSquadName() != kSquadNames[squadId])
@@ -408,7 +409,7 @@ bool SquadManager::setSquadName(int teamId, int squadId, int playerId,
 
     if (!suppressEvent)
     {
-        for (int otherSquadId = 0; otherSquadId <= 9; ++otherSquadId)
+        for (int otherSquadId = 0; otherSquadId < kSquadSlots; ++otherSquadId)
         {
             if (otherSquadId == squadId)
                 continue;

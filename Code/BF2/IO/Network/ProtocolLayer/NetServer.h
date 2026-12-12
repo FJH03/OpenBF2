@@ -235,7 +235,7 @@ public:
                                                            //   freeConnection + erase
     /* +0x440 */ unsigned int m_pendingRemovalCount;        // resolved - how many of the above are
                                                            //   live; zeroed after the sweep
-    /* +0x444 */ unsigned int m_maxNumberOfConnections;   // = 64
+    /* +0x444 */ unsigned int m_maxNumberOfConnections;   // Configured remote player limit.
     /* +0x448 */ Packet       m_dataPacket;               // by value, 0x18
     /* +0x460 */ unsigned int m_port;                     // = 16567 - the stock BF2 port
     /* +0x464 */ UDPSocket*   m_listenSocket2;            // = 0  two sockets, both cleared here
@@ -288,8 +288,8 @@ public:
     /* +0x4DC */ unsigned int m_reconnectTimeout;         // = 0
     /* +0x4E0 */ bool         m_bDebugNetwork;            // = 0  - init() reads "GSDebugNetwork"
     /* +0x4E4 */ Mutex        m_mutex4E4;                 // by value  [UNRESOLVED role]
-    // Pool of 64 connection pointers allocated by init.
-    /* +0x4E8 */ SWConnection** m_swConnections;           // = 0; init allocates 64 slots
+    // init allocates one slot per possible remote player.
+    /* +0x4E8 */ SWConnection** m_swConnections;
     /* +0x4EC */ bool         m_stopRequested;            // resolved - the receive thread's stop
                                                           //   flag, tested under m_stopMutex
     /* +0x4F0 */ PacketFilter m_packetFilter;             // by value, 0x10 - see the size note

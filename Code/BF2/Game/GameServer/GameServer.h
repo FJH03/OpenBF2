@@ -213,11 +213,10 @@ public:
     virtual bool isPythonValid();                                                      // +0x1E0
     virtual void setPythonValid(int, bool);                                            // +0x1E4
 
-    // Not virtual - createPlayer is its only caller. 0x80AFCA0.
-    world::IPlayer* createPlayerWithValidName(const std::string& name, int id);
+    // Shared by locally created players and remote joins. 0x80AFCA0.
+    world::IPlayer* createPlayerWithValidName(const std::string& name, int id, bool isAI = false);
 
     // non-virtual recovered methods
-    void limitCoopPlayers();                                  // this batch
     void waitForClients();                                    // this batch
     bool handleUnloadLevel();                                 // this batch
     void findNetworkableObjects();                            // this batch

@@ -251,7 +251,7 @@ public:
     virtual void submitSquadRename();            // +298 7B1340, C0 string to squadmanager
     virtual void prepareSquadRename(bool);       // +29C 7B1240: test BL,BL at7B1259 (not fullword)
     virtual void leaveSquad();                   // +2A0 7B1520, console76D3BF returnvoid
-    virtual int findEmptySquad(int team);        // +2A4 7B1750, indices1..9, returnsfirstempty or-1
+    virtual int findEmptySquad(int team);        // +2A4 7B1750, first unused squad or -1
     virtual void sendRequestForOrder();          // +2A8 7AFE90, console76CB0D returnvoid
     virtual void sendRequestEvent(int team, int squad, RequestEvent::RequestTypes);
                                                  // +2AC 7AFF10; see decisive evidence below

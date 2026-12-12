@@ -124,13 +124,13 @@ int HudSquad::toggleSelectedSquad(int squad)
 {
     m_field08c = squad == m_field08c ? -1 : squad;
     m_expanded.reset();
-    if (m_field08c > -1) m_expanded.set(std::max(0, std::min(9, m_field08c)));
+    if (m_field08c > -1) m_expanded.set(std::max(0, std::min(kSquadsPerTeam, m_field08c)));
     return m_field08c;
 }
 void HudSquad::selectSquad(int squad)
 {
     m_field08c = squad;
-    if (squad > 0 && squad < 10
+    if (squad > 0 && squad < kSquadSlots
         && world::playerManager->getNrOfPlayersInSquad(m_team, squad) > 0) {
         selectPlayer(-1);
         return;
@@ -147,7 +147,7 @@ void HudSquad::toggleSquadSelection(int squad)
 }
 void HudSquad::setSquadExpanded(int squad, bool expanded)
 {
-    m_expanded.set(std::max(0, std::min(9, squad)), expanded);
+    m_expanded.set(std::max(0, std::min(kSquadsPerTeam, squad)), expanded);
 }
 void HudSquad::selectPlayer(int playerId)
 {
@@ -156,7 +156,7 @@ void HudSquad::selectPlayer(int playerId)
     if (player) {
         m_field08c = -1;
         const int squad = player->getSquadId();
-        m_expanded.set(std::max(0, std::min(9, squad)));
+        m_expanded.set(std::max(0, std::min(kSquadsPerTeam, squad)));
     } else m_field090 = -1;
 }
 HudSquad::HudSquad(meme::System* system)
@@ -175,7 +175,7 @@ HudSquad::HudSquad(meme::System* system)
     m_columns[2] = 22; m_columns[3] = 45; m_columns[4] = 85;
     m_columns[6] = 116; m_columns[7] = 133; m_columns[5] = 196;
     m_columns[10] = 7; m_columns[11] = 181;
-    for (int i = 0; i < 10; ++i) m_expanded.reset(i);
+    m_expanded.reset();
     m_selectedPlayers.clear();
     m_excludedPlayers.clear();
     m_invitePlayers.clear();
@@ -286,7 +286,7 @@ void HudSquad::setVisible(bool visible)
             m_playerId = player->getId();
             m_isInSquad = m_squadId > 0;
             if (visible != m_visible) {
-                const int squad = m_squadId < 0 ? 0 : (m_squadId > 9 ? 9 : m_squadId);
+                const int squad = m_squadId < 0 ? 0 : (m_squadId > kSquadsPerTeam ? kSquadsPerTeam : m_squadId);
                 m_expanded.set(squad);
                 scrollToSquad();
             }
@@ -376,10 +376,7 @@ void HudSquad::updateWideString(const wchar_t** destination, const wchar_t* sour
     }
 }
 
-// 78E330 (496 B). The two count lines of the squad screen, localised with their tokens.
-// "#TOTAL#" in the squads line is the constant 9 - the nine squad slots, not a count.
-// The squads line goes through an extra wstring built from c_str() (78E4AF), which would drop
-// anything past an embedded NUL; the unassigned line does not. Both kept.
+// Show live player counts and the number of active squads out of the team limit.
 void HudSquad::refreshCounts(int team)
 {
     const int total = world::playerManager->getNrOfPlayerInTeam(team);         // PE +0x94
@@ -393,7 +390,7 @@ void HudSquad::refreshCounts(int team)
         hudManager->replaceWideTokenFromInt(
             hudManager->getLocalizedString("HUD_TEXT_MENU_SPAWN_SQUAD_NUMBER_OF_SQUADS"),
             "#ACTIVE#", world::playerManager->getNrOfActiveSquads(team)),     // +0xA4
-        "#TOTAL#", 9).c_str());
+        "#TOTAL#", kSquadsPerTeam).c_str());
     updateWideString(&m_squadCountText, squads.c_str());                      // +10
 }
 
@@ -406,7 +403,7 @@ void HudSquad::refreshRows(int team)
         fillCommanderRows(team);
     if (m_squadId <= 0 && !m_isCommander)                                       // +94 / +9D
         paintCreateRow(team);
-    for (int squad = 1; squad < 10; ++squad)
+    for (int squad = 1; squad < kSquadSlots; ++squad)
         fillSquadRows(m_sortByScore                                             // +88
                 ? world::playerManager->getPlayersInSquadSortedByScore(team, squad)   // PE +0x58
                 : world::playerManager->getPlayersInSquadSortedByRank(team, squad),   // PE +0x5C
@@ -580,7 +577,7 @@ void HudSquad::paintSquadRow(int team, int squad, int memberCount)
         buttonText = hudManager->getLocalizedString(
             std::string("HUD_TEXT_MENU_SPAWN_SQUAD_LEAVE"));                   // 78FDDF, copy-assigned
     meme::TextureHandle arrow = m_textures[0];                                  // +14 button_upp
-    const int bit = squad < 0 ? 0 : (squad > 9 ? 9 : squad);
+    const int bit = squad < 0 ? 0 : (squad > kSquadsPerTeam ? kSquadsPerTeam : squad);
     if (!m_expanded.test(static_cast<std::size_t>(bit)))                       // _Xran 78FE1F unreachable
         arrow = m_textures[1];                                                  // +18 button_down
     m_memberList->appendImageCell0x7c8300(0, m_textures[7], 15.0f, 15.0f,     // iconframe
@@ -834,7 +831,7 @@ void HudSquad::fillSquadRows(const std::list<world::IPlayer*>& members, int team
     if (count == 0)
         return;
     paintSquadRow(team, squad, static_cast<int>(count));
-    const int bit = squad < 0 ? 0 : (squad > 9 ? 9 : squad);
+    const int bit = squad < 0 ? 0 : (squad > kSquadsPerTeam ? kSquadsPerTeam : squad);
     if (!m_expanded.test(static_cast<std::size_t>(bit)))                       // +A4
         return;
     paintPlayerRow(world::playerManager->getPlayerFromId(
@@ -894,7 +891,7 @@ void HudSquad::refreshCreateTag(bool resetLocked)
 }
 std::string HudSquad::getAvailableSquadName(int team, unsigned int index)
 {
-    for (int squad = 0; squad < 10; ++squad) {
+    for (int squad = 0; squad < kSquadSlots; ++squad) {
         if (world::playerManager->getNrOfPlayersInSquad(team, squad) > 0) {
             ISquadInfo* info = static_cast<ISquadManager*>(squadManager)->getSquadInfo(team, squad);
             if (info && defaultSquadNames[index] == info->getSquadName()) {
@@ -1001,12 +998,10 @@ void HudSquad::toggleSquadPrivate()
         !info->getIsPrivate(), false);                                          // +0x20, ISquadInfo +04
 }
 
-// 790EF0 (86 B). A squad row's arrow cell (column 12): flip that squad's expansion bit. The test uses
-// the index clamped to 0..9 (bitset _Xran 78F590 unreachable); the RAW squad goes to
-// setSquadExpanded, which clamps again.
+// Toggle the expansion bit for this squad row.
 void HudSquad::toggleSquadExpanded(int squad)
 {
-    const int bit = squad < 0 ? 0 : (squad > 9 ? 9 : squad);
+    const int bit = squad < 0 ? 0 : (squad > kSquadsPerTeam ? kSquadsPerTeam : squad);
     setSquadExpanded(squad, !m_expanded.test(static_cast<std::size_t>(bit)));  // +A4, 78FA60
 }
 

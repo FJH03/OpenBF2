@@ -62,6 +62,8 @@ public:
     virtual void setServerFavorite(bool);                 // +0x90
     virtual ~HudInformationLayer();                      // +0x94
     void handleEvent(EventCategory, unsigned int, EventNode*, void*) override;
+    // Restore standard selections while keeping this level's available variants.
+    void resetKitSelection();
 
 private:
     template<class T> struct Storage {
@@ -72,6 +74,7 @@ private:
     template<class T> int registerValue(Storage<T>&, const std::string&, T*, int);
     template<class T> T* findValue(Storage<T>&, int);
     void handleHudEvent(unsigned int, EventNode*, void*);
+    void clearKitCustomization();
     void updateHitDirection(bool, float);
     void findClosestControlPoint();
     void setCloseToControlPointTeam(int);
@@ -310,6 +313,15 @@ private:
         bool ShowNightVisionGauge; // PE +0x59c
         unsigned char unknown59d[3];
     } m_state;
+
+    struct KitCustomization {
+        bool hasAlt = false;
+        bool stdSelected = true;
+        const char* weaponIcon[2];
+        bool abilityShow[2][6] = {};
+        const char* abilityIcon[2][6];
+    } m_kitCustomization[2][7];
+
     friend struct HudInformationLayerFixture;
 };
 } }

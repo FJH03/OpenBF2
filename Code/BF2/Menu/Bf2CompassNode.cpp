@@ -13,7 +13,7 @@ const float radiansToDegrees = 57.295776f;
 const float oneOverFullTurn = 0.0027777778f;
 }
 
-Bf2CompassNode::Bf2CompassNode(const char* name, int direction, bool snap, bool wrap)
+Bf2CompassNode::Bf2CompassNode(const char* name, int direction, bool wrap, bool snap)
     : Bf2BarNode(nullptr, 3), m_snapTexturePrimary(0), m_snapTextureSecondary(0),
       m_offset(0), m_snapEnabled(snap), m_wrapEnabled(wrap)
 {
@@ -136,23 +136,20 @@ void Bf2CompassNode::paintSelf(System* system, const NodeState* state,
     }
     if (!m_wrapEnabled) return;
 
-    const float border = static_cast<float>(m_fillRight);
+    // [CHOSEN, not recovered] See "Compass ticks at the heading seam" in Retail fixes.
+    // Both ends of atan2's range are valid. Compare in the same pixels as shift.
+    const float period = m_textureRect.width - static_cast<float>(m_fillRight);
+    const float offset = static_cast<float>(m_offset);
     if (shift < 0) {
-        if (static_cast<float>(m_offset) - (m_textureRect.width - border) * 0.5f
-            <= static_cast<float>(shift)) {
-            strip.x = strip.x - m_textureRect.width + border;
-            Quad wrapped(&strip, bounds);
-            drawContextTexture(context, system, texture, &wrapped);
-        }
-        return;
+        if (shift < std::floor(offset - period * 0.5f)) return;
+        strip.x -= period;
+    } else {
+        if (shift <= period - bounds->width || shift > std::floor(offset + period * 0.5f))
+            return;
+        strip.x += period;
     }
-    if (static_cast<float>(shift) > m_textureRect.width - border - bounds->width &&
-        static_cast<float>(shift)
-            < (m_textureRect.width - border) * 0.5f + static_cast<float>(m_offset)) {
-        strip.x = strip.x + m_textureRect.width - border;
-        Quad wrapped(&strip, bounds);
-        drawContextTexture(context, system, texture, &wrapped);
-    }
+    Quad wrapped(&strip, bounds);
+    drawContextTexture(context, system, texture, &wrapped);
 }
 
 #if defined(_M_IX86)

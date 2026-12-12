@@ -2,6 +2,7 @@
 // by name but carries no such class.
 #include "GameServerSettings.h"
 #if !DEDICATED
+#include "PlayerCapacity.h"
 #include "GameServer/ServerSettings.h"    // serverSettings - the dedicated record this class mirrors
 #include "../Core/Ids.h"
 #include "../Core/SettingsRepostitory.h"  // settings - GSModDirectory
@@ -224,7 +225,7 @@ void GameServerSettings::reset()
         m_password = "";
         m_internet = false;
         m_bandwidthChoke = 0;
-        m_maxPlayers = 16;
+        m_maxPlayers = kPlayerCapacity;
         m_gameMode = "gpm_cq";
         m_startDelay = 2;
         m_minPlayersForVoting = 2;
@@ -274,7 +275,7 @@ void GameServerSettings::reset()
         m_voipBFServerPort = 55124;
         m_voipSharedPassword = "";
         m_coopBotRatio = 50.0f;
-        m_coopBotCount = 16;
+        m_coopBotCount = kPlayerCapacity;
         m_coopBotDifficulty = 50.0f;
         m_noVehicles = false;
     }
@@ -291,7 +292,7 @@ void GameServerSettings::setInternet(bool value) { m_internet = value; }
 int GameServerSettings::getBandwidthChoke() { return m_bandwidthChoke; }
 void GameServerSettings::setBandwidthChoke(int value) { m_bandwidthChoke = value; }
 int GameServerSettings::getMaxPlayers() { return m_maxPlayers; }
-void GameServerSettings::setMaxPlayers(int value) { m_maxPlayers = value; }
+void GameServerSettings::setMaxPlayers(int value) { m_maxPlayers = clampPlayerCount(value); }
 std::string GameServerSettings::getGameMode() { return m_gameMode; }
 void GameServerSettings::setGameMode(std::string value) { m_gameMode = value; }
 int GameServerSettings::getStartDelay() { return m_startDelay; }
@@ -379,7 +380,7 @@ void GameServerSettings::setFriendlyFireWithMines(bool value) { m_friendlyFireWi
 float GameServerSettings::getCoopBotRatio() { return m_coopBotRatio; }
 void GameServerSettings::setCoopBotRatio(float value) { m_coopBotRatio = value; }
 int GameServerSettings::getCoopBotCount() { return m_coopBotCount; }
-void GameServerSettings::setCoopBotCount(int value) { m_coopBotCount = value; }
+void GameServerSettings::setCoopBotCount(int value) { m_coopBotCount = clampPlayerCount(value); }
 float GameServerSettings::getCoopBotDifficulty() { return m_coopBotDifficulty; }
 void GameServerSettings::setCoopBotDifficulty(float value) { m_coopBotDifficulty = value; }
 bool GameServerSettings::getNoVehicles() { return m_noVehicles; }

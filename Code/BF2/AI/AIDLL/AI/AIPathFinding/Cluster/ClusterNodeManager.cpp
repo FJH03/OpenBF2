@@ -189,14 +189,9 @@ ClusterNode* ClusterNodeManager::getNeighbourOfNode(ClusterNode* node, unsigned 
     const Cluster& cluster = m_clusterGraph->m_clusters[node->m_key];
     unsigned short neighbourPortal = 0xFFFF;
     unsigned short bestPortal;
-    if (portal >= cluster.m_numberOfPortals)
-    {
-        status = nodeStatus::kInvalid;
-        return 0;
-    }
-
-    float cost = findBestPortalAndCost(bestPortal, neighbourPortal, node, node->m_portal, portal,
-                                       node->m_key);
+    // [CHOSEN, not recovered] Check the end before reading each portal, including
+    // the step after the last unusable one. See "Cluster portal bounds" in Retail fixes.
+    float cost;
     for (;;)
     {
         if (cluster.m_numberOfPortals <= portal)
@@ -204,12 +199,12 @@ ClusterNode* ClusterNodeManager::getNeighbourOfNode(ClusterNode* node, unsigned 
             status = nodeStatus::kInvalid;
             return 0;
         }
+        cost = findBestPortalAndCost(bestPortal, neighbourPortal, node, node->m_portal, portal,
+                                     node->m_key);
         if (cost >= 0.0f && neighbourPortal != 0xFFFF && node->m_portal != portal &&
             bestPortal >= portal)
             break;
         ++portal;
-        cost = findBestPortalAndCost(bestPortal, neighbourPortal, node, node->m_portal, portal,
-                                     node->m_key);
     }
 
     const ClusterPortal* const exit = m_clusterGraph->getClusterPortal(

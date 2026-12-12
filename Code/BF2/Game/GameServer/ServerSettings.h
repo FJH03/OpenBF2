@@ -16,9 +16,7 @@ namespace hfe {
 class ServerSettings
 {
 public:
-    // The complete default table - see the layout block below. Ends by calling setMaxPlayers(16),
-    // which is where the shipped default of 16 players comes from (the `settings` repository is
-    // null during static initialisation, so the command-line consult inside is skipped).
+    // Defaults to the shared roster capacity. A command-line override takes precedence.
     ServerSettings();
 
     // Returns the function-local singleton, published through serverSettings before main.
@@ -151,8 +149,7 @@ public:
     // ... m_allowFreeCam +0x50 / m_allowExternalViews +0x51 are declared above ...
     bool  m_allowNoseCam;                // +0x52  true
     bool  m_hitIndicator;                // +0x53  true
-    // ... m_maxPlayers +0x54 is declared above (ctor: 0, then setMaxPlayers(16) as its last act -
-    //     with `settings` null during static init that stores the clamped 16) ...
+    // m_maxPlayers +0x54 is declared above.
     int   m_playersNeededToStart;        // +0x58  2
     float m_notEnoughPlayersRestartDelay;// +0x5C  5.0f
     int   m_startDelay;                  // +0x60  2
@@ -181,7 +178,7 @@ public:
     bool  m_autoBalanceTeam;             // +0xC8  false
     float m_teamRatioPercent;            // +0xCC; defaults to 100.0f.
     float m_coopBotRatio;                // +0xD0  50.0f
-    int   m_coopBotCount;                // +0xD4  16
+    int   m_coopBotCount;                // +0xD4  shared population target
     float m_coopBotDifficulty;           // +0xD8  50.0f
     std::string m_sponsorText;           // +0xDC  ""
     std::string m_sponsorLogoURL;        // +0xE0  ""

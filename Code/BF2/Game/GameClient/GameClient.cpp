@@ -12,6 +12,7 @@
 #include "../../Core/Ids.h"
 #include "../../Core/ClassManager.h"
 #include "../../Core/EventManager.h"
+#include "../../Core/FrameTimings.h"
 #include "../../Core/SettingsRepostitory.h"
 #include "../../Core/Debug.h"
 #include "../../Core/StringUtil.h"                   // formatString (PE 4310D0)
@@ -446,6 +447,7 @@ bool GameClient::update(int steps, float dt)
             world::responsePhysicsManager->startFrame();                    // +0x2C
             if (i == steps - 1)
             {
+                bf2timing::Scope audioTimer(bf2timing::SimAudio);
                 // 4D5945: a playing demo listens from the spectator camera (identity Mat4 440B20,
                 // then 54BC20), with a zero velocity; the recorder test is repeated here.
                 if (demoPlaybackActive(m_demoRecorder))
@@ -724,10 +726,16 @@ bool GameClient::stepLocalPrediction(float dt)
 // Local input is quantized through PlayerAction before prediction; see sampleLocalInput.
 bool GameClient::stepWorld(float dt)
 {
+    // [CHOSEN, not recovered] Count steps after client catch-up and watchdog checks.
+    bf2timing::Scope stepTimer(bf2timing::SimStep);
+    bf2timing::Scope timer(bf2timing::SimEvents);
     eventManager->processEvents(dt);                                   // ds:9FF964, +0x20
+    timer.next(bf2timing::SimTriggers);
     updateTriggerManager(dt);                                          // Game::
+    timer.next(bf2timing::SimLogic);
     gameLogic->update(dt);                                             // ds:99EF80, +0x20
 
+    timer.next(bf2timing::SimPlayers);
     // THE remote-player half OF checkPlayerTriggers: every other player's weapon, sprint and
     // reload state is replayed onto the vehicle they are in - but only for a vehicle the server is
     // actually ghosting to us.
@@ -791,8 +799,10 @@ bool GameClient::stepWorld(float dt)
     }
 
     sampleLocalInput(dt);
+    timer.next(bf2timing::SimObjects);
     world::objectManager->updateObjects(dt, static_cast<world::UpdateFreqencyType>(0), 3);   // +0x28
 
+    timer.next(bf2timing::SimPhysics);
     // the same four gates as stepLocalPrediction, re-tested rather than shared.
     if (world::IPlayer* const local = world::playerManager->getLocalHumanPlayer())   // +0x30
     {
@@ -803,6 +813,7 @@ bool GameClient::stepWorld(float dt)
 
     if (!isLightmapRenderingNode())
     {
+        timer.next(bf2timing::ClientPredict);
         predictRemoteObjects(dt);
         world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();
         // getVehicle() three times, and the gate is the vehicle's parent (+0x28), so yaw
@@ -811,12 +822,15 @@ bool GameClient::stepWorld(float dt)
             performYawStabilisation(local->getVehicle());
     }
 
+    timer.next(bf2timing::SimCollision);
     // resetCachedCollisionObjects brackets the world-collision pass - called on both sides.
     world::responsePhysicsManager->resetCachedCollisionObjects();       // PE +0x24 = ELF +0x28
     updateWorldCollision(dt);                                           // Game::
     world::responsePhysicsManager->resetCachedCollisionObjects();
 
+    timer.next(bf2timing::ClientPredict);
     stepLocalPrediction(dt);
+    timer.next(bf2timing::SimPost);
     world::physicsNodeManager->postFrameUpdate();                       // PE +0x24 = ELF +0x28
     world::responsePhysicsManager->postFrameUpdate();                   // PE +0x30 = ELF +0x34
 
@@ -884,6 +898,7 @@ bool GameClient::connectionWatchdog(double delta)
 // Notification codes 23/24 set a message without disconnecting; 25 disconnects without a reason.
 bool GameClient::receive(float dt)
 {
+    bf2timing::Scope timer(bf2timing::ClientReceive);
     (void) dt;
     if (!m_connection)
         return true;
@@ -994,6 +1009,7 @@ bool GameClient::receive(float dt)
 // forces an immediate send. [UNRESOLVED] Client stepped-send field identity.
 void GameClient::transmit(int steps, double delta)
 {
+    bf2timing::Scope timer(bf2timing::ClientSend);
     if (!m_netClient)
         return;
     int ping = 0;

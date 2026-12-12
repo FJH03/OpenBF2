@@ -1,10 +1,11 @@
-// GameSpy query snapshot containing 45 server strings and 64 rows of eight player
-// strings. update rebuilds it from live game state; getters check their indices.
+// GameSpy query snapshot containing 45 server strings and eight strings per player.
+// update rebuilds it from live game state; getters check their indices.
 // Preserve virtual order across the differing PE/ELF destructor-slot conventions.
 
 #ifndef GAME_MATCHMAKING_SERVER_SERVERQUERYCACHE_H
 #define GAME_MATCHMAKING_SERVER_SERVERQUERYCACHE_H
 
+#include "../../PlayerCapacity.h"
 #include <string>
 
 namespace dice {
@@ -36,7 +37,8 @@ enum PlayerQueryKey
     NUM_PLAYER_KEYS
 };
 
-enum { NUM_PLAYERS = 64 };
+// [CHOSEN, not recovered] Query rows include both human players and bots.
+enum { NUM_PLAYERS = kPlayerCapacity };
 
 class IServerQueryCache
 {

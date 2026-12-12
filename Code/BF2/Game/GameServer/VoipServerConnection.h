@@ -94,8 +94,7 @@ public:
     // drains the channel (PE 0x54B900: FullRoutingUpdate then Receive).
     void Update(float dt);
 
-    // PE 0x54B700, 502 B. Every ~5 s rebuilds the 65-slot routing table, appends the invariant
-    // version/session header and sends it as message 103.
+    // Refreshes the fixed routing table and the individual routes outside it.
     void FullRoutingUpdate(float dt);
 
     // ELF 0x81275d0. Reads the trailing packet-id byte into packetId and decrements length; reports

@@ -285,13 +285,47 @@ void HudInformationLayer::setCloseToControlPointTeam(int team)
     m_state.CPInterfaceEnabled = false;
 }
 
-// . Events2..51,53..69 and every out-of-range ID do nothing.
+void HudInformationLayer::resetKitSelection()
+{
+    for (auto& team : m_kitCustomization)
+        for (KitCustomization& kit : team)
+            kit.stdSelected = true;
+}
+
+void HudInformationLayer::clearKitCustomization()
+{
+    // Keep the addresses bound to HUD nodes. Only the path strings are owned here.
+    auto clearPath = [](const char*& path) {
+        if (path != emptyString)
+            ::operator delete(const_cast<char*>(path));
+        path = emptyString;
+    };
+    resetKitSelection();
+    for (auto& team : m_kitCustomization) {
+        for (KitCustomization& kit : team) {
+            kit.hasAlt = false;
+            for (const char*& path : kit.weaponIcon)
+                clearPath(path);
+            for (auto& variant : kit.abilityIcon)
+                for (const char*& path : variant)
+                    clearPath(path);
+            for (auto& variant : kit.abilityShow)
+                for (bool& shown : variant)
+                    shown = false;
+        }
+    }
+}
+
 void HudInformationLayer::handleHudEvent(unsigned int id, EventNode*, void* data)
 {
     switch (id) {
     case 1:
         if (hudManager->getMap())
             setCloseToControlPointTeam(hudManager->getMap()->getCloseToControlPointTeam());
+        break;
+    case 5:
+        // [CHOSEN, not recovered] beginLoadStats precedes the next level's Init.con.
+        clearKitCustomization();
         break;
     case 52:
         m_state.field19c = m_state.field1a4;
@@ -1217,6 +1251,29 @@ HudInformationLayer::HudInformationLayer() : m_refCount(1), m_nextId(0)
     registerFloat("FriendlyTicketBleed", &m_state.FriendlyTicketBleed);
     registerFloat("EnemyTicketBleed", &m_state.EnemyTicketBleed);
     registerBool("ServerInfoSelected", &m_state.weaponFlags[30]);
+
+    // [CHOSEN, not recovered] Own the PR 1.9 rhooks customization data in the native HUD.
+    const char* const variants[] = {"Std", "Alt"};
+    for (int team = 1; team <= 2; ++team) {
+        for (int slot = 0; slot < 7; ++slot) {
+            KitCustomization& kit = m_kitCustomization[team - 1][slot];
+            const std::string name = formatString("Team%dKit%d", team, slot);
+            registerBool(name + "HasAlt", &kit.hasAlt);
+            registerBool(name + "StdSelected", &kit.stdSelected);
+            for (int variant = 0; variant < 2; ++variant) {
+                const std::string prefix = name + variants[variant];
+                kit.weaponIcon[variant] = emptyString;
+                registerString(prefix + "Path", &kit.weaponIcon[variant]);
+                for (int icon = 0; icon < 6; ++icon) {
+                    const std::string ability = prefix + formatString("AbilityIcon%d", icon);
+                    kit.abilityIcon[variant][icon] = emptyString;
+                    registerString(ability + "Path", &kit.abilityIcon[variant][icon]);
+                    registerBool(ability + "Show", &kit.abilityShow[variant][icon]);
+                }
+            }
+        }
+    }
+
     m_blinkers = new hud::HudBlinkManager;
     hud::HudFloatBlinker* friendly = new hud::HudFloatBlinker(&m_state.field88,
         &m_state.FriendlyTicketBleed, true, 1.0f, true);
@@ -1413,6 +1470,7 @@ HudInformationLayer::~HudInformationLayer()
     delete m_blinkers;
     eventManager->unregisterEventHandler(ECHud, this);
     eventManager->unregisterEventHandler(ECGame, this);
+    clearKitCustomization();
     if (m_state.LocalScore != emptyString) delete[] m_state.LocalScore;
     if (m_state.EnemyTicketsString != emptyString) delete[] m_state.EnemyTicketsString;
     if (m_state.FriendlyTicketsString != emptyString) delete[] m_state.FriendlyTicketsString;

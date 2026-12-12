@@ -12,11 +12,13 @@
 #ifndef BF2_VOIPSERVER_VOIPSERVERINSTANCE_H   // [INFERRED] guard style
 #define BF2_VOIPSERVER_VOIPSERVERINSTANCE_H
 
+#include <chrono>
 #include <deque>
 #include <map>
 #include <string>
 
 #include "../Core/Timer.h"
+#include "../Game/PlayerCapacity.h"
 #include "VoipClients.h"
 #include "VoipDebug.h"
 #include "VoipPackets.h"
@@ -105,6 +107,12 @@ private:
     int                      m_connectionFlag2;       // +0x1280  [UNRESOLVED]; cleared by NullifyConnection
     CDebugRoutingState       m_debugRouting;          // +0x1288
     CDebugVoiceTrace         m_debugVoiceTrace;       // +0x1298
+
+    // [CHOSEN, not recovered] Message 103 cannot replace missing removals
+    // for the individually refreshed players. Keep expiry local to this server.
+    using RouteClock = std::chrono::steady_clock;
+    RouteClock::time_point m_nextRouteCheck{};
+    RouteClock::time_point m_routeExpiry[dice::hfe::kPlayerCapacity - BF2VoipPacketData::kFullRoutingRemoteSlots]{};
 };
 
 } // namespace BF2VoipServer

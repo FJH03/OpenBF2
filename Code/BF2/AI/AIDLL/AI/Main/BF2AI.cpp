@@ -44,6 +44,8 @@
 #include "AISettingsInterfaces.h"   // IAISettings / IAISettingsModifier
 #include "../../../AIInterface/BFKnowledge/BFGame.h"   // IAIGame::getAISettingsFromGame
 #include "CommonSingletonServer.h"                   // + AISingletonServerUpdater, step 3
+#include "../../../../Core/ParallelFor.h"
+#include "../../../../Core/FrameTimings.h"
 
 namespace dice {
 namespace hfe {
@@ -243,6 +245,11 @@ bool BF2AI::init()
 
     // Refresh cached pointers after all subsystems have registered.
     AISingletonServer::updateStaticMethods();
+    // [CHOSEN, not recovered] Start only once the AI services are ready.
+#if defined(_WIN64)
+    bf2timing::current() = static_cast<bf2timing::Frame*>(classManager->getSimpleSingleton(bf2timing::RegistryKey));
+#endif
+    jobs::start();
 
     // Mark initialization complete.
     m_shuttingDown = false;
@@ -259,6 +266,7 @@ bool BF2AI::clear()
     // lowered first, and lowered again at the very end - two stores to the same byte with the
     // whole teardown between them. Reproduced.
     m_initialized = false;
+    jobs::stop();
 
     // The AI's own singleton-server updater, destroyed by name. Note it is registered as
     // "AISingletonServerUpdater" but AISingletonServer::updateStaticMethods kicks
@@ -422,10 +430,8 @@ int BF2AI::getSettingsFromMenu(bool /*fromMenu*/)
     IAISettings* const settings =
         static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings);
 
-    // the content'S OPT-out. `aiSettings.overrideMenuSettings 1` in a mod's AIDefault.ai makes the
-    // script's values win; the stock file has that line commented out, so the game's win.
-    if (settings->overrideMenuSettings())
-        return 1;
+    // [CHOSEN, not recovered] A mod can override skill without overriding the shared roster.
+    const bool scriptOverridesMenu = settings->overrideMenuSettings();
 
     IAIGame* const game =
         static_cast<IAIGame*>(CommonSingletonServer::m_iaiGame);
@@ -442,7 +448,8 @@ int BF2AI::getSettingsFromMenu(bool /*fromMenu*/)
 
     modifier->setMaxNBots(a);
     modifier->maxBotsIncludeHumans(b);
-    modifier->setBotSkill(c);
+    if (!scriptOverridesMenu)
+        modifier->setBotSkill(c);
     return 1;
 }
 

@@ -6,6 +6,7 @@
 #include "BF2ClientSeams.h"
 #endif
 #include "BF2.h"
+#include "../../Core/FrameTimings.h"
 
 #include "BF2Engine.h"                              // [INFERRED] path: Game/Main/BF2Engine.cpp is
                                                     // attested, so a matching header is assumed.
@@ -65,6 +66,227 @@ namespace memory { void memory_update_modules(const char*) { } }
 #  if defined(__APPLE__)
 #    include "../../Platform/Gfx/Metal/EffectShaders.h"
 #  endif
+#endif
+
+#if defined(_WIN64) && !DEDICATED
+#include <share.h>
+#include <algorithm>
+#include "../VehicleTimings.h"
+#include "../Objects/IPlayer.h"
+#include "../../Core/Ids.h"
+
+// [CHOSEN, not recovered] One trace per process. Only the host writes it, and
+// the gap before each frame includes the preceding row's logging overhead.
+namespace bf2timing {
+static Frame frame;
+static std::FILE* output;
+static Clock::time_point start, previousEnd;
+static std::int64_t epochUs, gapUs;
+static unsigned number;
+static std::FILE *vehicles, *smoke;
+static std::vector<VehicleRow> vehicleRows;
+thread_local VehicleRow* activeVehicle;
+
+struct SmokeEvent {
+    std::int64_t epoch;
+    const char* stage;
+    int player, bot;
+    unsigned rootId, sourceId, spawnedId;
+    std::string root, source, spawned;
+};
+static std::vector<SmokeEvent> smokeEvents;
+
+// Walk the parents without changing the engine's root cache.
+static IObject* rootOf(IObject* object)
+{
+    while (object->getParent())
+        object = object->getParent();
+    return object;
+}
+
+VehicleScope::VehicleScope(IObject* controlled, IPlayer* player, bool bot)
+    : tracing_(controlled && current() && current()->recording && vehicles)
+{
+    if (!tracing_)
+        return;
+    auto* root = rootOf(controlled);
+    vehicleRows.emplace_back();
+    VehicleRow& row = vehicleRows.back();
+    row.controlled = controlled;
+    row.rootId = root->getObjectId();
+    row.controlledId = controlled->getObjectId();
+    row.step = frame.calls[SimStep] + 1;
+    row.playerId = player->getId();
+    row.bot = bot;
+    row.rootName = root->getTemplate()->getName();
+    row.controlledName = controlled->getTemplate()->getName();
+    activeVehicle = &row;
+    row.start = Clock::now();
+}
+
+VehicleScope::~VehicleScope()
+{
+    if (!tracing_)
+        return;
+    auto& row = *activeVehicle;
+    row.totalNs = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - row.start).count();
+    activeVehicle = nullptr;
+    for (int i = VehicleBody; i <= VehicleFx; ++i)
+    {
+        frame.ns[i] += row.ns[i - VehicleBody];
+        frame.calls[i] += row.calls[i - VehicleBody];
+    }
+}
+
+void VehicleNode::record(std::int64_t elapsed)
+{
+    using namespace dice::hfe::world;
+    Phase part = VehicleChild;
+    if (body_)
+        part = VehicleBody;
+    else
+    {
+        switch (type_->getClassID())
+        {
+        case CID_SoldierTemplate:
+            part = VehicleOccupant;
+            break;
+        case CID_EffectBundleTemplate: case CID_WheelEffectBundleTemplate:
+        case CID_GroundEffectBundleTemplate: case CID_AirDraftEffectBundleTemplate:
+        case CID_EmitterTemplate: case CID_ParticleSystemEmitterTemplate:
+            part = VehicleFx;
+            break;
+        }
+    }
+    row_->ns[part - VehicleBody] += elapsed;
+    ++row_->calls[part - VehicleBody];
+    if (elapsed > row_->slowestNs)
+    {
+        row_->slowestNs = elapsed;
+        row_->slowest = type_->getName();
+    }
+}
+
+bool smokeName(const std::string& name)
+{
+    static const char token[] = "smoke";
+    return std::search(name.begin(), name.end(), token, token + 5,
+        [](char a, char b) { return (a | 32) == b; }) != name.end();
+}
+
+void smokeEvent(const char* stage, IObject* source, IPlayer* player, IObject* spawned)
+{
+    if (!current() || !current()->recording || !smoke)
+        return;
+    const auto offset = std::chrono::duration_cast<std::chrono::microseconds>(Clock::now() - start).count();
+    auto* root = rootOf(source);
+    smokeEvents.push_back({epochUs + offset, stage, player ? player->getId() : -1,
+        player ? int(player->getIsAIPlayer()) : -1, root->getObjectId(), source->getObjectId(),
+        spawned ? spawned->getObjectId() : 0, root->getTemplate()->getName(),
+        source->getTemplate()->getName(), spawned ? spawned->getTemplate()->getName() : ""});
+}
+
+static void writeDetails(bool flush)
+{
+    for (const auto& row : vehicleRows)
+    {
+        const auto offset = std::chrono::duration_cast<std::chrono::microseconds>(row.start - start).count();
+        std::fprintf(vehicles, "%u,%lld,%u,%d,%d,%u,\"%s\",%u,\"%s\",%lld", number, epochUs + offset,
+            row.step, row.playerId, row.bot, row.rootId, row.rootName.c_str(), row.controlledId,
+            row.controlledName.c_str(), row.totalNs);
+        auto other = row.totalNs;
+        for (int i = 0; i <= VehicleFx - VehicleBody; ++i)
+        {
+            std::fprintf(vehicles, ",%lld,%u", row.ns[i], row.calls[i]);
+            other -= row.ns[i];
+        }
+        std::fprintf(vehicles, ",%lld,\"%s\",%lld\n", other, row.slowest.c_str(), row.slowestNs);
+    }
+    vehicleRows.clear();
+    for (const auto& e : smokeEvents)
+        std::fprintf(smoke, "%u,%lld,%s,%d,%d,%u,\"%s\",%u,\"%s\",%u,\"%s\"\n",
+            number, e.epoch, e.stage, e.player, e.bot, e.rootId, e.root.c_str(),
+            e.sourceId, e.source.c_str(), e.spawnedId, e.spawned.c_str());
+    if (vehicles && flush)
+        std::fflush(vehicles);
+    if (smoke && !smokeEvents.empty())
+        std::fflush(smoke);
+    smokeEvents.clear();
+}
+
+static void openTrace()
+{
+    const wchar_t* directory = _wgetenv(L"BF2_MODULE_TRACE");
+    if (!directory || !*directory)
+        return;
+    const auto pid = GetCurrentProcessId();
+    const auto seconds = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    const auto suffix = L"-" + std::to_wstring(seconds) + L"-" + std::to_wstring(pid) + L".csv";
+    auto open = [&](const wchar_t* name) {
+        const auto path = std::wstring(directory) + L"\\" + name + suffix;
+        auto* file = _wfsopen(path.c_str(), L"wb", _SH_DENYWR);
+        if (!file)
+            std::fprintf(stderr, "[BF2_MODULE_TRACE] Cannot open %ls (pid %lu)\n", name, pid);
+        return file;
+    };
+    output = open(L"modules");
+    if (!output)
+        return;
+    static char buffer[65536];
+    std::setvbuf(output, buffer, _IOFBF, sizeof(buffer));
+    std::fputs("frame,epoch_us,frame_us,gap_us,game,menu,focus,ticks", output);
+    for (const char* name : Names)
+        std::fprintf(output, ",%s_us,%s_n", name, name);
+    std::fputc('\n', output);
+    std::fflush(output);
+    vehicles = open(L"vehicles");
+    if (vehicles)
+    {
+        static char vehicleBuffer[65536];
+        std::setvbuf(vehicles, vehicleBuffer, _IOFBF, sizeof(vehicleBuffer));
+        std::fputs("frame,epoch_us,step,player,bot,root_id,root,controlled_id,controlled,total_ns,"
+                   "body_ns,body_n,occupant_ns,occupant_n,child_ns,child_n,fx_ns,fx_n,"
+                   "other_ns,slowest,slowest_ns\n", vehicles);
+        std::fflush(vehicles);
+    }
+    smoke = open(L"smoke");
+    if (smoke)
+    {
+        std::fputs("frame,epoch_us,stage,player,bot,root_id,root,source_id,source,spawned_id,spawned\n", smoke);
+        std::fflush(smoke);
+    }
+    current() = &frame;
+    std::fprintf(stderr, "[BF2_MODULE_TRACE] Enabled (pid %lu, tid %lu)\n", pid, GetCurrentThreadId());
+}
+
+static void beginFrame()
+{
+    if (!output)
+        return;
+    start = Clock::now();
+    epochUs = std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    gapUs = number ? std::chrono::duration_cast<std::chrono::microseconds>(start - previousEnd).count() : 0;
+    frame = {};
+    frame.recording = true;
+}
+
+void endFrame(bool game, bool menu, bool focused, int ticks)
+{
+    frame.recording = false;
+    previousEnd = Clock::now();
+    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(previousEnd - start).count();
+    std::fprintf(output, "%u,%lld,%lld,%lld,%d,%d,%d,%d", ++number, epochUs, us, gapUs, game, menu, focused, ticks);
+    for (int i = 0; i < PhaseCount; ++i)
+        std::fprintf(output, ",%lld,%u", (frame.ns[i] + 500) / 1000, frame.calls[i]);
+    std::fputc('\n', output);
+    const bool flush = us >= 50000 || number % 60 == 0 || !smokeEvents.empty();
+    writeDetails(flush);
+    if (flush)
+        std::fflush(output);
+}
+} // namespace bf2timing
 #endif
 
 namespace dice {
@@ -868,6 +1090,9 @@ static int __stdcall bf2Main(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR
 
     g_system->restoreFPUExceptions();               // PE slot +0x2C (ELF +0x30) - empty in every image
 
+#if defined(_WIN64) && !DEDICATED
+    bf2timing::openTrace();
+#endif
     BF2* bf2 = new BF2();                           // operator new(4)
     if (!bf2->init(std::string(lpCmdLine)))
         return 42;
@@ -881,10 +1106,23 @@ static int __stdcall bf2Main(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR
 
     do
     {
+#if defined(_WIN64) && !DEDICATED
+        bf2timing::beginFrame();
+        bf2timing::Scope messages(bf2timing::Messages);
+#endif
         g_system->restoreFPUExceptions();
         bf2->handleInGameWinMessages();
     }
     while (bf2Engine->mainLoop());                  // the PE reads bf2's member; bf2Engine IS that pointer
+
+#if defined(_WIN64) && !DEDICATED
+    if (bf2timing::output)
+        std::fclose(bf2timing::output);
+    if (bf2timing::vehicles)
+        std::fclose(bf2timing::vehicles);
+    if (bf2timing::smoke)
+        std::fclose(bf2timing::smoke);
+#endif
 
     Vars::enableProfiling(false);
 

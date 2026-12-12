@@ -29,7 +29,7 @@ extern ClassManager* classManager;
 extern BF2Engine* bf2Engine;
 namespace ai { extern IBase* g_aiInstance; }
 
-// the 45 server strings and the 64x8 player strings default-construct empty; index 1 is
+// The server and player strings default-construct empty. Index 1 is
 // the build number and index 2 the OS, seeded once here. numPlayers 0, no mod.
 ServerQueryCache::ServerQueryCache()
     : m_numPlayers(0)
@@ -57,7 +57,8 @@ int ServerQueryCache::getNumPlayers() const
 
 const char* ServerQueryCache::getPlayerKey(int player, PlayerQueryKey playerQueryKey) const
 {
-    if (static_cast<unsigned int>(playerQueryKey) <= 7 && static_cast<unsigned int>(player) <= 63)
+    if (static_cast<unsigned int>(playerQueryKey) < NUM_PLAYER_KEYS &&
+        static_cast<unsigned int>(player) < NUM_PLAYERS)
         return m_playerInfo[player].keys[playerQueryKey].c_str();
     return 0;
 }
@@ -146,11 +147,11 @@ void ServerQueryCache::update()
     m_serverKeys[SQK_coopBotDifficulty] = formatString("%f", sv->getCoopBotDifficulty());
     m_serverKeys[SQK_noVehicles]        = (sv->getNoVehicles() == true) ? "1" : "0";
 
-    // the player rows, sorted by score, capped at 64
+    // Preserve score order for the entire roster.
     int playerCount = 0;
     const std::list<world::IPlayer*> players = world::playerManager->getPlayersSortedByScore();
     for (std::list<world::IPlayer*>::const_iterator it = players.begin();
-         it != players.end() && playerCount <= 63; ++it, ++playerCount)
+         it != players.end() && playerCount < NUM_PLAYERS; ++it, ++playerCount)
     {
         world::IPlayer* const player = *it;
         const world::PlayerScoreData* const sd = player->getScoreData();

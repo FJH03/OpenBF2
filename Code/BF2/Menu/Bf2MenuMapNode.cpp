@@ -210,27 +210,17 @@ void Bf2MenuMapNode::addVehicleDrop(int id, hfe::Vec3 position)
     drop.position = position;
     m_vehicleDrops.push_back(drop);
 }
-// +F8, 772CA0 (59 B). (D1); renamed in D2 from setSelectionWord - the
-// proof is at the declaration. A negative squad clears all ten (+40..+64); anything else stores
-// the type. no upper bound, as shipped.
 void Bf2MenuMapNode::setSquadRequestType(int squad, int type)
 {
-    if (squad < 0) {
-        for (int i = 0; i != 10; ++i) m_squadRequestTypes[i] = 0;
-        return;
-    }
-    m_squadRequestTypes[squad] = type;
+    if (squad < 0)
+        std::memset(m_squadRequestTypes, 0, sizeof(m_squadRequestTypes));
+    else if (squad < hfe::kSquadSlots)
+        m_squadRequestTypes[squad] = type;
 }
-// +F4, 77A8D0 (29 B). (D2). The reader: negative -> [0], above 10 -> [10].
-// [10] is one past the array (the +68 word), as shipped - the clamp is 10, not 9.
+
 int Bf2MenuMapNode::getSquadRequestType(int squad)
 {
-    int index = squad;
-    if (squad < 0)
-        return m_squadRequestTypes[0];
-    if (squad > 10)
-        index = 10;
-    return m_squadRequestTypes[index];
+    return m_squadRequestTypes[squad >= 0 && squad < hfe::kSquadSlots ? squad : 0];
 }
 // [CHOSEN] forwarder - see Bf2MenuMapNode.h. BF2HudManagerHudEvents.cpp's caller reaches +F8
 // through this name; it is a virtual dispatch, exactly as the shipped `call [edx+0F8h]` is.
@@ -704,7 +694,7 @@ Bf2MenuMapNode::Bf2MenuMapNode(System* system, const char* name, int, int, int, 
     std::memset(m_field7fc, 0, sizeof(m_field7fc));  // +7FC..823, decoded 0x28
     std::memset(m_squadNumberIcons, 0, sizeof(m_squadNumberIcons));  // +824..84B, decoded 0x28
     std::memset(m_field84c, 0, sizeof(m_field84c));  // +84C..89B, decoded 0x50
-    for (int i = 0; i != 10; ++i) m_squadRequestTypes[i] = 0; // +40..+64
+    std::memset(m_squadRequestTypes, 0, sizeof(m_squadRequestTypes));
     m_field93c[14] = m_system->loadTexture("Ingame/Player/Icons/Minimap/mini_commander1.tga", true); // +974
     m_field93c[15] = m_system->loadTexture("Ingame/Player/Icons/Minimap/mini_commander1.tga", true); // +978, same path twice
     m_field93c[16] = m_system->loadTexture("Ingame/Player/Icons/Minimap/mini_commander2.tga", true); // +97C
@@ -2657,11 +2647,10 @@ TextureHandle Bf2MenuMapNode::getSmallSquadIcon(int squadId)
     return texture;
 }
 
-// 772FB0, virtual +140. Retail deliberately indexes size + 2*squad, so the
-// cache rows overlap; preserve that quirk.
+// Each squad owns three icon sizes.
 TextureHandle Bf2MenuMapNode::getLeaderMapIcon(int squadId, int sizeIndex)
 {
-    TextureHandle& texture = m_field84c[sizeIndex + 2 * squadId];
+    TextureHandle& texture = m_field84c[squadId][sizeIndex == 0 ? 0 : sizeIndex == 2 ? 2 : 1];
     if (!texture) {
         std::string size("Medium");
         if (sizeIndex == 0) size = "Small";
@@ -3539,7 +3528,7 @@ int Bf2MenuMapNode::getSquadLeaderNetworkId(int squad)
     if (!local)
         return -1;
     hfe::ISquadManager* const squads = static_cast<hfe::ISquadManager*>(hfe::squadManager);
-    if (squad > -1 && squad < 10) {
+    if (squad > -1 && squad < hfe::kSquadSlots) {
         hfe::world::IPlayer* const leader = hfe::world::playerManager->getPlayerFromId(
             squads->getSquadLeader(local->getTeam(), squad));                       // +3C
         if (leader && leader->getIsAlive())
@@ -3737,7 +3726,7 @@ void Bf2MenuMapNode::collectSquadOrderIcons(const Rect* bounds)
     if (!local)
         return;
     if (local->getIsCommander()) {                                                    // PE +110
-        for (int squad = 0; squad < 10; ++squad) {
+        for (int squad = 0; squad < hfe::kSquadSlots; ++squad) {
             if (!hfe::hudManager->getCommander())                                     // +258
                 continue;
             if (!hfe::hudManager->getCommander()->isSquadSelected(squad))             // +30
@@ -3775,7 +3764,7 @@ void Bf2MenuMapNode::collectCommanderOrderIcons(const Rect* bounds)
     if (!local)
         return;
     if (local->getIsCommander()) {
-        for (int squad = 0; squad < 10; ++squad) {
+        for (int squad = 0; squad < hfe::kSquadSlots; ++squad) {
             if (!hfe::hudManager->getCommander())
                 continue;
             if (!hfe::hudManager->getCommander()->isSquadSelected(squad))
@@ -3817,7 +3806,7 @@ void Bf2MenuMapNode::collectRequestIcons(const Rect* bounds)
         return;
     hfe::ISquadManager* const squads = static_cast<hfe::ISquadManager*>(hfe::squadManager);
     if (local->getIsCommander()) {
-        for (int squad = 0; squad < 10; ++squad) {
+        for (int squad = 0; squad < hfe::kSquadSlots; ++squad) {
             hfe::ISquadInfo* const info = squads->getSquadInfo(local->getTeam(), squad);
             if (!info)
                 continue;
@@ -4957,7 +4946,7 @@ hfe::Vec2 Bf2MenuMapNode::getPointerMapPosition(System* system)
 
 // Map pickers choose the nearest eligible icon strictly inside both distance limits.
 
-// The nearest request of the local team (squads 0..9, requests 0..3 through
+// The nearest request of the local team (all squads, requests 0..3 through
 // ISquadInfo +0x18). The winner's squad / request / order type 2 go to +B88 / +B8C / +B90, and its
 // position is mapped into m_commanderPosition, for the request menu (mode 27) the caller opens.
 // local->getTeam() is asked once per squad, not cached. getZoomScale is called once per
@@ -4968,7 +4957,7 @@ bool Bf2MenuMapNode::pickSquadRequest(float scale, hfe::Vec2 position, float max
     hfe::world::IPlayer* const local = hfe::world::playerManager->getLocalHumanPlayer();   // +0x30
     if (!local)
         return found;
-    for (int squad = 0; squad < 10; ++squad) {
+    for (int squad = 0; squad < hfe::kSquadSlots; ++squad) {
         hfe::ISquadInfo* const info = static_cast<hfe::ISquadManager*>(hfe::squadManager)
             ->getSquadInfo(local->getTeam(), squad);                                       // +0x28
         if (!info)

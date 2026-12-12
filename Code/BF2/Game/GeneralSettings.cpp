@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include "GeneralSettings.h"
+#include "PlayerCapacity.h"
 #include "LocalProfileManager.h"          // cancel: ILocalProfileManager +0x44 / +0x54
 #include "../Core/SmartItf.h"
 #include "../Menu/ISwiffHost.h"
@@ -450,8 +451,8 @@ void GeneralSettings::setDefaults()
     m_numRoundsPlayed = 0;
     m_useAdvancedServerBrowser = false;
     m_useBots = false;
-    m_maxBots = 64;
-    m_maxBotsIncludeHumans = false;
+    m_maxBots = kPlayerCapacity;
+    m_maxBotsIncludeHumans = true;
     m_botSkill = 0.5f;
     __time32_t now;
     _time32(&now);                                // : the 32-bit CRT time

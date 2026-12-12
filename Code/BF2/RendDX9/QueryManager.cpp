@@ -6,6 +6,7 @@
 #include "../../RendDX9Abi/HfeAbi.h"
 #include "../../RendDX9Abi/BfMemory.h"
 #include "../../RendDX9Abi/Frontier.h"
+#include "../Core/FrameTimings.h"
 #include "RendDX9Base.h"
 #include "QueryManager.h"
 #include "../GeomMisc/Debug.h"
@@ -408,6 +409,8 @@ void queryWaitDone(void* query)
     unsigned char* issued = &q->issued();                  // +0x19
     if (*issued)
     {
+        // [CHOSEN, not recovered] Time the whole fence wait once, including the first poll.
+        bf2timing::Scope wait(bf2timing::DrawQueryWait);
         while (q->d3dQuery()->GetData(0, 0, D3DGETDATA_FLUSH) == S_FALSE)
         {
         }

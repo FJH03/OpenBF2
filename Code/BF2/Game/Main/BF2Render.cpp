@@ -7,6 +7,7 @@
 
 #include "BF2ClientSeams.h"
 #include "BF2Engine.h"
+#include "../../Core/FrameTimings.h"
 #include "BF2Window.h"
 #include "IVideoOptions.h"
 
@@ -373,7 +374,9 @@ bool BF2Render::render(double frameTime, DemoRecorder* recorder)
     while (passes-- != 0)
     {
         // Pass the clamped main-loop delta to rendering and HUD animation.
+        bf2timing::Scope draw(bf2timing::RenderFrame);
         result = m_renderer->renderFrame(passFrameTime, bf2Engine->mainLoopDeltaTime); // +0x28
+        draw.stop();
         passFrameTime = 0.0;
         if (!result)
             break;

@@ -22,6 +22,7 @@
 #include "../../../Scene/Object/ObjectTypes/Game/IPlayerControlObject.h"
 #include "../../../Sound/NullSound.h"
 #include "../../Main/Game.h"
+#include "../../VehicleTimings.h"
 #include "FxTrace.h"                                  // [TEMP] BF2_TRACE_FX - the timed-bundle path
 #include <cmath>
 #include <cfloat>
@@ -347,6 +348,10 @@ void EffectBundle::startEffects()
         if (x*x + y*y + z*z > farDistance * farDistance)
             return;
     }
+#if defined(_WIN64) && !DEDICATED
+    if (bf2timing::current() && bf2timing::smokeName(t->getName()))
+        bf2timing::smokeEvent("effect_start", this, nullptr);
+#endif
     if (m_instances.empty())
         t->addBundleInstances(this);
     updateEffectProperties();

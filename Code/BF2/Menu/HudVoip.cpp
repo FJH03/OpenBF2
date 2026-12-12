@@ -29,11 +29,11 @@ const meme::Color commanderColor = {1.0f, 1.0f, 0.0f, 1.0f};
 // their store order is +30, +2C, +28 - commander, speaker, empty - the reverse
 // of the declaration order.
 HudVoip::HudVoip(meme::System* system)
-    : m_system(system), m_field008(0), m_visibleRows(9), m_field010(0),
+    : m_system(system), m_field008(0), m_visibleRows(kSquadSlots), m_field010(0),
       m_visible(false), m_enabled(false), m_rowHeight(0),
       m_speakerColumnWidth(15), m_nameColumnWidth(30), m_field024(-1.0f)
 {
-    for (int i = 0; i < 10; ++i) m_squadTextures[i] = 0;
+    for (int i = 0; i < kSquadSlots; ++i) m_squadTextures[i] = 0;
     if (m_system) {
         m_commanderTexture = m_system->loadTexture("Ingame/Kits/Icons/kit_Commander.tga", true);
         m_speakerTexture = m_system->loadTexture("Ingame/Respawn/icon_speaker.tga", true);
@@ -69,13 +69,7 @@ bool HudVoip::registerData()
     return true;
 }
 
-// Three shipped behaviours are preserved:
-//   - a cleared +15 returns without storing the visible flag, while every other
-//     exit stores it;
-//   - the list at +5C is cleared with no null test;
-//   - the nine-member cap is tested inside the loop against the collection's
-//     size, which does not change. So it is not "at most nine rows": a squad
-//     with ten or more members paints nothing at all.
+// The commander sees one row per squad leader in addition to the commander row.
 void HudVoip::update(bool visible)
 {
     if (!m_enabled) return;
@@ -102,7 +96,7 @@ void HudVoip::update(bool visible)
             if (!members->empty()) {
                 for (std::list<world::IPlayer*>::const_iterator it = members->begin();
                      it != members->end(); ++it)
-                    if (members->size() <= 9) paintRow(m_data, *it);
+                    paintRow(m_data, *it);
             }
         }
     }
@@ -156,7 +150,7 @@ void HudVoip::paintRow(meme::BfListBoxData* list, world::IPlayer* player)
         list->appendImageCell0x7c8300(0, icon, 16.0f, 16.0f,
             static_cast<float>(m_rowHeight), m_field024 - 1.0f,
             tint.r, tint.g, tint.b, tint.a);
-        nameColor = squadChatColors[player->getSquadId()];
+        nameColor = player->getSquadId() ? tint : squadChatColors[0];
     }
     list->appendCell0x7c81c0(2, player->getName(),
         nameColor.r, nameColor.g, nameColor.b, nameColor.a, 0);

@@ -26,6 +26,9 @@
 #if !DEDICATED
 #include "../../Main/Game.h"
 #include "../../../Platform/X87Compat.h"
+#if defined(_WIN64)
+#include "../../../Math/Rotation.h"
+#endif
 #endif
 
 namespace dice {
@@ -663,10 +666,125 @@ void FreeCamera::handlePlayerInputCVMTrace(IPlayer* /*player*/, const io::Player
 }
 
 
+namespace {
+
+#if !DEDICATED && defined(_WIN64)
+// [CHOSEN, not recovered] Only the local free view accumulates mouse input. Keep its
+// extra precision off the engine object and resync after a cut or an external placement.
+void turnLocalFreeView(IObject* root, float lookX, float lookY, float deltaTime)
+{
+    struct FreeView
+    {
+        IObject* owner = nullptr;
+        rotation::YawPitch angles;
+        float rows[3][3] = {};
+    };
+    static thread_local FreeView view;
+
+    Mat4 t = liveTransform(root);
+    bool placed = view.owner != root;
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 3; ++col)
+            placed |= t.m[4 * row + col] != view.rows[row][col];
+
+    if (placed)
+    {
+        // The horizontal right axis retains heading at both poles. Project forward onto
+        // that heading to distinguish pitches on either side of the vertical.
+        const double yaw = (t.m[0] != 0.0f || t.m[2] != 0.0f)
+                         ? std::atan2(-double(t.m[2]), double(t.m[0]))
+                         : std::atan2(double(t.m[8]), double(t.m[10]));
+        const double along = t.m[8] * std::sin(yaw) + t.m[10] * std::cos(yaw);
+        if (!view.angles.set(yaw / rotation::radiansPerDegree,
+                             std::atan2(double(t.m[9]), along) / rotation::radiansPerDegree))
+            return;
+        view.owner = root;
+    }
+
+    const double yawStep = double(lookX) * deltaTime * 100.0;
+    const double pitchStep = -double(lookY) * deltaTime * 100.0;
+    const double threshold = 1.192092896e-07;
+    if (!view.angles.advance(std::fabs(yawStep) > threshold ? yawStep : 0.0,
+                             std::fabs(pitchStep) > threshold ? pitchStep : 0.0))
+        return;
+    view.angles.basis(view.rows[0], view.rows[1], view.rows[2]);
+    for (int row = 0; row < 3; ++row)
+        for (int col = 0; col < 3; ++col)
+            t.m[4 * row + col] = view.rows[row][col];
+    storeTransform(root, t);
+}
+#endif
+
+void turnFreeView(IObject* root, float lookX, float lookY, float deltaTime)
+{
+    // Skip near-zero yaw and pitch rotations.
+    {
+        const float degrees = lookX * deltaTime * 100.0f;
+        Mat4 t = liveTransform(root);
+        if (fabsf(degrees) > 1.192092896e-07f)
+        {
+            Mat4 rot;
+            for (int i = 0; i < 16; ++i) rot.m[i] = 0.0f;
+            rot.m[0] = 1.0f; rot.m[5] = 1.0f; rot.m[10] = 1.0f; rot.m[15] = 1.0f;
+            setRotateAboutLine(rot, degrees, *reinterpret_cast<const Vec3*>(&t.m[4]));   // UP
+            const Mat4 was = t;
+            t.rotMult(was, rot);
+        }
+        storeTransform(root, t);
+    }
+    {
+        const float degrees = lookY * deltaTime * 100.0f;
+        Mat4 t = liveTransform(root);
+        if (fabsf(degrees) > 1.192092896e-07f)
+        {
+            Mat4 rot;
+            for (int i = 0; i < 16; ++i) rot.m[i] = 0.0f;
+            rot.m[0] = 1.0f; rot.m[5] = 1.0f; rot.m[10] = 1.0f; rot.m[15] = 1.0f;
+            setRotateAboutLine(rot, degrees, *reinterpret_cast<const Vec3*>(&t.m[0]));   // right
+            const Mat4 was = t;
+            t.rotMult(was, rot);
+        }
+        storeTransform(root, t);
+    }
+}
+
+void levelFreeView(IObject* root)
+{
+    // 6. re-orthonormalise, right row first and levelled
+    {
+        Mat4 t = liveTransform(root);
+        float rx = t.m[0], ry = 0.0f, rz = t.m[2];      // Y forced TO zero - no roll, ever
+        normaliseIfNeeded(rx, ry, rz);
+        t.m[0] = rx;  t.m[1] = ry;  t.m[2] = rz;
+        storeTransform(root, t);
+    }
+    {
+        Mat4 t = liveTransform(root);
+        // up = forward x right, in the element order the ELF multiplies them
+        float ux = t.m[2] * t.m[9]  - t.m[1] * t.m[10];
+        float uy = t.m[0] * t.m[10] - t.m[2] * t.m[8];
+        float uz = t.m[1] * t.m[8]  - t.m[0] * t.m[9];
+        normaliseIfNeeded(ux, uy, uz);
+        t.m[4] = ux;  t.m[5] = uy;  t.m[6] = uz;
+        storeTransform(root, t);
+    }
+    {
+        Mat4 t = liveTransform(root);
+        // forward = up x right, same shape
+        float fx = t.m[6] * t.m[1] - t.m[5] * t.m[2];
+        float fy = t.m[4] * t.m[2] - t.m[6] * t.m[0];
+        float fz = t.m[5] * t.m[0] - t.m[4] * t.m[1];
+        normaliseIfNeeded(fx, fy, fz);
+        t.m[8] = fx;  t.m[9] = fy;  t.m[10] = fz;
+        storeTransform(root, t);
+    }
+}
+
+} // namespace
+
 // Moves and rotates the free camera when server settings or demo playback permit it.
 // PISprint selects slow speed; PIAltSprint selects fast speed. Keeps the horizon level and clamps above terrain outside developer mode.
-// player and flags are unused.
-void FreeCamera::handlePlayerInputDefault(IPlayer* /*player*/, const io::PlayerInput& input,
+void FreeCamera::handlePlayerInputDefault(IPlayer* player, const io::PlayerInput& input,
                                           float deltaTime, unsigned int /*flags*/)
 {
     IBase* gameServer = static_cast<IBase*>(game->queryInterface(IID_IGameServer));
@@ -713,35 +831,14 @@ void FreeCamera::handlePlayerInputDefault(IPlayer* /*player*/, const io::PlayerI
         root->setAbsolutePosition(pos);
     }
 
-    // Skip near-zero yaw and pitch rotations.
-    {
-        const float degrees = lookX * deltaTime * 100.0f;
-        Mat4 t = liveTransform(root);
-        if (fabsf(degrees) > 1.192092896e-07f)
-        {
-            Mat4 rot;
-            for (int i = 0; i < 16; ++i) rot.m[i] = 0.0f;
-            rot.m[0] = 1.0f; rot.m[5] = 1.0f; rot.m[10] = 1.0f; rot.m[15] = 1.0f;
-            setRotateAboutLine(rot, degrees, *reinterpret_cast<const Vec3*>(&t.m[4]));   // UP
-            const Mat4 was = t;
-            t.rotMult(was, rot);
-        }
-        storeTransform(root, t);
-    }
-    {
-        const float degrees = lookY * deltaTime * 100.0f;
-        Mat4 t = liveTransform(root);
-        if (fabsf(degrees) > 1.192092896e-07f)
-        {
-            Mat4 rot;
-            for (int i = 0; i < 16; ++i) rot.m[i] = 0.0f;
-            rot.m[0] = 1.0f; rot.m[5] = 1.0f; rot.m[10] = 1.0f; rot.m[15] = 1.0f;
-            setRotateAboutLine(rot, degrees, *reinterpret_cast<const Vec3*>(&t.m[0]));   // right
-            const Mat4 was = t;
-            t.rotMult(was, rot);
-        }
-        storeTransform(root, t);
-    }
+#if !DEDICATED && defined(_WIN64)
+    const bool localView = !isDedicated() && (player ? playerManager->getLocalHumanPlayer() == player
+                                                     : game->isPlayingDemo());
+    if (localView)
+        turnLocalFreeView(root, lookX, lookY, deltaTime);
+    else
+#endif
+        turnFreeView(root, lookX, lookY, deltaTime);
 
     // 5. PILie / PICrouch move straight up and down, in world space
     {
@@ -753,34 +850,10 @@ void FreeCamera::handlePlayerInputDefault(IPlayer* /*player*/, const io::PlayerI
         root->setAbsolutePosition(pos);
     }
 
-    // 6. re-orthonormalise, right row first and levelled
-    {
-        Mat4 t = liveTransform(root);
-        float rx = t.m[0], ry = 0.0f, rz = t.m[2];      // Y forced TO zero - no roll, ever
-        normaliseIfNeeded(rx, ry, rz);
-        t.m[0] = rx;  t.m[1] = ry;  t.m[2] = rz;
-        storeTransform(root, t);
-    }
-    {
-        Mat4 t = liveTransform(root);
-        // up = forward x right, in the element order the ELF multiplies them
-        float ux = t.m[2] * t.m[9]  - t.m[1] * t.m[10];
-        float uy = t.m[0] * t.m[10] - t.m[2] * t.m[8];
-        float uz = t.m[1] * t.m[8]  - t.m[0] * t.m[9];
-        normaliseIfNeeded(ux, uy, uz);
-        t.m[4] = ux;  t.m[5] = uy;  t.m[6] = uz;
-        storeTransform(root, t);
-    }
-    {
-        Mat4 t = liveTransform(root);
-        // forward = up x right, same shape
-        float fx = t.m[6] * t.m[1] - t.m[5] * t.m[2];
-        float fy = t.m[4] * t.m[2] - t.m[6] * t.m[0];
-        float fz = t.m[5] * t.m[0] - t.m[4] * t.m[1];
-        normaliseIfNeeded(fx, fy, fz);
-        t.m[8] = fx;  t.m[9] = fy;  t.m[10] = fz;
-        storeTransform(root, t);
-    }
+#if !DEDICATED && defined(_WIN64)
+    if (!localView)
+#endif
+        levelFreeView(root);
 
     // 7. the ground clamp, unless this is a developer build
     const bool developer = settings->boolGet(std::string("GSDeveloper"), false);

@@ -4,6 +4,7 @@
 // Historical tracking: [RETIRE-WHEN: player-updatestatemask]
 
 #include "Player.h"
+#include "../PlayerCapacity.h"
 
 #include "../../Core/Debug.h"
 #include "../../Core/SettingsRepostitory.h"
@@ -674,9 +675,9 @@ void Player::updateStateMask(unsigned int* mask)
     c->buff[164] = static_cast<unsigned char>(m_overheadCameraEnabled);
     if (p->buff[164] != c->buff[164]) *mask |= 0x400000u;
 
-    // squad-invite mask -> buff[165] - bit 0x800000
-    c->buff[165] = static_cast<unsigned char>(m_squadInviteMask);
-    if (c->buff[165] != p->buff[165]) *mask |= 0x800000u;
+    // [CHOSEN, not recovered] Use the aligned spare word before the trace ID.
+    slotWord(c, 166) = static_cast<unsigned short>(m_squadInviteMask);
+    if (slotWord(c, 166) != slotWord(p, 166)) *mask |= 0x800000u;
 
     // trace player id -> buff[168] - bit 0x1000000
     slotDword(c, 168) = m_tracePlayerId;
@@ -720,6 +721,26 @@ Vec3 playerStatsColour()
     return c;
 }
 io::RegistredNetworkStats g_playerStats("Player", playerStatsColour());
+
+// [CHOSEN, not recovered] Slot zero cannot invite. Use its bit to signal
+// additional invite bits, leaving updates for squads 1-7 byte-compatible.
+void writeSquadInvites(io::BitStream& stream, unsigned int mask)
+{
+    unsigned int high = mask >> 8;
+    unsigned int low = (mask & 0xfeu) | (high != 0);
+    stream.writeBits(&low, 8);
+    if (high)
+        stream.writeBits(&high, kSquadSlots - 8);
+}
+
+unsigned int readSquadInvites(io::BitStream& stream)
+{
+    unsigned int low = 0, high = 0;
+    stream.readBits(&low, 8);
+    if (low & 1u)
+        stream.readBits(&high, kSquadSlots - 8);
+    return (low & 0xfeu) | (high << 8);
+}
 
 void netWriteBit(io::BitStream& stream, bool value)
 {
@@ -948,7 +969,11 @@ void Player::setNetUpdate(io::BitStream& stream, float updateTime, bool ghostAct
         c->buff[161] = static_cast<unsigned char>(netReadRanged(stream, 0, 255));
 
     if (stateMask & 0x2000)
-        slotDword(c, 40) = netReadRanged(stream, 0, 15);           // squadId
+    {
+        // Four wire bits also encode 13-15, which have no HUD or squad slot.
+        const int squad = netReadRanged(stream, 0, 15);
+        slotDword(c, 40) = squad < kSquadSlots ? squad : 0;
+    }
     if (stateMask & 0x4000)
         slotDword(c, 44) = netReadRanged(stream, 0, 31) - 1;       // rank; the writer sent rank+1
     if (stateMask & 0x4000)
@@ -964,9 +989,7 @@ void Player::setNetUpdate(io::BitStream& stream, float updateTime, bool ghostAct
         c->buff[164] = static_cast<unsigned char>(netReadBit(stream) ? 1 : 0);   // overhead camera
     if (stateMask & 0x800000)
     {
-        unsigned int inviteMask = 0;
-        stream.readBits(&inviteMask, 8);
-        c->buff[165] = static_cast<unsigned char>(inviteMask);
+        slotWord(c, 166) = static_cast<unsigned short>(readSquadInvites(stream));
     }
     if (stateMask & 0x1000000)
         slotDword(c, 168) = netReadRanged(stream, 0, 65536) - 1;   // tracePlayerId; writer sent id+1
@@ -1139,7 +1162,7 @@ void Player::setNetUpdate(io::BitStream& stream, float updateTime, bool ghostAct
     if (stateMask & 0x400000)
         setOverheadCameraEnabled(c->buff[164] != 0);          // +0xB8
     if (stateMask & 0x800000)
-        m_squadInviteMask = c->buff[165];                     // raw
+        m_squadInviteMask = slotWord(c, 166);
     if (stateMask & 0x1000000)
         m_tracePlayerId = slotDword(c, 168);                  // raw
 
@@ -1359,8 +1382,7 @@ bool Player::getNetUpdate(io::BitStream& stream, io::BaseLineData* /*baseline*/,
         netWriteBit(stream, c->buff[164] != 0);                             // overhead camera
     if (stateMask & 0x800000)
     {
-        unsigned int inviteMask = c->buff[165];
-        stream.writeBits(&inviteMask, 8);
+        writeSquadInvites(stream, slotWord(c, 166));
     }
     if (stateMask & 0x1000000)
         netWriteRanged(stream, slotDword(c, 168) + 1, 0, 65536);            // tracePlayerId + 1
@@ -3488,7 +3510,7 @@ bool Player::getStateSync(io::BitStream* stream, world::IObject* object)
         stream->writeBits(&bit, 1);
     }
 
-    stream->writeBits(&m_squadInviteMask, 8);
+    writeSquadInvites(*stream, m_squadInviteMask);
 
     const bool hasHitDirection = m_someHitCounter != 0;
     {
@@ -3769,9 +3791,7 @@ bool Player::setStateSync(io::BitStream* stream, world::IObject* object, double 
     stream->readBits(&value, 1);
     m_isRepairing = value == 1;
 
-    value = 0;
-    stream->readBits(&value, 8);
-    setSquadInviteMask(value);
+    setSquadInviteMask(readSquadInvites(*stream));
 
     value = 0;
     stream->readBits(&value, 1);

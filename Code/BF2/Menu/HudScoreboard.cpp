@@ -44,12 +44,14 @@ void appendEmpty(meme::BfListBoxData* list, int column)
     list->appendCell(column, std::string(), 1.0f, 1.0f, 1.0f, 1.0f, 0);
 }
 
-// The counter row a player belongs to: ten squads plus a commander slot at index 10.
+// [CHOSEN, not recovered] Keep the commander and team total distinct from playable squads.
+constexpr int kCommanderRow = kSquadSlots;
+constexpr int kTeamTotalRow = kCommanderRow + 1;
 // paintRow recomputes this for every one of its five counter updates, with fresh virtual calls
 // each time - keeping it a function rather than a local preserves that.
 int commanderOrSquad(world::IPlayer* player)
 {
-    return player->getIsCommander() ? 10 : player->getSquadId();   // PE +0x110 / +0x108
+    return player->getIsCommander() ? kCommanderRow : player->getSquadId();   // PE +0x110 / +0x108
 }
 }
 HudScoreboard::HudScoreboard(meme::System* system)
@@ -91,7 +93,7 @@ void HudScoreboard::setSystem(meme::System* system) { m_system = system; }
 bool HudScoreboard::registerFunctions() { return true; }
 void HudScoreboard::resetCounters(int team)
 {
-    for (int squad = 0; squad < 11; ++squad) {
+    for (int squad = 0; squad <= kCommanderRow; ++squad) {
         m_counters[0][team][squad] = 0;
         m_counters[1][team][squad] = 0;
         m_counters[2][team][squad] = 0;
@@ -184,41 +186,41 @@ void HudScoreboard::handleHudEvent(unsigned int id, EventNode*, void* data)
 int HudScoreboard::getTotalScore(int team)
 {
     int total = 0;
-    for (int squad = 0; squad < 10; ++squad)
+    for (int squad = 0; squad < kSquadSlots; ++squad)
         if (world::playerManager->getNrOfPlayersInSquad(team, squad) > 0)
             total += m_counters[1][team][squad];
     if (static_cast<ISquadManager*>(squadManager)->getCommander(team))
-        total += m_counters[2][team][10];                    // plane 2, not plane 1
+        total += m_counters[2][team][kCommanderRow];                    // plane 2, not plane 1
     return total;
 }
 int HudScoreboard::getTotalField04(int team)
 {
     int total = 0;
-    for (int squad = 0; squad < 10; ++squad)
+    for (int squad = 0; squad < kSquadSlots; ++squad)
         if (world::playerManager->getNrOfPlayersInSquad(team, squad) > 0)
             total += m_counters[4][team][squad];
     if (static_cast<ISquadManager*>(squadManager)->getCommander(team))
-        total += m_counters[2][team][10];                    // plane 2, not plane 4
+        total += m_counters[2][team][kCommanderRow];                    // plane 2, not plane 4
     return total;
 }
 int HudScoreboard::getTotalField14(int team)
 {
     int total = 0;
-    for (int squad = 0; squad < 10; ++squad)
+    for (int squad = 0; squad < kSquadSlots; ++squad)
         if (world::playerManager->getNrOfPlayersInSquad(team, squad) > 0)
             total += m_counters[2][team][squad];
     if (static_cast<ISquadManager*>(squadManager)->getCommander(team))
-        total += m_counters[2][team][10];                    // the one place this index is right
+        total += m_counters[2][team][kCommanderRow];                    // the one place this index is right
     return total;
 }
 int HudScoreboard::getTotalField10(int team)
 {
     int total = 0;
-    for (int squad = 0; squad < 10; ++squad)
+    for (int squad = 0; squad < kSquadSlots; ++squad)
         if (world::playerManager->getNrOfPlayersInSquad(team, squad) > 0)
             total += m_counters[3][team][squad];
     if (static_cast<ISquadManager*>(squadManager)->getCommander(team))
-        total += m_counters[2][team][10];                    // plane 2, not plane 3
+        total += m_counters[2][team][kCommanderRow];                    // plane 2, not plane 3
     return total;
 }
 
@@ -229,7 +231,7 @@ void HudScoreboard::paintTotalRow(meme::BfListBoxData* list, int team, int squad
     {
         appendEmpty(list, 2);
         for (int column = 4; column <= 9; ++column) appendEmpty(list, column);
-        for (int plane = 0; plane < 5; ++plane) m_counters[plane][team][10] = 0;
+        for (int plane = 0; plane < 5; ++plane) m_counters[plane][team][kCommanderRow] = 0;
         return;
     }
 
@@ -243,7 +245,7 @@ void HudScoreboard::paintTotalRow(meme::BfListBoxData* list, int team, int squad
     reinterpret_cast<world::ScoreManager*>(world::scoreManager)->getTeamScore(team); // dropped
 
     int scoreTotal, field04Total, field14Total, field10Total, averagePing;
-    if (squad == 11)
+    if (squad == kTeamTotalRow)
     {
         c = {0.7960000038146973f, 0.7960000038146973f, 0.5920000076293945f, 1.0f};
         scoreTotal = getTotalScore(team);
@@ -378,7 +380,7 @@ void HudScoreboard::fillSquadRows(meme::BfListBoxData* list,
 }
 
 // Rebuilds a team's scoreboard, grouping only the local team when requested.
-// Squads one through nine precede unassigned players; rows use the corresponding score-sorted player lists.
+// All playable squads precede unassigned players; rows use the corresponding score-sorted player lists.
 void HudScoreboard::fillSideList(meme::BfListBoxData* list, int team)
 {
     list->clearRows();
@@ -391,7 +393,7 @@ void HudScoreboard::fillSideList(meme::BfListBoxData* list, int team)
     }
     if (static_cast<ISquadManager*>(squadManager)->getCommander(team) >= 0)
         fillCommanderRow(list, team);
-    for (int squad = 1; squad < 10; ++squad)
+    for (int squad = 1; squad < kSquadSlots; ++squad)
         fillSquadRows(list, world::playerManager->getPlayersInSquadSortedByScore(team, squad),
                       team, squad);
     fillSquadRows(list, world::playerManager->getPlayersInSquadSortedByScore(team, 0), team, 0);
@@ -425,9 +427,9 @@ void HudScoreboard::update(bool visible)
             fillSideList(m_enemyList, enemy);
             if (m_visible != visible) updateScrollPosition();
             m_friendlyTotalList->clearRows();
-            paintTotalRow(m_friendlyTotalList, m_team, 11);
+            paintTotalRow(m_friendlyTotalList, m_team, kTeamTotalRow);
             m_enemyTotalList->clearRows();
-            paintTotalRow(m_enemyTotalList, enemy, 11);
+            paintTotalRow(m_enemyTotalList, enemy, kTeamTotalRow);
         }
         if (ClientVoteManager::getInstance())
             m_teamVoteOnly = ClientVoteManager::getInstance()->getTeamVoteOnly();

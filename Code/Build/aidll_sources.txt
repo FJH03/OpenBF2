@@ -444,6 +444,8 @@ Core/DllGlobals.cpp
 Core/DllModule.cpp
 # shared array-storage allocation pair
 Core/DllStlAllocator.cpp
+# Shared synchronous CPU batches for AI and pathfinding.
+Core/ParallelFor.cpp
 # image-local Rand seed and iostream initialization
 Core/Random.cpp
 # 0x487AF0   - calcStringHashValueNoCase, for StringHashFunc

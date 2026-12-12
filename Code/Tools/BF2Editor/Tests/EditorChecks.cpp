@@ -45,6 +45,7 @@
 #include "Framework/MaterialFiles.h"
 #include "Framework/TemplateFile.h"
 #include "Framework/Matrix4.h"
+#include "Math/Rotation.h"
 #include "Framework/Selection.h"
 #include "Framework/Shortcuts.h"
 #include "Framework/SourceControl.h"
@@ -63,6 +64,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <memory>
 #include <string>
@@ -491,6 +493,79 @@ void checkMatrices()
     CHECK(matrixFollowPivot(member, pivotStart, pivotStart, moved) && closeTo(moved[12], 12.0f) && closeTo(moved[0], 1.0f));
     const float lifted[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 10, 5, 0, 1 };
     CHECK(matrixFollowPivot(member, pivotStart, lifted, moved) && closeTo(moved[12], 12.0f) && closeTo(moved[13], 5.0f));
+}
+
+void checkRotations()
+{
+    using namespace dice::hfe::rotation;
+    YawPitch spin;
+    bool advanced = true;
+    for (int i = 0; i < 360000; ++i)
+        advanced = advanced && spin.advance(0.1, -0.2);
+    CHECK(advanced && std::fabs(spin.yaw) < 1e-10 && std::fabs(spin.pitch) < 1e-10);
+
+    // Sub-ULP input must accumulate on the moving axis without leaking into the other one.
+    CHECK(spin.set(120, 80));
+    for (int i = 0; i < 1000; ++i)
+        spin.advance(1e-15, 0, 89);
+    CHECK(spin.yaw == 120.0 + 1e-12 && spin.pitch == 80);
+    for (int i = 0; i < 1000; ++i)
+        spin.advance(0, -1e-15, 89);
+    CHECK(spin.yaw == 120.0 + 1e-12 && spin.pitch == 80.0 - 1e-12);
+
+    YawPitch view;
+    CHECK(view.advance(90, 90));
+    float right[3], up[3], forward[3];
+    view.basis(right, up, forward);
+    CHECK(closeTo(right[2], -1) && closeTo(up[0], -1) && closeTo(forward[1], 1));
+    const Quaternion pole = view.quaternion();
+    const Quaternion expected = { 0.5, -0.5, -0.5, 0.5 };
+    CHECK(std::fabs(dot(pole, pole) - 1) < 1e-12 && std::fabs(std::fabs(dot(pole, expected)) - 1) < 1e-12);
+    CHECK(view.advance(0, 1));
+    view.basis(right, up, forward);
+    CHECK(forward[0] < 0 && closeTo(right[2], -1));
+    CHECK(view.advance(89.9, -400, 89) && view.pitch == -89);
+    const Quaternion before = view.quaternion();
+    CHECK(view.advance(0.2, 0, 89) && view.yaw < 0 && dot(before, view.quaternion(&before)) > 0.99999);
+    CHECK(view.advance(0, 400, 89) && view.pitch == 89);
+    view.basis(right, up, forward);
+    const float height = forward[1];
+    bool level = true;
+    for (int i = 0; i < 4096; ++i)
+    {
+        view.advance(3.25, 0, 89);
+        view.basis(right, up, forward);
+        level = level && forward[1] == height && right[1] == 0.0f;
+    }
+    CHECK(level);
+    CHECK(view.advance(0, -1, 89) && view.pitch == 88);
+    const double yaw = view.yaw;
+    CHECK(!view.advance(1, std::numeric_limits<double>::infinity()) && view.yaw == yaw && view.pitch == 88);
+    CHECK(!view.advance(1, 1, 91) && view.yaw == yaw && view.pitch == 88);
+
+    Quaternion q = { 3e200, 0, 0, 4e200 };
+    CHECK(normalize(q) && std::fabs(q.x - 0.6) < 1e-12 && std::fabs(q.w - 0.8) < 1e-12);
+    q = { 0, -1e-200, 0, 1e-200 };
+    CHECK(nlerp({ 0, 0, 0, 2 }, q, 0.5, q));
+    CHECK(std::fabs(q.y + std::sin(22.5 * radiansPerDegree)) < 1e-12 && std::fabs(dot(q, q) - 1) < 1e-12);
+    const Quaternion opposite = { -pole.x, -pole.y, -pole.z, -pole.w };
+    CHECK(nlerp(pole, opposite, 0.5, q) && std::fabs(dot(pole, q) - 1) < 1e-12);
+    const Quaternion saved = q;
+    const Quaternion zero = {};
+    CHECK(!nlerp(pole, zero, 0.5, q) && !nlerp(pole, opposite, std::numeric_limits<double>::quiet_NaN(), q));
+    CHECK(q.x == saved.x && q.y == saved.y && q.z == saved.z && q.w == saved.w);
+
+    // Rebuild from the scaled starting axes even if the preview has moved since the previous frame.
+    const float base[16] = { 2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 4, 0, 5, 6, 7, 1 };
+    float preview[16] = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 9, 10, 1 };
+    rotateRowsY(base, 36090, preview);
+    CHECK(closeTo(preview[2], -2) && closeTo(preview[5], 3) && closeTo(preview[8], 4));
+    rotateRowsY(base, 36360, preview);
+    for (int i = 0; i < 12; ++i)
+        CHECK(closeTo(preview[i], base[i]));
+    rotateRowsY(preview, -90, preview);
+    CHECK(closeTo(preview[2], 2) && closeTo(preview[8], -4));
+    CHECK(preview[12] == 8 && preview[13] == 9 && preview[14] == 10 && preview[15] == 1);
 }
 
 ObjectPlacement placementOf(const LevelObjectFile& file, size_t record)
@@ -4807,6 +4882,7 @@ int main()
     checkHistory();
     checkSelection();
     checkMatrices();
+    checkRotations();
     checkSettings();
     checkShortcuts();
     checkLevelPacking();

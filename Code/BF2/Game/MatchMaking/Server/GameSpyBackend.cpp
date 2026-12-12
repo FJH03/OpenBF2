@@ -65,6 +65,12 @@ void qr2_server_key_callback(int keyid, qr2_buffer_t outbuf, void* /*userdata*/)
         value = gamespy::g_gameName;
     else if (keyid == 11)                                    // gamemode: open{waiting,playing}
         value = (gameLogic->getGameStatus() != 3) ? "openplaying" : "openwaiting";
+    else if (keyid == 83)
+    {
+        // [CHOSEN, not recovered] numplayers counts human connections only.
+        qr2_buffer_add_int(outbuf, serverQueryCache->getNumPlayers());
+        return;
+    }
     else if (keyid == 75)
         // Retail destroys this temporary before qr2_buffer_addA. Preserve the dangling-pointer
         // defect (ELF 0x80BED30 and PE 0x616850); lifetime hardening is deliberately deferred.
@@ -118,7 +124,7 @@ void qr2_key_list_callback(qr2_key_type keytype, qr2_keybuffer_t keybuffer, void
     if (keytype == key_server)
     {
         static const int serverKeys[] = { 1,2,3,5,6,7,8,10,11,19,16,17,4,51,52,53,54,55,56,57,58,59,
-            60,61,62,63,64,65,76,66,67,68,69,70,71,72,73,74,75,77,78,79,80,81,82 };
+            60,61,62,63,64,65,76,66,67,68,69,70,71,72,73,74,75,77,78,79,80,81,82,83 };
         for (unsigned i = 0; i < sizeof(serverKeys)/sizeof(serverKeys[0]); ++i)
             qr2_keybuffer_add(keybuffer, serverKeys[i]);
     }
@@ -174,6 +180,7 @@ void GameSpyBackend::registerKeys()
     qr2_register_keyA(67, "bf2_ticketratio");     qr2_register_keyA(68, "bf2_teamratio");
     qr2_register_keyA(79, "bf2_coopbotratio");    qr2_register_keyA(80, "bf2_coopbotcount");
     qr2_register_keyA(81, "bf2_coopbotdiff");     qr2_register_keyA(82, "bf2_novehicles");
+    qr2_register_keyA(83, "bf2_rostersize");
     qr2_register_keyA(69, "bf2_team1");           qr2_register_keyA(70, "bf2_team2");
     qr2_register_keyA(71, "bf2_bots");            qr2_register_keyA(72, "bf2_pure");
     qr2_register_keyA(73, "bf2_mapsize");         qr2_register_keyA(74, "bf2_globalunlocks");

@@ -253,7 +253,8 @@ void ServerConnection::clientSendPlayerDatabase()
     for (std::list<world::IPlayer*>::const_iterator it = players.begin(); it != players.end(); ++it)
     {
         world::IPlayer* const player = *it;
-        if (player->getId() != m_connectionId)                          // skip this connection's own player
+        // A recorder has no player of its own, even if a bot shares its numeric ID.
+        if (getIsRecordingConnection() || player->getId() != m_connectionId)
             m_gameEventManager->addEvent(new CreatePlayerEvent(player, true));
     }
 

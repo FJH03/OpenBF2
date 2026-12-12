@@ -1,6 +1,7 @@
 // BF2.exe 0x4510F0..0x45235C. See BF2VoipClient.h.
 #if defined(_WIN32)
 #include <winsock2.h>
+#include "../PlayerCapacity.h"
 #else
 #include <arpa/inet.h>
 #include <cerrno>
@@ -209,7 +210,7 @@ bool BF2VoipClient::commanderChannel(bool pressed)
     std::vector<std::uint8_t>().swap(m_channelList);
     if (onMap)
     {
-        for (int squad = 1; squad < 10; ++squad)
+        for (int squad = 1; squad < kSquadSlots; ++squad)
         {
             if (hudManager->getCommander()->isSquadSelected(squad))         // +0x258, +0x30
                 m_channelList.push_back(static_cast<std::uint8_t>(squad));

@@ -4,6 +4,7 @@
 #ifndef MENU_HUDSCOREBOARD_H
 #define MENU_HUDSCOREBOARD_H
 #include "../Core/BuildConfig.h"
+#include "../Game/PlayerCapacity.h"
 #if !DEDICATED
 #include "../Game/IEventListener.h"
 #include <cstdint>
@@ -42,7 +43,7 @@ public:
     int getTotalField04(int team);    // 7A2970, sums m_counters[4]
     int getTotalField14(int team);    // 7A29E0, sums m_counters[2]
     int getTotalField10(int team);    // 7A2A50, sums m_counters[3]
-    // The header and total rows. paintTotalRow doubles as the team-total row (squad 11) and the
+    // The header and total rows. paintTotalRow doubles as the team-total row and the
     // per-squad total row, and consumes the counters it prints - it zeroes them on the way out.
     void paintTotalRow(meme::BfListBoxData* list, int team, int squad);
     void paintCommanderHeader(meme::BfListBoxData* list, int team);
@@ -76,7 +77,7 @@ private:
     bool m_visible; // +3C false
     std::uint32_t m_field040, m_field044; // zero
     std::uint32_t m_field048[9]; // +48..68 untouched scalar storage; meanings unresolved
-    int m_counters[5][3][11]; // +6C..2FF, five integer totals per team/squad
+    int m_counters[5][3][kSquadSlots + 1]; // One extra row for the commander.
     int m_columns[9]; // +300..320, initialized after event registration
     std::intptr_t m_textures[13]; // +324..354, meme texture handles; initialized after event registration
     std::list<int> m_mutedPlayers; // retail+358, signed player ids, duplicate entries allowed

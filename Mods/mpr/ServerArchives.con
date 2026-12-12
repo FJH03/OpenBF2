@@ -1,0 +1,19 @@
+fileManager.mountArchive mpr_weapons_server.zip Objects
+fileManager.mountArchive mpr_tank_server.zip Objects
+fileManager.mountArchive mpr_tank_smoke_server.zip Objects
+fileManager.mountArchive Objects_server.zip Objects
+fileManager.mountArchive mpr_pr_spawn_menu_server.zip Menu
+fileManager.mountArchive mpr_usmc_weapon_hud_server.zip Menu
+fileManager.mountArchive mpr_combat_hud_server.zip Menu
+fileManager.mountArchive mpr_tank_menu_server.zip Menu
+fileManager.mountArchive mpr_comm_hud.zip Menu
+fileManager.mountArchive Menu_server.zip Menu
+fileManager.mountArchive mpr_rifle_materials.zip Common
+fileManager.mountArchive mpr_optics_server.zip Common
+fileManager.mountArchive Common_server.zip Common
+fileManager.mountArchive Booster_server.zip Objects
+
+Vars.set vehicle-weapon-clearance 1
+Vars.set host-squad-access 1
+Vars.set host-kit-unlocks 1
+Vars.set corpse-kit-appearance 1

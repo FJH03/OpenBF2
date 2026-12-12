@@ -42,11 +42,17 @@ void BF2HudManager::handleGameLogicEvent(unsigned int id, EventNode*, void* data
 {
     using namespace world;
     switch (id) {
+    case 6:
+        // [CHOSEN, not recovered] Round resets keep the map's kit definitions.
+        static_cast<HudInformationLayer*>(g_hudInformationLayer)->resetKitSelection();
+        return;
     case 8: {
         IPlayer* local = playerManager->getLocalHumanPlayer();
         if (!data || !local) return;
         const int localId = local->getId();
         if (localId != eventValue<int>(data)) return;
+        // The server clears this player's variants before reporting the team result.
+        static_cast<HudInformationLayer*>(g_hudInformationLayer)->resetKitSelection();
         const int pending = m_field11c->m_pendingTeam;
         const int team = eventValue<int>(data, 4);
         if (gameLogic && gameLogic->getGameStatus() == 1 && local->getIsAlive())

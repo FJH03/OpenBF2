@@ -4,9 +4,11 @@
 // the registry uses static makers and omits their side-effect-free construction.
 
 #include "Game.h"
+#include "../PlayerCapacity.h"
 
 #include "../../Core/IBase.h"
 #include "../../Core/EventManager.h"
+#include "../../Core/FrameTimings.h"
 #include "../../Core/Ids.h"
 #include "../../Core/StringUtil.h"
 #include "../../Core/System.h"
@@ -347,7 +349,7 @@ std::string Game::listSquads(int team)
     std::string result;
     if (squadManager)
     {
-        for (int squadId = 0; squadId != 8; ++squadId)
+        for (int squadId = 0; squadId < kSquadSlots; ++squadId)
         {
             ISquadInfo* squad =
                 static_cast<ISquadManager*>(squadManager)->getSquadInfo(team, squadId);
@@ -967,7 +969,10 @@ void Game::updateTriggerableManager(float dt)
 void Game::updateWorldCollision(float dt)
 {
     getStatsMonitor();
+    // [CHOSEN, not recovered] These two timings are included in SimCollision.
+    bf2timing::Scope timer(bf2timing::CollisionGrid);
     world::objectManager->updateObjectsInGrid();
+    timer.next(bf2timing::CollisionPhysics);
     world::responsePhysicsManager->reset();
     world::responsePhysicsManager->update(dt, 0);
 }

@@ -1,6 +1,7 @@
 // Map-list validation, mutation, persistence, and serialization. Source path is attested.
 
 #include "MapList.h"
+#include "PlayerCapacity.h"
 
 #include "IGame.h"                     // isModifiable dispatches on the game global
 #include "IModInfo.h"                  // checkIfValidEntry validates against ModInfo
@@ -319,7 +320,7 @@ bool MapList::checkIfValidEntry(const std::string& mapName, const std::string& g
     return true;
 }
 
-// Clamps map size to 0–64 and validates the entry before checking modification permission.
+// Preserve zero for automatic layout selection and allow an explicit 128-player layer.
 bool MapList::appendEntry(const std::string& name, const std::string& gameMode,
                           int mapSize, bool modifiableOverride)
 {
@@ -327,8 +328,8 @@ bool MapList::appendEntry(const std::string& name, const std::string& gameMode,
     if (mapSize >= 0)
     {
         clamped = (short)mapSize;
-        if (mapSize >= 65)
-            clamped = 64;
+        if (mapSize > kPlayerCapacity)
+            clamped = kPlayerCapacity;
     }
 
     if (!checkIfValidEntry(name, gameMode))
@@ -363,8 +364,8 @@ bool MapList::insertEntry(int idx, const std::string& name, const std::string& g
     if (mapSize >= 0)
     {
         clamped = (short)mapSize;
-        if (mapSize >= 65)
-            clamped = 64;
+        if (mapSize > kPlayerCapacity)
+            clamped = kPlayerCapacity;
     }
 
     if (!checkIfValidEntry(name, gameMode))

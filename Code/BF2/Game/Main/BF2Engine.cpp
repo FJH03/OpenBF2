@@ -3,6 +3,7 @@
 // Coordinates startup, the frame loop and shutdown. Preserve the explicit retail Debug line numbers.
 
 #include "BF2Engine.h"
+#include "../../Core/FrameTimings.h"
 #include "../PunkBuster/PbGlue.h"
 #include "../PunkBuster/PbAvailability.h"   // [CHOSEN, not recovered] the join's PunkBuster flag per build
 #include "PerformanceLogging.h"             // +0x74, deleted in shutdownGame and shutdownEngine (every image)
@@ -743,6 +744,10 @@ BF2Engine::BF2Engine(BF2* bf2Ptr)
     tickCalculator = new TickCalculator(10, 30.0f);       // +0x68, operator new(0x20)
     demo           = new Demo();                          // +0xAC, operator new(0x14)
     classManager   = new ClassManager();                  // > ds:0x8AC85A0
+#if defined(_WIN64) && !DEDICATED
+    if (bf2timing::current())
+        classManager->registerSimpleSingleton(bf2timing::RegistryKey, bf2timing::current());
+#endif
 
     // Preserve middleware attribution calls during construction.
     openAlCreditNotice();
@@ -2140,8 +2145,12 @@ bool BF2Engine::mainLoop()
     // payload. [PLATFORM] the recovered call is POSIX usleep(100000); reproduced with the portable
     // C++ equivalent (platform primitives are free under the fidelity rule).
     if (!byte52)
+    {
+        bf2timing::Scope idle(bf2timing::IdleSleep);
         std::this_thread::sleep_for(std::chrono::milliseconds(100));   // imm 100000 us
+    }
 
+    bf2timing::Scope phase(bf2timing::FrameSetup);
     // Honor client shutdown and aborted-load requests before advancing the frame.
     // Keep the repeated client-interface queries in their original order.
     if (world::playerManager && dwordB0)
@@ -2176,6 +2185,7 @@ bool BF2Engine::mainLoop()
 
     // Dedicated mode busy-waits only when sleep overhead exceeds one; the default
     // 0.005 uses the sleeping limiter instead.
+    phase.next(bf2timing::FpsLimit);
     if (demo->allowLockFps() && (!isDedicated() || *s_sleepOverheadTime > 1.0f))
                                                                     //   BF2.exe 0x40CA80 adds the client short-circuit
     {
@@ -2184,6 +2194,7 @@ bool BF2Engine::mainLoop()
             wallNow = g_system->getWallClockTime();                 //  vcall +0x1C
     }
 
+    phase.next(bf2timing::FrameSetup);
     // mainLoopDeltaTime (+0x34), 0x81373F0-0x8137428. Same clamp as frameTime below, but fed by
     // the wall clock rather than the exact/simulation clock.
     {
@@ -2244,6 +2255,7 @@ bool BF2Engine::mainLoop()
     // BF2.exe 0x40CA80 gates the input and the demo's player input on "no movie is playing" and
     // then polls the movie queue; the dedicated images have no movie player, so isMoviePlaying()
     // and checkMovie() fold to nothing there (checkMovie is a bare `ret` in the ELF, 0x8137270).
+    phase.next(bf2timing::Input);
     if (!isMoviePlaying() && game)
     {
         if (!getMenuActive())
@@ -2259,6 +2271,7 @@ bool BF2Engine::mainLoop()
 
 #if !DEDICATED
     // THE menu / movie ARM - BF2.exe 0x40CA80, never in a dedicated image
+    phase.next(bf2timing::Menu);
     if (menuActive && !menuLogic && s_activateMenuOnFrame1)
     {
         // First frame: log the profile in from the settings, raise the main menu, draw it once.
@@ -2330,6 +2343,7 @@ bool BF2Engine::mainLoop()
 
 #if !DEDICATED
     // BF2.exe 0x40CFF9..0x40D017: the voice client's frame (+0x9C) on a client with a game.
+    phase.next(bf2timing::Audio);
     if (!isDedicated() && bf2VoipClient && game)
         bf2VoipClient->updateClient();
 #endif
@@ -2350,6 +2364,7 @@ bool BF2Engine::mainLoop()
     if (game && !isDedicated())
         playTraceTick();                                            // [TEMP] BF2_PLAY_TRACE
 #endif
+    phase.next(bf2timing::Hud);
     if (game && gameLogic && !isDedicated() && renderTicks > 0)
         // The HUD information-layer singleton is required on this client path.
         static_cast<HudInformationLayer*>(g_hudInformationLayer)->update(static_cast<float>(renderTicks) * renderDt);
@@ -2359,6 +2374,7 @@ bool BF2Engine::mainLoop()
     // Step simulation only with ticks and both game owners present; use the
     // simulation-rate sample already taken for this frame.
     BF2_FRAME_MARK(Pre);                                            // [TEMP] BF2_FRAME_TRACE
+    phase.next(bf2timing::GameUpdate);
     if (!isMoviePlaying() && ticks > 0 && game && gameLogic)        // 0x813752E; BF2.exe adds the movie gate
     {
 #if !DEDICATED
@@ -2376,12 +2392,14 @@ bool BF2Engine::mainLoop()
     // Python updates require render ticks and an initialized host, independent of
     // game presence and simulation rate.
     BF2_FRAME_MARK(Update);                                         // [TEMP] BF2_FRAME_TRACE
+    phase.next(bf2timing::PythonUpdate);
     if (renderTicks > 0)
     {
         if (python::pythonHost()->isInitialized())
             python::pythonHost()->update();
     }
 
+    phase.next(bf2timing::FrameEvents);
     // Keep the unconditional player lookup even in dedicated images, which discard
     // its null result. playerManager must already exist.
     world::IPlayer* localPlayer = world::playerManager->getLocalHumanPlayer();   // BF2.exe keeps it for the frame
@@ -2395,12 +2413,14 @@ bool BF2Engine::mainLoop()
     // Advance the world only outside movies, with a game and nonzero simulation rate.
     if (!isMoviePlaying() && game && !simRateZero)                  //  / 0x813758A; BF2.exe adds the movie gate
     {
+        phase.next(bf2timing::ObjectGrid);
         world::objectManager->updateObjectsInGrid();                //  vcall +0xA4, no args
 
         // The ragdoll step. The guard IS the singleton pointer - AnimModule::init creates it lazily,
         // so before that runs this is simply skipped.
         if (anim::g_ragDollTemplate)
         {
+            phase.next(bf2timing::Ragdolls);
             // Without a viewer, retain zero vectors and disable viewer-based ragdoll sorting.
             Vec3 viewerPos = { 0.0f, 0.0f, 0.0f };
             Vec3 viewerDir = { 0.0f, 0.0f, 0.0f };
@@ -2425,7 +2445,9 @@ bool BF2Engine::mainLoop()
             anim::g_ragDollTemplate->updateInstances(hasViewer, viewerPos, viewerDir, frameTime);
         }
 
+        phase.next(bf2timing::FrameObjects);
         world::objectManager->handleFrameUpdates(frameTime);        //  vcall +0x2C
+        phase.next(bf2timing::FramePlayers);
 
         // ..0x81378D2. Both types and slots are now recovered: this is the live
         // PlayerManager list (not a copy), and IPlayer +0x34 is handleFrameUpdate(float).
@@ -2439,6 +2461,7 @@ bool BF2Engine::mainLoop()
 
     BF2_FRAME_MARK(Objects);                                        // [TEMP] BF2_FRAME_TRACE
 #if !DEDICATED
+    phase.next(bf2timing::Interpolate);
     // THE frame - BF2.exe 0x40CA80. Never in a dedicated image: isDedicated() gates it and every
     // object it touches is client-only.
     bool rendered = false;
@@ -2466,22 +2489,28 @@ bool BF2Engine::mainLoop()
                                                                     //   conversion: it is already a float.
         }
         // BF2.exe 0x40D3B5: `mov ecx, [esi+18h]; mov eax, [ecx]; call [eax+1Ch]` on this->bf2Render.
+        phase.next(bf2timing::Render);
         bf2Render->beforeFrame();                                   // vslot +0x1C, 0x4530A0
         rendered = true;
         // ..0x40D3D7: the demo's +0x08 recorder and the widened frame time, then +0x18.
         bf2Render->render(frameTime, demo->recorder());             // vslot +0x18, 0x453270 [FRONTIER] body
+        phase.next(bf2timing::PostRender);
         if (game)
             frameInterpolator->postRender();
         if (heldCamera)
             heldCamera->setInterpolatedMode(false);                 // +0x14
     }
     if (!isDedicated() && !rendered)
+    {
+        phase.next(bf2timing::Render);
         // ..0x40D413: `mov ecx, [esi+18h]` - this->bf2Render, NOT the held camera - and its
         // +0x14 with the widened frame time, reached only when the render arm above did not run.
         bf2Render->update(frameTime);                               // vslot +0x14, 0x4530D0
+    }
 #endif
 
     BF2_FRAME_MARK(Render);                                         // [TEMP] BF2_FRAME_TRACE
+    phase.next(bf2timing::Console);
     bf2Console->updateConsole();
 #if !DEDICATED
     if (hudManager)
@@ -2534,9 +2563,12 @@ bool BF2Engine::mainLoop()
     // the arena boundary is crossed exactly once per frame whether or not the frame slept.
     }   // isDedicated()
     else if (byte5C)                                                // BF2.exe 0x40CA80: the client yields instead
+    {
+        phase.next(bf2timing::FrameYield);
         g_system->sleep(0);
+    }
 
-
+    phase.next(bf2timing::FrameEnd);
     memory::nextVisualFrame();                                      // the visual arena
 
     if (demo->endMainLoop(bf2Render, quitNextFrameFlag))
@@ -2560,6 +2592,11 @@ bool BF2Engine::mainLoop()
             PbServerProcessEvents();
     }
     // A queued quit makes this the final frame.
+#if defined(_WIN64) && !DEDICATED
+    phase.stop();
+    if (bf2timing::current())
+        bf2timing::endFrame(game != nullptr, menuLogic != nullptr, window && window->getHasFocus(), ticks);
+#endif
     return !quitNextFrameFlag;
 }
 

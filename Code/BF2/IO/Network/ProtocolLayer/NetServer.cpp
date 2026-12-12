@@ -2,7 +2,8 @@
 
 #include "NetServer.h"
 #include "../../../Game/GameServer/BanList.h"   // isAddressBanned - the first gate
-#include "SWConnection.h"                    // init news 64 - needs the complete type
+#include "../../../Game/PlayerCapacity.h"
+#include "SWConnection.h"
 #include "NetServerThread.h"                 // startReceiveThread news one
 #include "../NetworkLayer/Socket/UDPSocket.h" // _update drives the listen socket directly
 #include "../SocketManager.h"                // io::socketManager
@@ -42,14 +43,14 @@ inline void gettimeofdayInto(Stamp& stamp)
 }
 #endif
 
-// Starts with one reference, 64 connections and a 10,000 ms timeout; init replaces the stock port.
+// Starts with one reference, the full connection budget and a 10,000 ms timeout.
 // [UNRESOLVED] Unmodeled reference-layout storage. Use named members rather than retail offsets.
 NetServer::NetServer()
     : m_refCount(1)                                     // +0x004
     // [PLATFORM] Use a valid end iterator instead of a singular iterator. init sets the receive cursor before use.
     , m_receiveCursor(m_connections.end())                       // +0x014
     , m_pendingRemovalCount(0)                                     // +0x440
-    , m_maxNumberOfConnections(64)                      // +0x444
+    , m_maxNumberOfConnections(kPlayerCapacity)         // +0x444
     , m_port(16567)                                     // +0x460
     , m_listenSocket2(0)                                // +0x464
     , m_listenSocket(0)                                 // +0x468
@@ -215,10 +216,10 @@ bool NetServer::setPassword(const std::string& password)
     return true;
 }
 
-// Sets the connection limit when count is at most 256; larger values leave the existing limit unchanged.
+// [CHOSEN, not recovered] The free ID list must fit the pool. Larger requests leave the limit unchanged.
 void NetServer::setMaxNumberOfConnections(unsigned int count)
 {
-    if (count > 256)
+    if (count > kPlayerCapacity)
         return;                                         // silent - no clamp, no error
     m_maxNumberOfConnections = count;                   // +0x444
 }
@@ -244,7 +245,7 @@ int NetServer::getTime() const
 }
 
 // Initializes the listener. Returns zero on success, six for socket setup, seven for allocation, or nine for thread failure.
-// Registers packet filtering before opening the socket. The pool has 64 entries regardless of the free-ID limit.
+// Registers packet filtering before opening the socket.
 int NetServer::init(const std::string& address, unsigned int port, bool /* [UNRESOLVED] - the
                                         mangled name carries it, the body never reads it */)
 {
@@ -307,12 +308,11 @@ int NetServer::init(const std::string& address, unsigned int port, bool /* [UNRE
     if (!m_bitStreamIn)
         return 7;
 
-    // 8. sixty-four connection objects, hard-coded - see the hazard note above.
+    // [CHOSEN, not recovered] Each possible remote player needs a connection and its own packet rings.
     m_dataPacket.size = 0;
-    m_swConnections = new SWConnection*[64];                     // operator new[](256)
-    for (int i = 0; i <= 63; ++i)
+    m_swConnections = new SWConnection*[kPlayerCapacity];
+    for (int i = 0; i < kPlayerCapacity; ++i)
         m_swConnections[i] = new SWConnection();                 // operator new(0x108)
-    // Each connection owns receive and send packet rings.
 
     // 9. the receive thread starts here, inside init - so the server is concurrently receiving while
     //    the caller returns into GameServer::startServer and carries on with the map load.
@@ -1166,7 +1166,7 @@ SWConnection* NetServer::allocConnection()
 {
     m_mutex4E4.lock();                                  // +0x4E4
 
-    for (int i = 0; i <= 63; ++i)
+    for (int i = 0; i < kPlayerCapacity; ++i)
     {
         SWConnection* const c = m_swConnections[i];     // +0x4E8
         if (c)
@@ -1428,11 +1428,11 @@ unsigned int NetServer::sendPingResponse(int connectionId, unsigned int echoTime
     return m_listenSocket2->send(m_packetOutBuffer, bytes) ? 0u : 6u;   // m_packetOutBuffer == the stream's buffer
 }
 
-// Returns a connection to the 64-slot pool under its mutex. A full pool triggers a fatal diagnostic.
+// Returns a connection to the pool under its mutex. A full pool triggers a fatal diagnostic.
 void NetServer::freeConnection(SWConnection* connection)
 {
     m_mutex4E4.lock();
-    for (int i = 0; i <= 63; ++i)
+    for (int i = 0; i < kPlayerCapacity; ++i)
     {
         if (!m_swConnections[i])
         {
@@ -1653,7 +1653,7 @@ void NetServer::shutDown()
     }
     if (m_swConnections)                                              // +0x4E8
     {
-        for (int i = 0; i <= 63; ++i)
+        for (int i = 0; i < kPlayerCapacity; ++i)
         {
             SWConnection* const c = m_swConnections[i];
             if (c)

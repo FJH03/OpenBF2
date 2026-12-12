@@ -22,6 +22,7 @@
 #include "../../Game/SingletonServer.h"   // player add/rename/remove notifications
 #include "../../Game/IGameLogic.h"        // removePlayer's server-only Python cleanup gate
 #include "../../Game/IGame.h"
+#include "../../Game/PlayerCapacity.h"
 #include "../../Game/GameServer/ServerSettings.h"
 #include "../../Game/Python/PythonHost.h" // removePlayer's final Python wrapper invalidation
 #include "../../Platform/MsvcRand.h"  // [CHOSEN, not recovered] the client CRT's rand (MSVCR71)
@@ -198,11 +199,11 @@ const std::list<IPlayer*>& PlayerManager::getInvitedPlayers(int team, int squad)
     return m_playersByScore;
 }
 
-// ELF 0x8300B90 / PE 0x44FE40. Squad zero is not an active squad; retail probes exactly 1..9.
+// ELF 0x8300B90 / PE 0x44FE40. Squad zero is not an active squad; count the playable slots only.
 int PlayerManager::getNrOfActiveSquads(int team)
 {
     int count = 0;
-    for (int squad = 1; squad <= 9; ++squad)
+    for (int squad = 1; squad < kSquadSlots; ++squad)
     {
         if (getNrOfPlayersInSquad(team, squad) >= 1)
             ++count;
@@ -210,7 +211,7 @@ int PlayerManager::getNrOfActiveSquads(int team)
     return count;
 }
 
-// ELF 0x8301FD0 / PE 0x450350. Any nonzero squad id counts, including values outside 1..9.
+// ELF 0x8301FD0 / PE 0x450350. Any nonzero squad ID counts.
 int PlayerManager::getNrOfPlayerInSquads(int team)
 {
     int count = 0;
@@ -699,8 +700,7 @@ IPlayer* PlayerManager::getNextPlayerFromId(int id)
     return 0;
 }
 
-// ELF 0x8302040 / PE 0x4503A0. Weight/count names are [INFERRED]. Preserve repeated
-// queries, pre-mode arithmetic, unguarded denominators and RNG only on the final tie.
+// ELF 0x8302040 / PE 0x4503A0. Weight/count names are [INFERRED].
 // [PLATFORM] Explicit float casts follow each port's spills. MSVC long double is double;
 // this expresses the extended intermediates without claiming every x87 rounding edge.
 int PlayerManager::getTeamToAddPlayer(float team1Weight, float team2Weight)
@@ -708,16 +708,27 @@ int PlayerManager::getTeamToAddPlayer(float team1Weight, float team2Weight)
     int team1Count = 0;
     int team2Count = 0;
     int team1BotCount = 0;
+    int humans = 0;
     for (std::list<IPlayer*>::iterator it = m_players.begin(); it != m_players.end(); ++it) {
         IPlayer* player = *it;
+        const bool bot = player->getIsAIPlayer();
+        if (!bot)
+            ++humans;
         if (player->getTeam() == 1) {
             ++team1Count;
-            if (player->getIsAIPlayer())
+            if (bot)
                 ++team1BotCount;
         } else if (player->getTeam() == 2) {
             ++team2Count;
-            player->getIsAIPlayer(); // Retail queries this and discards the result.
         }
+    }
+
+    // [CHOSEN, not recovered] Match AIMain::spawnBots, including humans who
+    // are still choosing a team. A zero-bot target needs no division.
+    if (game && serverSettings && compareIgnoreCase(game->getCurrentMapGameMode(), "gpm_coop") == 0) {
+        const int target = (std::min)(serverSettings->getCoopBotCount(), serverSettings->getMaxPlayers());
+        const int bots = (std::max)(0, target - humans);
+        return team1BotCount < coopTeamOneBots(bots, serverSettings->getCoopBotRatio()) ? 1 : 2;
     }
 
 #if defined(_WIN32)
@@ -757,38 +768,6 @@ int PlayerManager::getTeamToAddPlayer(float team1Weight, float team2Weight)
     const float error2 = static_cast<float>(extendedError2);
 #endif
 #endif
-
-    std::string gameMode;
-    if (game)
-        gameMode = game->getCurrentMapGameMode();
-    if (compareIgnoreCase(gameMode, std::string("gpm_coop")) == 0 && serverSettings) {
-        const float desiredBotRatio = serverSettings->getCoopBotRatio();
-#if defined(_WIN32)
-        const float team1BotsAsFloat = static_cast<float>(team1BotCount);
-        const int configuredBotCount = serverSettings->getCoopBotCount();
-        const long double actualBotRatio = static_cast<long double>(team1BotsAsFloat) /
-            configuredBotCount * 100.0L;
-#else
-#if (defined(__APPLE__) || defined(BF2_NATIVE_X87))
-    // [CHOSEN, not recovered] Retain x87-width values on both Mac architectures.
-        const int configuredBotCount = serverSettings->getCoopBotCount();
-        const float team1BotsAsFloat = static_cast<float>(team1BotCount);
-        const float configuredBotsAsFloat = static_cast<float>(configuredBotCount);
-        const bf2x87::Real actualBotRatio = static_cast<bf2x87::Real>(team1BotsAsFloat) /
-            configuredBotsAsFloat * 100.0L;
-#else
-        const int configuredBotCount = serverSettings->getCoopBotCount();
-        const float team1BotsAsFloat = static_cast<float>(team1BotCount);
-        const float configuredBotsAsFloat = static_cast<float>(configuredBotCount);
-        const long double actualBotRatio = static_cast<long double>(team1BotsAsFloat) /
-            configuredBotsAsFloat * 100.0L;
-#endif
-#endif
-        // Unordered selects team 1: PE test ah,1; ELF jnb takes only the team-2 arm.
-        if (!(actualBotRatio >= desiredBotRatio))
-            return 1;
-        return 2;
-    }
 
     if (error1 > error2)
         return 2;

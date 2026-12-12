@@ -122,11 +122,8 @@ public:
     NameTagRenderer();
     ~NameTagRenderer();                                            // NOT a slot
 
-    // 0x101B0700, `retn 10h`. Stores the four arguments and registers this object as a render-path
-    // listener (which, once a path has been published, calls onRenderPathActivated at once).
-    // [INFERRED] parameter names; `fadeRange` is the address of an 8-byte (start, end) float pair
-    // (0x10239A80 / 88 / 90) - a const Vec2& and a const float* are the same argument.
-    void initialize(int type, int slotCount, int colorCount, const Vec2& fadeRange);
+    // firstSlot is the manager slot represented by row zero of this atlas.
+    void initialize(int type, int slotCount, int colorCount, const Vec2& fadeRange, int firstSlot = 0);
 
     // dx9rend::RenderPathListener, table 0x10221E24
     virtual void onRenderPathActivated(int path);                  // +0x00
@@ -208,6 +205,7 @@ public:
     void setByte384A();
 
 private:
+    bool contains(const NametagItem& item) const;
     NameTagRenderer(const NameTagRenderer&);
     NameTagRenderer& operator=(const NameTagRenderer&);
 
@@ -236,6 +234,7 @@ private:
     int                     m_type;                 // +0x3854  not initialised by the ctor
     float                   m_fadeStart;            // +0x3858  ctor: 0
     float                   m_fadeEnd;              // +0x385C  ctor: 0
+    int                     m_firstSlot;
 
     // the shared static state (see the header comment for the image addresses)
     static IBase*                    s_font;                  // dword_10266D78  Font::Ported

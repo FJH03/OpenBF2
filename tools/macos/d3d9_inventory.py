@@ -497,103 +497,92 @@ def main():
                 'renderer_calls': len(inside), 'outside_calls': len(outside),
                 'unresolved_renderer': len(unresolved), 'sample_seed': 1509}
     (opts.out / 'manifest.json').write_text(json.dumps(manifest, indent=2, sort_keys=True) + '\n')
-    report = ['# D3D9 and D3DX source inventory', '',
-              '[CHOSEN, not recovered] Read-only planning tool for the owner-requested macOS port. '
-              'This inventories current source, not recovered binary behavior or executed paths.', '',
-              'Reproduce from the repository root: `python3 tools/macos/d3d9_inventory.py`. '
-              'Python 3 standard library only; no SDK, compiler, game content or network required. '
-              'Outputs are deterministic (no timestamps); `out/inventory/manifest.json` records input hashes. '
-              'CSV arguments preserve the full whitespace-normalized source expression, including numeric '
-              'literals, casts and enum names. Additional CSV columns preserve receiver, dispatch kind and scope.', '',
-              '## Scope and interpretation', '',
-              'Requested trees: ' + ', '.join('`' + p + '`' for p in ROOTS) + '. '
-              'Headers/inline bodies and inactive Windows/editor arms are included once per lexical site. '
-              'TextureAtlasBuilder is included by the requested directory scope but is a separate DLL; '
-              'its sites must not be mistaken for current RendDX9.dll imports. '
-              'Image manifests: `Code/Build/renddx9.cmd`, `Code/Build/textureatlasbuilder.cmd`, '
-              'and `BF2_RENDDX9_STATIC_SOURCES` in `CMakeLists.txt`. Other files under `Code/` naming '
-              'D3D/D3DX types are scanned and reported separately; these include editor, tests and vendors.', '',
-              'The scanner strips comments/strings for matching, balances parentheses/indexing, recognizes '
-              'typed declarations, explicit casts, unambiguous member names and function returns. '
-              'Unambiguous cross-file declarations are lexical evidence, not compiler-verified overload '
-              'resolution. No interface is guessed solely from a method name. Candidate COM-method names '
-              'with unknown receivers are retained as `unresolved` (some may be engine methods). '
-              '`IUnknown` calls preserve the declared type; they do not establish which D3D resource is held. '
-              'D3DX slot adapters and immediate named/raw CommitChanges dispatches are included. '
-              'Dynamic slot dispatch is retained unresolved; template fan-out is counted at its physical '
-              'dispatch body, not once per instantiation. This is a lexical inventory, not proof that '
-              'arbitrary aliasing/macros/raw vtables contain no additional GPU calls.', '',
-              f'**Requested-tree totals: {len(inside)} calls; '
-              f'{sum(r in d3d for r in inside)} D3D9/candidates, '
-              f'{sum(r in d3dx for r in inside)} D3DX; {len(unresolved)} unresolved.** '
-              f'Outside scope: {len(outside)} calls/candidates. Scanned {len(sources)} files.', '',
-              table(['Image partition within requested trees', 'Sites'],
-                    [('RendDX9 source/header/inline sites', len(inside)-len(builder)),
-                     ('TextureAtlasBuilder sibling DLL', len(builder))]), '',
-              '## Totals by interface', '', table(['Interface', 'Sites'], counts(inside, lambda r: r['interface'])), '',
-              'No direct calls were found on `IDirect3DStateBlock9`, `IDirect3DVertexShader9`, '
-              '`IDirect3DVolume9`, `ID3DXFont` or `ID3DXSprite`. Shader creation/binding and '
-              'generic IUnknown releases still belong to the seam; zero direct calls does not '
-              'mean a resource type is absent.', '',
-              '## Totals by method name', '', table(['Method', 'Sites'], counts(inside, lambda r: r['method'])), '',
-              '## Totals by interface and method', '', table(['Interface::method', 'Sites'], counts(inside, lambda r: r['interface'] + '::' + r['method'])), '',
-              '## State, format and other seam constants', '',
-              'Counts below are code-token occurrences in the requested trees, including tables, declarations '
-              'and non-COM wrapper calls. They are not runtime state-change counts. Each occurrence and '
-              'source line is in `d3d9_constants.csv`; numeric/variable arguments remain in call CSVs. '
-              'Do not drop numeric state IDs or vendor FOURCC values merely because they have no enum spelling. '
-              'The supplementary `d3d9_wrapper_calls.csv` preserves arguments at the existing engine '
-              'state/draw/lock forwarding helpers (excluded from COM totals), where many numeric state '
-              'IDs, flags and primitive types originate.', '']
-    for title, prefix in [('Render states', 'D3DRS_'), ('Formats', 'D3DFMT_'),
-                          ('Sampler states', 'D3DSAMP_'), ('Texture-stage states', 'D3DTSS_'),
-                          ('Pools', 'D3DPOOL_'), ('Usage', 'D3DUSAGE_'), ('Locks', 'D3DLOCK_'),
-                          ('Primitive types', 'D3DPT_'), ('Declaration types', 'D3DDECLTYPE_'),
-                          ('Declaration usages', 'D3DDECLUSAGE_')]:
+    report = ["# D3D9 与 D3DX 源码清单", '',
+              "[CHOSEN, not recovered] 这是为仓库所有者要求的 macOS 移植提供规划依据的只读工具。清单记录当前源码，"
+              "不用于证明二进制行为已还原或路径已经执行。", '',
+              "在仓库根目录运行 `python3 tools/macos/d3d9_inventory.py` 即可复现。"
+              "只需 Python 3 标准库，无需 SDK、编译器、游戏内容或网络。输出可重复生成，不含时间戳。"
+              "`out/inventory/manifest.json` 记录输入哈希。CSV 中的参数保留统一空白格式后的完整源码表达式，"
+              "包括数字字面量、类型转换和枚举名。其他列保留接收对象、分发方式和范围。", '',
+              "## 范围与解读方式", '',
+              "本次指定的目录树包括 " + ', '.join('`' + p + '`' for p in ROOTS) + "。头文件、内联函数体和未生效的 Windows 或编辑器分支按源码位置各计一次。TextureAtlasBuilder 也在指定目录中，"
+                                                                              "但它是独立的 DLL，其中的调用点不能算作当前 RendDX9.dll 的导入项。"
+                                                                              "各映像的清单见 `Code/Build/renddx9.cmd`、"
+                                                                              "`Code/Build/textureatlasbuilder.cmd` 和 `CMakeLists.txt` 中的 `BF2_RENDDX9_STATIC_SOURCES`。"
+                                                                              "另外单独扫描和列出 `Code/` 中其他提及 D3D/D3DX 类型的文件，涵盖编辑器、测试和第三方代码。", '',
+              "扫描器先去除注释和字符串，再配对圆括号和索引括号，识别类型声明、显式转换、无歧义的成员名及函数返回值。跨文件声明即使无歧义，"
+              "也只提供词法证据，重载解析未经编译器验证。不会仅凭方法名猜测接口。接收对象未知的候选 COM 方法保留为 `unresolved`，"
+              "其中可能有引擎方法。`IUnknown` 调用保留声明类型，无法据此确定实际持有的 D3D 资源。"
+              "统计包含 D3DX 槽位适配器和通过名称或原始槽位直接分发的 CommitChanges。动态槽位分发保留为未解析。"
+              "模板在实际分发函数体处计数，各实例不重复统计。词法清单无法排除任意别名、宏或原始虚表中另有 GPU 调用的可能。", '',
+              f'**指定目录树共 {len(inside)} 次调用，其中 '
+              f'{sum(r in d3d for r in inside)} 次为 D3D9 调用或候选，'
+              f'{sum(r in d3dx for r in inside)} 次为 D3DX 调用，{len(unresolved)} 次未解析。** '
+              f'范围外有 {len(outside)} 次调用或候选。已扫描 {len(sources)} 个文件。', '',
+              table(["指定目录树内按映像划分", '位置数'],
+                    [("RendDX9 源文件、头文件及内联代码中的位置", len(inside)-len(builder)),
+                     ("同级 DLL TextureAtlasBuilder", len(builder))]), '',
+              "## 按接口统计", '', table(['接口', '位置数'], counts(inside, lambda r: r['interface'])), '',
+              "没有发现对 `IDirect3DStateBlock9`、`IDirect3DVertexShader9`、"
+              "`IDirect3DVolume9`、`ID3DXFont` 或 `ID3DXSprite` 的直接调用。着色器的创建、"
+              "绑定以及通用 IUnknown 释放仍属于适配边界。没有直接调用并不意味着不存在这类资源。", '',
+              "## 按方法名统计", '', table(['方法', '位置数'], counts(inside, lambda r: r['method'])), '',
+              "## 按接口和方法统计", '', table(['接口::方法', '位置数'], counts(inside, lambda r: r['interface'] + '::' + r['method'])), '',
+              "## 状态、格式及其他适配边界常量", '',
+              "以下统计指定目录树内代码记号的出现次数，涵盖表格、声明及非 COM 包装调用。运行时的状态切换次数另计。"
+              "`d3d9_constants.csv` 记录每次出现的位置和源码行，调用 CSV 保留数值或变量参数。"
+              "不得因缺少枚举名称而丢弃数字状态 ID 或厂商 FOURCC 值。"
+              "补充文件 `d3d9_wrapper_calls.csv` 保留引擎现有的状态、绘制和锁定转发辅助函数处的参数（不计入 COM 总数）。"
+              "许多数值状态 ID、标志和图元类型来自这些位置。", '']
+    for title, prefix in [("渲染状态", 'D3DRS_'), ('格式', 'D3DFMT_'),
+                          ("采样器状态", 'D3DSAMP_'), ("纹理阶段状态", 'D3DTSS_'),
+                          ('内存池', 'D3DPOOL_'), ('用法', 'D3DUSAGE_'), ('锁定', 'D3DLOCK_'),
+                          ("图元类型", 'D3DPT_'), ("声明类型", 'D3DDECLTYPE_'),
+                          ("声明用途", 'D3DDECLUSAGE_')]:
         values = [e for e in enums if e['scope'] == 'renderer-tree' and e['token'].startswith(prefix)]
-        report += ['### ' + title, '', table(['Token', 'Occurrences'], counts(values, lambda e: e['token'])), '']
-    report += ['## D3DX groups', '']
+        report += ['### ' + title, '', table(['记号', "出现次数"], counts(values, lambda e: e['token'])), '']
+    report += ["## D3DX 分组", '']
+    group_names = {
+        'texture loading': '纹理加载',
+        'math': '数学',
+        'mesh': '网格',
+        'effect': '效果',
+        'font/sprite': '字体及精灵',
+        'other': '其他',
+    }
     for category in ('texture loading', 'math', 'mesh', 'effect', 'font/sprite', 'other'):
         values = [r for r in inside if r in d3dx and group(r) == category]
-        report += [f'### {category} ({len(values)} sites)', '', table(['Method', 'Sites'], counts(values, lambda r: r['interface'] + '::' + r['method'])), '']
-    report += ['## Top files', '', table(['File', 'Sites'], counts(inside, lambda r: r['file'])[:25]), '',
-               '## Raw pointer crossings', '',
-               'These declarations are migration boundaries, not a claim that every one is exported. '
-               'The exhaustive `d3d9_crossings.csv` includes parameters, returns, storage, annotated '
-               'opaque fields, all void-pointer member candidates and pointer overlays. Header interfaces are visible beyond their owning TU; '
-               'private TU structs and offset views still require a consistent resource representation. '
-               'Opaque candidates include engine pointers and vtables: they require owner review and '
-               'are not all GPU resources. Integer-encoded pointer storage cannot be exhaustively typed lexically.', '',
-               'The main shared contracts are `EngineTexture::baseTexture` and '
-               '`TextureLockRecord::staging` in `RendDX9/Texture.h`, `RendDX9Base::d3d9/device` '
-               'and typed state/buffer helper parameters in `RendDX9/RendDX9Base.h`, and the '
-               '`RaStreamDataEditable` vertex/index buffer fields. TU-private crossings include '
-               '`VertexBuffer::buffer`, `IndexBuffer::buffer`, vertex declarations, queries, '
-               'render/depth surfaces, and the opaque compiled-effect handles. `StateManager::streamVB`, '
-               '`indices`, `vertexDecl`, `vertexShader` and `pixelShader` are void-pointer resource '
-               'mirrors; its texture `StateCell` values carry raw texture references through integer '
-               'words (see `blockCopyTextureRef` and the reset/pop walks). A Windows backend must '
-               'preserve those reference operations before any Metal representation change. '
-               '`IRenderer` and `IRenderView` have unresolved positional slots; their declarations '
-               'alone do not prove an absence of additional opaque crossings. '
-               '`RendDX9Base.h::renderDevice()` also returns the device as `void*`; '
-               'this opaque helper return must migrate with its typed/cast callers.', '',
-               table(['Location', 'Type', 'Name / kind', 'Source'],
+        report += [f'### {group_names[category]}（{len(values)} 个位置）', '', table(['方法', '位置数'], counts(values, lambda r: r['interface'] + '::' + r['method'])), '']
+    report += ["## 调用点最多的文件", '', table(['文件', '位置数'], counts(inside, lambda r: r['file'])[:25]), '',
+               "## 跨边界的原始指针", '',
+               "这些声明标示了移植边界，是否逐一导出仍需确认。完整的 `d3d9_crossings.csv` 包括参数、返回值、存储位置、"
+               "带注释的不透明字段、所有空类型指针成员候选和指针叠加视图。头文件中的接口在所属翻译单元之外可见。"
+               "翻译单元私有结构和偏移视图仍须统一资源表示。不透明候选包括引擎指针和虚表，需要负责人审查，不能一律视为 GPU 资源。"
+               "通过整数编码存储的指针无法仅靠词法分析穷尽其类型。", '',
+               "主要共享约定包括 `RendDX9/Texture.h` 中的 `EngineTexture::baseTexture` 和 `TextureLockRecord::staging`、"
+               "`RendDX9/RendDX9Base.h` 中的 `RendDX9Base::d3d9/device` 及带类型的状态和缓冲区辅助函数参数，"
+               "以及 `RaStreamDataEditable` 的顶点和索引缓冲区字段。"
+               "翻译单元内部的边界包括 `VertexBuffer::buffer`、`IndexBuffer::buffer`、顶点声明、查询、"
+               "渲染表面和深度表面，以及已编译效果的不透明句柄。`StateManager::streamVB`、`indices`、"
+               "`vertexDecl`、`vertexShader` 和 `pixelShader` 用 void 指针保存资源镜像。"
+               "纹理的 `StateCell` 值通过整数字存储原始纹理引用（见 `blockCopyTextureRef` 及重置和弹栈遍历）。"
+               "更改 Metal 资源表示之前，Windows 后端必须保留这些引用操作。"
+               "`IRenderer` 和 `IRenderView` 仍有按位置标识的未解析槽位，仅凭声明无法排除其他不透明的跨界引用。"
+               "`RendDX9Base.h::renderDevice()` 也以 `void*` 返回设备。"
+               "该辅助函数的不透明返回值须与带类型或执行转换的调用方一起迁移。", '',
+               table(['位置', '类型', "名称 / 类别", '源码'],
                      [(f"{r['file']}:{r['line']}", r['interface'], r['name'] or r['kind'], r['source'])
                       for r in crossings if r['scope'] == 'renderer-tree' and r['kind'] != 'opaque member candidate']), '',
-               'Additional untyped member candidates (including the state mirrors named above) '
-               'are listed in `d3d9_crossings.csv` with kind `opaque member candidate`.', '',
-               '## Additional source files outside the requested trees', '',
-               table(['File', 'Calls/candidates', 'Role'],
+               "其他未标明类型的成员候选（包括上文的状态镜像）在 `d3d9_crossings.csv` 中列为 `opaque member candidate`。", '',
+               "## 指定目录树之外的其他源文件", '',
+               table(['文件', "调用或候选", '用途'],
                      [(s.path, sum(r['file'] == s.path for r in outside),
-                       'vendor' if '/External/' in s.path else 'test/tool' if s.path.startswith(('Code/Tests/', 'Code/Build/', 'Code/Tools/')) else 'engine/shared')
+                       '第三方' if '/External/' in s.path else '测试或工具' if s.path.startswith(('Code/Tests/', 'Code/Build/', 'Code/Tools/')) else "引擎或共享代码")
                       for s in sources if not s.path.startswith(ROOTS)]), '',
-               'Outside counts are excluded from all tables above; filter `scope=outside` in the two call CSVs.', '',
-               '## Proposed seam groups (proposal)', '',
-               'Preserve each listed call and its arguments 1:1 in a Windows D3D9 backend first. '
-               'The proposed grouping is organizational; it does not authorize removing inherited COM '
-               'operations, changing lifetimes, coalescing calls, changing flags, or replacing effect '
-               'behavior. Metal comes after the Windows wrapper is validated.', '']
+               "所有上表均不计入范围外的调用点。在两份调用 CSV 中按 `scope=outside` 筛选即可查看。", '',
+               "## 建议的适配边界分组", '',
+               "先在 Windows D3D9 后端中逐一保留列出的调用及参数，确保一一对应。分组仅用于组织代码，不授权移除继承的 COM 操作、"
+               "修改生命周期、合并调用、更改标志或替换效果行为。验证 Windows 包装层后再处理 Metal。", '']
     proposed = collections.defaultdict(set)
     for r in inside:
         name, it = r['method'], r['interface']
@@ -614,31 +603,37 @@ def main():
         else:
             cat = 'resources, lifetime and device lifecycle'
         proposed[cat].add(it + '::' + name)
-    report += [table(['Group', 'Exact observed methods'], [(k, ', '.join(sorted(v))) for k, v in sorted(proposed.items())]), '',
-               '## Self-check and limitations', '',
-               f'Independent syntax cross-check: {len(unmatched)} unmatched capitalized member-call '
-               f'sites; {slot_count} raw `d3dxSlot` occurrences versus '
-               f'{coverage["d3dx_slot_rows"]} dispatch rows. ' +
-               (f'{len(imports)} names in `D3dx9_25.def`, with {len(missing_imports)} lacking source call sites. '
+    labels = {
+        'lock/unlock': '锁定与解锁',
+        'render targets': '渲染目标',
+        'declarations': '声明',
+        'draws': '绘制',
+        'queries': '查询',
+        'state': '状态',
+        'resources, lifetime and device lifecycle': '资源、生命周期与设备管理',
+        'effects': '效果',
+    }
+    labels.update({'D3DX helpers (' + key + ')': 'D3DX 辅助函数（' + value + '）' for key, value in group_names.items()})
+    report += [table(['分组', "实际观察到的方法"], [(labels[k], ', '.join(sorted(v))) for k, v in sorted(proposed.items())]), '',
+               "## 自检与局限", '',
+               f'独立语法交叉检查发现 {len(unmatched)} 个未匹配的大写字母开头的成员调用'
+               f'点，{slot_count} 处原始 `d3dxSlot`，对应 '
+               f'{coverage["d3dx_slot_rows"]} 行分发记录。' +
+               (f'{len(imports)} 个名称见于 `D3dx9_25.def`，其中 {len(missing_imports)} 个在源码中没有调用点。'
                 if import_manifest.is_file() else
-                'D3DX import-manifest check unavailable: `D3dx9_25.def` was retired in favor of the SDK import library. ') +
-               'Details are in `coverage.json`. These checks catch extraction omissions but do not '
-               'establish the type of opaque receivers.', '',
-               f'{len(unresolved)} requested-tree sites remain unresolved. '
-               'Ten deterministic examples (or all when fewer):', '',
-               table(['Location', 'Receiver', 'Method', 'Arguments'],
+                "无法检查 D3DX 导入清单。`D3dx9_25.def` 已停用，改用 SDK 导入库。") +
+               "详见 `coverage.json`。这些检查能发现提取遗漏，但无法确定不透明接收对象的类型。", '',
+               f'{len(unresolved)} 个指定目录树内的位置尚未解析。'
+               '下表按固定顺序列出 10 个示例，不足 10 个时全部列出。', '',
+               table(['位置', '接收对象', '方法', '参数'],
                      [(f"{r['file']}:{r['line']}", r['receiver'], r['method'], r['args_summary']) for r in unresolved[:10]]), '',
-               'Twenty rows are selected without replacement with Python `random.Random(1509)` '
-               'from the sorted requested-tree rows. `spot_checks.csv` holds them and '
-               '`spot_checks.txt` holds numbered source excerpts. The review result is recorded in '
-               '`docs/macos-r0-d3d9-inventory.md`; sampling checks precision, not exhaustive recall. '
-               'Manual review of the source snapshot at `df2262e`: all 20 rows matched their location, '
-               'receiver interface/method and arguments. That review applies to this baseline only; '
-               're-run it when inputs change.', '',
-               table(['Location', 'Interface::method', 'Resolved'],
+               "使用 Python `random.Random(1509)` 从指定目录树排序后的记录中无放回抽取 20 行。"
+               "样本保存在 `spot_checks.csv`，带行号的源码摘录在 `spot_checks.txt`。"
+               "审查结果见 `docs/macos-r0-d3d9-inventory.md`。抽样检查的是准确度，不能证明没有漏检。"
+               "对 `df2262e` 源码快照的人工审查表明，20 行的位置、接收对象接口、方法和参数均匹配。审查仅适用于该基线，输入变化后应重做。", '',
+               table(['位置', '接口::方法', '已解析'],
                      [(f"{r['file']}:{r['line']}", r['interface'] + '::' + r['method'], r['resolved']) for r in sample]), '',
-               'No engine source was changed. No binary recovery, renderer build, GPU execution, '
-               'Windows wrapper validation, server test or Metal rendering is claimed.', '']
+               "未更改引擎源码。此处不声称已完成二进制还原、渲染器构建、GPU 执行、Windows 包装层验证、服务器测试或 Metal 渲染。", '']
     opts.report.parent.mkdir(parents=True, exist_ok=True)
     opts.report.write_text('\n'.join(report), encoding='utf-8')
     print(json.dumps(dict(renderer=len(inside), d3d9=sum(r in d3d for r in inside),

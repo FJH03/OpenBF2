@@ -1,4 +1,4 @@
-// Owns floating player, order and object tags and batches them through three renderers.
+// Owns floating player, order and object tags and batches them for rendering.
 // [INFERRED] header placement. Keep the primary, event-listener and device-listener base order.
 // Host-crossing strings use HostString; init and all addTouchItem overloads return bool.
 // The renderer interface includes an additional slot and preserves MSVC overload grouping.
@@ -21,6 +21,7 @@
 #include "../Math/Vec3.h"
 #include "../Math/Frustum.h"
 #include "../Game/IEventListener.h"
+#include "../Game/PlayerCapacity.h"
 #include "../Game/GameLogic/SquadManager/SquadOrder.h"
 #include "../RendDX9/RendDX9Base.h"
 #include "../Scene/Object/ObjectPredicator.h"
@@ -64,11 +65,11 @@ enum NametagItemIDs
     ICObjectVehicleDrop = 0x70
 };
 
-// The three renderers - also the `type` of every item and the index of every per-type table.
+// The item type indexes the per-type tables. Players span two render batches.
 enum TagType
 {
-    TTPlayer = 0,     // renderer 0: initialize(0, 64, 4, &s_cullDistances[0])
-    TTOrder  = 1,     // renderer 1: initialize(1, 64, 1, &s_cullDistances[1]) - but only TWO slots
+    TTPlayer = 0,
+    TTOrder  = 1,
     TTObject = 2      // renderer 2: initialize(2, 64, 5, &s_cullDistances[2])
 };
 
@@ -395,9 +396,9 @@ public:
     static world::IObjectComponent* findArmorComponent(world::IObject* object);
     // recompute a player item's icon / colour / visibility. Returns "changed".
     bool  refreshPlayerItem(PlayerNametagItem* item);
-    // the per-type slot count (64 / 2 / 64 / -1). No caller in the image - the ctor
-    // and clearAll inline it.
+    // Logical slots are independent of the shader's per-draw limit.
     int   maxSlotCount(int type);
+    NameTagRenderer& rendererFor(const NametagItem& item);
     // tick an item's m_timer down by the frame delta, resetItem at zero. Unreferenced
     // in the image (IDA left it undefined).
     void  tickItemTimer(NametagItem* item);
@@ -480,9 +481,9 @@ public:
     double                  m_time;                     // +0x010  0.0; update: += frame delta
     NametagTableVector      m_transformations;          // +0x018  float* per TagType (first +0x1C)
     NametagTableVector      m_colors;                   // +0x028  float* per TagType (first +0x2C)
-    float                   m_alphaArrays[3][64];       // +0x038  getAlphaArray(t) = &[t][0]
+    float                   m_alphaArrays[3][kPlayerCapacity] = {};
     NametagItemMap          m_items;                    // +0x338  key -> item (head +0x33C)
-    NameTagRenderer*        m_renderers;                // +0x344  new NameTagRenderer[3]
+    NameTagRenderer*        m_renderers;
     bool                    m_bufferingEnabled;         // +0x348  0; enableBuffering sets it; update
                                                         //         returns at once while it is clear
     bool                    m_3dMapOn;                  // +0x349  1
@@ -538,7 +539,7 @@ public:
     static float  s_transformations1[2][4];     // 0x1025C240        renderer 1's TransformationArray
     static float  s_colors0[5][4];              // 0x1025C260        renderers 0 and 2 ColorArray
     static float  s_colors1[1][4];              // 0x1025C2B0        renderer 1 ColorArray
-    static float  s_transformations0[64][4];    // 0x1025C5B8        renderer 0
+    static float  s_transformations0[kPlayerCapacity][4];
     static float  s_pulseRate;                  // 0x1025C9B8        dynamic init 0x101D3E20
     static float  s_transformations2[64][4];    // 0x1025C9C0        renderer 2
     static int    s_lastSeatCount;              // 0x1025CEA0 bss    0x1012FD20 [INFERRED name]

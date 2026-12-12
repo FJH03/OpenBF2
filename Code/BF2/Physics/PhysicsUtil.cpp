@@ -7,6 +7,7 @@
 #include "IPhysicsNode.h"
 #include "IResponsePhysics.h"      // setSurfacePositionalSpeed - disablePhysics
 #include "../Core/Ids.h"
+#include "../Game/VehicleTimings.h"
 #include "../Game/Objects/IObject.h"
 #include "../Game/Objects/IObjectTemplate.h"
 #include "../Game/Objects/ObjectLayoutAccess.h"
@@ -317,7 +318,12 @@ void performHandleUpdate(float deltaTime, world::IObject* object, unsigned int f
         return;
 
     if (object->getFlags() & 0x800)                                    // IObject +0x04
+    {
+#if defined(_WIN64) && !DEDICATED
+        bf2timing::VehicleNode node(object);
+#endif
         object->handleUpdate(deltaTime, flags);                        // slot 44
+    }
 
     if (object->queryInterface(world::IID_IPlayerControlObject) &&
         object->getTemplate()->getClassID() != world::CID_SoldierTemplate)

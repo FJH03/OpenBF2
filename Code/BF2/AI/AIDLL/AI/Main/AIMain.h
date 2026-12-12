@@ -216,7 +216,8 @@ private:
     /* 216 */ std::list<Bot*> m_pendingBots;            // Pending admissions processed by action.
     // Current bot and human population counts.
     /* 220 */ int           m_botCount;                 // = 0
-    /* 224 */ int           m_humanCount;               // = 0 - the highest field the ctor writes
+    /* 224 */ int           m_humanCount;
+    bool m_refillPending = false;  // [CHOSEN, not recovered] Refill after the player leaves the world.
 };
 
 } // namespace ai

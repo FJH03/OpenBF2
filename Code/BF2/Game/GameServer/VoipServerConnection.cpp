@@ -27,6 +27,8 @@
 #include "../IGame.h"
 #include "../IGameServer.h"
 #include "../Objects/IPlayer.h"
+#include "../PlayerCapacity.h"
+#include "../../VoipServer/VoipPackets.h"
 #include "../../External/GameSpy/md5.h"            // MD5Digest - the challenge response
 #include "VoipServerInternal.h"
 
@@ -342,7 +344,7 @@ void VoipServerConnection::PacketAppendVersionAndSessionId(int& cursor)
 }
 
 // Sends team/commander/leader/squad/session/player routing as message 100, or
-// message 101 to remove a player outside squads 1..10. Words use native little
+// message 101 to remove a player outside the playable squads. Words use native little
 // endian. Retains the server-interface query and optional routing debug dump.
 bool VoipServerConnection::UpdatePlayerRouting(world::IPlayer* player)
 {
@@ -375,7 +377,7 @@ bool VoipServerConnection::UpdatePlayerRouting(world::IPlayer* player)
     }
     else if (player->getIsSquadLeader()
           && static_cast<unsigned int>(player->getSquadId()) != 0
-          && static_cast<unsigned int>(player->getSquadId()) <= 10u)
+          && static_cast<unsigned int>(player->getSquadId()) <= kSquadsPerTeam)
     {
         routing[1] = 0;
         routing[2] = 1;
@@ -385,7 +387,7 @@ bool VoipServerConnection::UpdatePlayerRouting(world::IPlayer* player)
     else
     {
         if (static_cast<unsigned int>(player->getSquadId()) == 0
-         || static_cast<unsigned int>(player->getSquadId()) > 10u)
+         || static_cast<unsigned int>(player->getSquadId()) > kSquadsPerTeam)
         {
             storeNativeWord(m_packet, sessionId);
             cursor = 2;
@@ -467,22 +469,19 @@ void VoipServerConnection::Update(float dt)
     Receive();
 }
 
-// PE 0x54B700, 502 B. Decrements the resend timer; on expiry, and while a PlayerManager exists,
-// rebuilds the 65-slot routing table, appends the invariant version/session header, tags message
-// 103 and sends it on the channel. Slot 64 holds players whose id is -1 or 255; other ids outside
-// 0..63 are dropped. A failed send clears the socket error rather than reporting it. AI players
-// and players with neither a command nor a valid squad contribute nothing.
+// Refreshes voice routes every five seconds. Message 103 reserves its last entry for the host.
 void VoipServerConnection::FullRoutingUpdate(float dt)
 {
     m_fullRoutingTimer -= dt;
     if (m_fullRoutingTimer >= 0.0f)
         return;
 
-    m_fullRoutingTimer += 5.0f;
+    m_fullRoutingTimer += BF2VoipPacketData::kRoutingRefreshSeconds;
     if (!world::playerManager)
         return;
 
-    unsigned int table[65];
+    constexpr int remoteSlots = BF2VoipPacketData::kFullRoutingRemoteSlots;
+    unsigned int table[remoteSlots + 1];
     std::memset(table, 0, sizeof(table));
 
     const std::list<world::IPlayer*>& players = world::playerManager->getPlayers();
@@ -491,6 +490,15 @@ void VoipServerConnection::FullRoutingUpdate(float dt)
         world::IPlayer* const player = *it;
         if (player->getIsAIPlayer())
             continue;
+
+        // [CHOSEN, not recovered] Keep message 103 wire-compatible. The existing
+        // per-player add/remove messages carry the full ID for additional players.
+        const int id = player->getId();
+        if (id >= remoteSlots && id < kPlayerCapacity)
+        {
+            UpdatePlayerRouting(player);
+            continue;
+        }
 
         unsigned char flags = 0;
         if (player->getTeam() == 2)
@@ -501,11 +509,11 @@ void VoipServerConnection::FullRoutingUpdate(float dt)
         {
             flags = static_cast<unsigned char>(flags | 0x40);
         }
-        else if (player->getIsSquadLeader() && squadId != 0 && squadId <= 10u)
+        else if (player->getIsSquadLeader() && squadId != 0 && squadId <= kSquadsPerTeam)
         {
             flags = static_cast<unsigned char>(flags | (squadId | 0x20u));
         }
-        else if (squadId != 0 && squadId <= 10u)
+        else if (squadId != 0 && squadId <= kSquadsPerTeam)
         {
             flags = static_cast<unsigned char>(flags | (squadId & 0x0Fu));
         }
@@ -517,15 +525,14 @@ void VoipServerConnection::FullRoutingUpdate(float dt)
         const unsigned short sessionId = player->getVoipSessionId();
         const unsigned int entry = (static_cast<unsigned int>(sessionId) << 16) | flags;
 
-        const int id = player->getId();
         if (id == 255 || id == -1)
-            table[64] = entry;
-        else if (id >= 0 && id < 64)
+            table[remoteSlots] = entry;
+        else if (id >= 0 && id < remoteSlots)
             table[id] = entry;
     }
 
     std::memcpy(m_packet, table, sizeof(table));
-    int cursor = 260;
+    int cursor = sizeof(table);
     PacketAppendVersionAndSessionId(cursor);
     m_packet[cursor] = 103;
     ++cursor;

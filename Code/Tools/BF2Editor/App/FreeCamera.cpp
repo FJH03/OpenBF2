@@ -10,22 +10,19 @@
 #include "imgui.h"
 
 #include <cmath>
+#include <limits>
 
 namespace bf2editor
 {
 
 namespace
 {
-const float kPi = 3.14159265358979f;
-const float kDegrees = 180.0f / kPi;
-const float kLookSensitivity = 0.004f;      // radians per pixel
-const float kMaxPitch = 89.0f / 180.0f * kPi;
+const double kLookSensitivity = 0.004 / rotation::radiansPerDegree; // degrees per pixel
+const double kMaxPitch = 89.0;
 }
 
 FreeCamera::FreeCamera()
-    : m_yaw(0.0f)
-    , m_pitch(0.0f)
-    , m_speed(defaultSpeed())
+    : m_speed(defaultSpeed())
     , m_fov(1.2f)                           // Renderer::initialize's own default view (RendDX9/BF2Render.cpp)
     , m_farPlane(1500.0f)
     , m_looking(false)
@@ -59,15 +56,18 @@ const char* FreeCamera::modeName(CameraMode mode)
 
 void FreeCamera::lookAt(const float target[3])
 {
-    const float d[3] = { target[0] - m_position[0], target[1] - m_position[1], target[2] - m_position[2] };
-    const float length = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
-    if (length < 1e-3f)
+    const double x = static_cast<double>(target[0]) - m_position[0];
+    const double y = static_cast<double>(target[1]) - m_position[1];
+    const double z = static_cast<double>(target[2]) - m_position[2];
+    const double horizontal = std::hypot(x, z);
+    const double length = std::hypot(horizontal, y);
+    if (length < 1e-3 || !std::isfinite(length))
         return;
-    m_yaw = std::atan2(d[0], d[2]);
-    float pitch = std::asin(d[1] / length);
-    if (pitch > kMaxPitch)  pitch = kMaxPitch;
-    if (pitch < -kMaxPitch) pitch = -kMaxPitch;
-    m_pitch = pitch;
+    // A target directly above or below the camera supplies no reliable heading.
+    const double yaw = horizontal > length * std::numeric_limits<float>::epsilon()
+                     ? std::atan2(x, z) / rotation::radiansPerDegree : m_angles.yaw;
+    const double pitch = std::atan2(y, horizontal) / rotation::radiansPerDegree;
+    m_angles.set(yaw, pitch, kMaxPitch);
 }
 
 void FreeCamera::setMode(CameraMode mode, const float centre[3])
@@ -76,7 +76,7 @@ void FreeCamera::setMode(CameraMode mode, const float centre[3])
     switch (mode)
     {
     case CameraMode::TopDown:
-        m_pitch = -kMaxPitch;
+        m_angles.set(m_angles.yaw, -kMaxPitch);
         break;
     case CameraMode::Orbit:
     {
@@ -113,27 +113,23 @@ void FreeCamera::keepAboveTerrain()
 
 void FreeCamera::place(float x, float y, float z, float yawDegrees, float pitchDegrees)
 {
+    if (!m_angles.set(yawDegrees, m_mode == CameraMode::TopDown ? -kMaxPitch : pitchDegrees))
+        return;
     m_position[0] = x;
     m_position[1] = y;
     m_position[2] = z;
-    m_yaw = yawDegrees / kDegrees;
-    m_pitch = pitchDegrees / kDegrees;
     // A placed camera keeps its mode; an orbit re-centres on what it now looks at, a terrain-follower
     // takes its new height above the ground.
     if (m_mode == CameraMode::Orbit)
     {
-        const float cosPitch = std::cos(m_pitch);
-        const float forward[3] = { std::sin(m_yaw) * cosPitch, std::sin(m_pitch), std::cos(m_yaw) * cosPitch };
+        float right[3], up[3], forward[3];
+        basis(right, up, forward);
         for (int i = 0; i < 3; ++i)
             m_centre[i] = m_position[i] + forward[i] * m_distance;
     }
     else if (m_mode == CameraMode::FollowTerrain)
     {
         setMode(CameraMode::FollowTerrain, 0);
-    }
-    else if (m_mode == CameraMode::TopDown)
-    {
-        m_pitch = -kMaxPitch;
     }
 }
 
@@ -145,12 +141,12 @@ void FreeCamera::setSpeed(float metresPerSecond)
 
 float FreeCamera::yawDegrees() const
 {
-    return m_yaw * kDegrees;
+    return static_cast<float>(m_angles.yaw);
 }
 
 float FreeCamera::pitchDegrees() const
 {
-    return m_pitch * kDegrees;
+    return static_cast<float>(m_angles.pitch);
 }
 
 void FreeCamera::update(float seconds)
@@ -165,11 +161,10 @@ void FreeCamera::update(float seconds)
         m_looking = false;
     if (m_looking)
     {
-        m_yaw += io.MouseDelta.x * kLookSensitivity * m_lookFactor;
-        if (m_mode != CameraMode::TopDown)
-            m_pitch -= io.MouseDelta.y * kLookSensitivity * m_lookFactor;
-        if (m_pitch > kMaxPitch)  m_pitch = kMaxPitch;
-        if (m_pitch < -kMaxPitch) m_pitch = -kMaxPitch;
+        const double sensitivity = kLookSensitivity * m_lookFactor;
+        const double yawDelta = io.MouseDelta.x * sensitivity;
+        const double pitchDelta = m_mode == CameraMode::TopDown ? 0.0 : -io.MouseDelta.y * sensitivity;
+        m_angles.advance(yawDelta, pitchDelta, kMaxPitch);
     }
     if (io.MouseWheel != 0.0f && !pointerOverUi() && !(m_wheelReserved && (io.KeyShift || io.KeyCtrl)))
     {
@@ -199,10 +194,9 @@ void FreeCamera::update(float seconds)
         lift = (shortcutDown("camera.up") ? 1.0f : 0.0f) - (shortcutDown("camera.down") ? 1.0f : 0.0f);
     }
     const float step = m_speed * seconds * (io.KeyShift ? 4.0f : 1.0f);
-    const float cosPitch = std::cos(m_pitch);
-    const float forward[3] = { std::sin(m_yaw) * cosPitch, std::sin(m_pitch), std::cos(m_yaw) * cosPitch };
-    const float level[3] = { std::sin(m_yaw), 0.0f, std::cos(m_yaw) };     // forward, flattened
-    const float right[3] = { std::cos(m_yaw), 0.0f, -std::sin(m_yaw) };
+    float right[3], up[3], forward[3];
+    basis(right, up, forward);
+    const float level[3] = { -right[2], 0.0f, right[0] };
 
     switch (m_mode)
     {
@@ -218,7 +212,6 @@ void FreeCamera::update(float seconds)
         break;
     }
     case CameraMode::TopDown:
-        m_pitch = -kMaxPitch;
         for (int i = 0; i < 3; ++i)
             m_position[i] += (level[i] * along + right[i] * side) * step;
         m_position[1] += lift * step;
@@ -241,16 +234,7 @@ void FreeCamera::update(float seconds)
 
 void FreeCamera::basis(float right[3], float up[3], float forward[3]) const
 {
-    const float cosPitch = std::cos(m_pitch);
-    forward[0] = std::sin(m_yaw) * cosPitch;
-    forward[1] = std::sin(m_pitch);
-    forward[2] = std::cos(m_yaw) * cosPitch;
-    right[0] = std::cos(m_yaw);
-    right[1] = 0.0f;
-    right[2] = -std::sin(m_yaw);
-    up[0] = forward[1] * right[2] - forward[2] * right[1];                  // forward x right
-    up[1] = forward[2] * right[0] - forward[0] * right[2];
-    up[2] = forward[0] * right[1] - forward[1] * right[0];
+    m_angles.basis(right, up, forward);
 }
 
 void FreeCamera::cameraToWorld(float out[16]) const

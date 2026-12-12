@@ -185,25 +185,22 @@ void AIInformationGrid::addAndUpdatePosition(unsigned int id)
     }
 }
 
-// Maps a rectangle to clamped cell indices. Uses m_max as divisor, so the grid minimum
-// must be the origin for the expected mapping. Negative coordinates clamp to zero.
+// The grid uses its maximum coordinate as divisor, including for nonzero origins.
+static int cellIndex(float coordinate, float origin, float maximum, int dimension)
+{
+    int index = static_cast<int>((coordinate - origin) * static_cast<float>(dimension) / maximum);
+    if (index < 0)
+        index = 0;
+    return index < dimension ? index : dimension - 1;
+}
+
 void AIInformationGrid::getMinMax(int& minX, int& maxX, int& minY, int& maxY,
                                   const Vec2& min, const Vec2& max) const
 {
-    minX = static_cast<int>((min.x - m_min.x) * static_cast<float>(m_dimX) / m_max.x);
-    maxX = static_cast<int>((max.x - m_min.x) * static_cast<float>(m_dimX) / m_max.x);
-    minY = static_cast<int>((min.y - m_min.y) * static_cast<float>(m_dimZ) / m_max.y);
-    maxY = static_cast<int>((max.y - m_min.y) * static_cast<float>(m_dimZ) / m_max.y);
-
-    if (minX < 0) minX = 0;
-    if (maxX < 0) maxX = 0;
-    if (minY < 0) minY = 0;
-    if (maxY < 0) maxY = 0;
-
-    if (minX >= m_dimX) minX = m_dimX - 1;
-    if (maxX >= m_dimX) maxX = m_dimX - 1;
-    if (minY >= m_dimZ) minY = m_dimZ - 1;
-    if (maxY >= m_dimZ) maxY = m_dimZ - 1;
+    minX = cellIndex(min.x, m_min.x, m_max.x, m_dimX);
+    maxX = cellIndex(max.x, m_min.x, m_max.x, m_dimX);
+    minY = cellIndex(min.y, m_min.y, m_max.y, m_dimZ);
+    maxY = cellIndex(max.y, m_min.y, m_max.y, m_dimZ);
 }
 
 // The bounding square picks the cells; the circle test then rejects the corners.
@@ -226,33 +223,30 @@ void AIInformationGrid::getInformationWithinCircle(std::vector<unsigned int>& ou
     {
         for (int x = minX; x <= maxX; ++x)
         {
-            Cell& cell = m_grid[x + m_dimX * y];
-            for (Cell::iterator it = cell.begin(); it != cell.end(); ++it)
+            const Cell& cell = m_grid[x + m_dimX * y];
+            for (const GridCellElem& entry : cell)
             {
-                InfoInfo* const info = it->m_info;
-                if (info->m_visited)
+                // [CHOSEN, not recovered] Every record occupies a rectangle of cells.
+                // Only its first cell inside the query may emit it. This retains grid
+                // order without writing shared visit flags during obstacle scans.
+                const InfoInfo* const info = entry.m_info;
+                if (x > minX && cellIndex(info->m_x - info->m_radius, m_min.x, m_max.x, m_dimX) < x)
+                    continue;
+                if (y > minY && cellIndex(info->m_y - info->m_radius, m_min.y, m_max.y, m_dimZ) < y)
                     continue;
 
-                info->m_visited = true;
-                m_visited.push_back(info);
-
-                Information* const information = informationManager->getInformation(it->m_id);
+                Information* const information = informationManager->getInformation(entry.m_id);
                 if (information && (!keep || keep->includeInformation(information)))
                 {
                     const float reach = radius + info->m_radius;
                     const float dx = centre.x - info->m_x;
                     const float dy = centre.y - info->m_y;
                     if (reach * reach > dx * dx + dy * dy)
-                        out.push_back(it->m_id);
+                        out.push_back(entry.m_id);
                 }
             }
         }
     }
-
-    for (std::vector<InfoInfo*>::iterator it = m_visited.begin(); it != m_visited.end(); ++it)
-        (*it)->m_visited = false;
-
-    m_visited.resize(0);
 }
 
 // Searches the X/Z bounds of the frustum corners, then checks the true 3-D positions

@@ -51,13 +51,14 @@ Squad* Team::getSquad(int squadId)
     return (i == m_squads.end()) ? 0 : i->second;
 }
 
-// getFirstUnusedSquad - ELF 0x811AC60, 48 B. The list's first entry is returned without mutation;
-// an empty list yields -1. The virtual getSquadId call is preserved through the concrete pointer.
+// [CHOSEN, not recovered] The registration list includes slot zero and
+// retains occupied squads. Only an empty playable squad can be created.
 int Team::getFirstUnusedSquad() const
 {
-    if (m_unusedSquads.empty())
-        return -1;
-    return m_unusedSquads.front()->getSquadId();
+    for (const Squad* squad : m_unusedSquads)
+        if (squad->m_squadId > 0 && squad->m_members.empty())
+            return squad->m_squadId;
+    return -1;
 }
 
 // removeSquad - ELF 0x811AB00, 337 B. Lookup narrows the id to the map's byte key, removes the

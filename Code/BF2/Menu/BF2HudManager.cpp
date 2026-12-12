@@ -1,5 +1,6 @@
 // Owns the HUD modules and their shared menu system.
 #include "BF2HudManager.h"
+#include "../Game/PlayerCapacity.h"
 #if !defined(_MSC_VER) || !defined(_M_IX86)
 #include "../Math/PortableX87.h"
 #endif
@@ -297,7 +298,7 @@ void BF2HudManager::leaveSquad()
 
 int BF2HudManager::findEmptySquad(int team)
 {
-    for (int squad = 1; squad < 10; ++squad)
+    for (int squad = 1; squad < kSquadSlots; ++squad)
         if (world::playerManager->getPlayersInSquad(team, squad).empty()) return squad;
     return -1;
 }

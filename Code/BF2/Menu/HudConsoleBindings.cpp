@@ -359,11 +359,11 @@ public:
         const std::string second(*m_args[1]);
         int numbers[5];
         for (int i = 0; i != 5; ++i) numbers[i] = *reinterpret_cast<int*>(m_args[i + 2]);
-        const bool snap = *reinterpret_cast<bool*>(m_args[7]);
-        const bool wrap = *reinterpret_cast<bool*>(m_args[8]);
+        const bool wrap = *reinterpret_cast<bool*>(m_args[7]);
+        const bool snap = *reinterpret_cast<bool*>(m_args[8]);
         m_hasReturnValue = true;
         m_result = (hudManager->getBuilder()->*Method)(first, second, numbers[0],
-            numbers[1], numbers[2], numbers[3], numbers[4], snap, wrap);
+            numbers[1], numbers[2], numbers[3], numbers[4], wrap, snap);
     }
     void setArgFromString(int index, const std::string& value) override
     {

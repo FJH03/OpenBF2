@@ -6,6 +6,7 @@
 
 #include "App/FreeCamera.h"
 #include "Framework/EditorLog.h"
+#include "Math/Rotation.h"
 
 #include "Game/Objects/IObject.h"
 #include "Core/Ids.h"
@@ -40,7 +41,7 @@ std::string previewLine(const std::string& line)
 
 } // namespace
 
-bool EditSession::makePreview(const std::string& name, const float at[3], float yaw, std::string& result)
+bool EditSession::makePreview(const std::string& name, const float at[3], double yaw, std::string& result)
 {
     IObjectTemplate* objectTemplate =
         dice::hfe::world::objectTemplateManager ? dice::hfe::world::objectTemplateManager->getTemplate(name) : 0;
@@ -63,7 +64,7 @@ bool EditSession::makePreview(const std::string& name, const float at[3], float 
     char line[160];
     std::snprintf(line, sizeof(line), "Object.absolutePosition %.3f/%.3f/%.3f", at[0], at[1] == 0.0f ? 0.01f : at[1], at[2]);
     const std::string placed = previewLine(line);
-    std::snprintf(line, sizeof(line), "Object.rotation %.1f/0/0", yaw);
+    std::snprintf(line, sizeof(line), "Object.rotation %.9f/0/0", yaw);
     const std::string turned = placed.empty() ? previewLine(line) : std::string();
     if (placed.empty() && turned.empty())
         previewLine("Object.layer 1");
@@ -79,6 +80,9 @@ bool EditSession::makePreview(const std::string& name, const float at[3], float 
     for (int k = 0; k < 3; ++k)
         m_previewAt[k] = at[k];
     m_previewYaw = yaw;
+    m_turntableResidual = 0.0;
+    m_turntableStartYaw = yaw;
+    m_turntableBase = made->getAbsoluteTransformation();
     std::snprintf(line, sizeof(line), " at %.1f/%.1f/%.1f (object #%u, not part of the level)", at[0], at[1], at[2], m_preview);
     result = "previewing " + m_previewTemplate + line;
     return true;
@@ -170,6 +174,12 @@ bool EditSession::previewCommand(const std::string& action, const std::string& a
         {
             result = "the turntable turns -720 to 720 degrees a second (0 stops it)";
             return false;
+        }
+        if (m_turntable == 0.0f && rate != 0.0f)
+        {
+            m_turntableResidual = 0.0;
+            m_turntableStartYaw = m_previewYaw;
+            m_turntableBase = preview->getAbsoluteTransformation();
         }
         m_turntable = rate;
         QueryPerformanceCounter(reinterpret_cast<LARGE_INTEGER*>(&m_turntableLast));
@@ -291,15 +301,13 @@ bool EditSession::previewCommand(const std::string& action, const std::string& a
                 result = "an exit point has only a position to move";
                 return false;
             }
-            const float radians = static_cast<float>(std::atof(argument.c_str() + blank + 1)) * 0.0174532925f;
-            const float c = std::cos(radians), s = std::sin(radians);
-            // Its axes turned about the world's up, its place kept.
-            for (int row = 0; row < 3; ++row)
+            const double degrees = std::atof(argument.c_str() + blank + 1);
+            if (!std::isfinite(degrees))
             {
-                const float x = world.m[row * 4 + 0], z = world.m[row * 4 + 2];
-                world.m[row * 4 + 0] = x * c + z * s;
-                world.m[row * 4 + 2] = -x * s + z * c;
+                result = "the rotation must be a finite angle in degrees";
+                return false;
             }
+            rotation::rotateRowsY(world.m, degrees, world.m);
         }
         m_pickedPart = index;
         return movePreviewPart(static_cast<size_t>(index), world, result);
@@ -330,15 +338,10 @@ void EditSession::updatePreview()
     m_turntableLast = now;
     if (!preview || seconds <= 0.0 || seconds > 1.0)
         return;
-    m_previewYaw += m_turntable * static_cast<float>(seconds);
-    while (m_previewYaw > 180.0f)
-        m_previewYaw -= 360.0f;
-    while (m_previewYaw <= -180.0f)
-        m_previewYaw += 360.0f;
+    // Keep the live position, but never feed a rounded or Euler-decomposed frame back into the rotation.
+    m_previewYaw = rotation::advanceDegrees(m_previewYaw, m_turntable * seconds, m_turntableResidual);
     dice::hfe::Mat4 m = preview->getAbsoluteTransformation();
-    dice::hfe::Vec3 rotation = rotationOf(m);
-    rotation.x = m_previewYaw;
-    setRotation(m, rotation);
+    rotation::rotateRowsY(m_turntableBase.m, m_previewYaw - m_turntableStartYaw, m.m);
     preview->setAbsoluteTransformation(m);
 }
 

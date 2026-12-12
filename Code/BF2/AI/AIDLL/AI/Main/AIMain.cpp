@@ -4,6 +4,7 @@
 #include <iostream>
 
 #include "AIMain.h"
+#include "../../../../Core/FrameTimings.h"
 
 #include <algorithm>   // std::min - spawnBots' bot budget
 #include <cmath>
@@ -106,9 +107,7 @@ void AIMain::spawnBots()
     if (!settings->getAutoSpawnBots())
         return;
 
-    int wanted = settings->getMaxNBots();
-    if (settings->getmaxBotsIncludeHumans())
-        wanted = std::min(wanted, game->getMaxNumberOfPlayers()) - m_humanCount;
+    const int wanted = std::min(settings->getMaxNBots(), game->getMaxNumberOfPlayers()) - m_humanCount;
 
     IAIGameEffector* const effector =
         static_cast<IAIGameEffector*>(CommonSingletonServer::m_iaiGameEffector);
@@ -120,6 +119,8 @@ void AIMain::spawnBots()
         std::string name;
 
         effector->addBot(a, b, name);
+        if (a < 0)
+            break;
         activateBot(a, b, name);
     }
 }
@@ -316,97 +317,29 @@ bool AIMain::deactivateBot(int playerId)
 {
     IAIPlayer* const player = static_cast<IAIPlayerFactory*>(CommonSingletonServer::m_iaiPlayerFactory)
                                   ->getPlayerFromId(playerId);
-    SquadManager::m_instance->destroySquadMember(playerId, player->getSide());
+    const int side = player->getSide();
+    if (side == 1 || side == 2)
+        SquadManager::m_instance->destroySquadMember(playerId, side);
     const int botId = m_botManager->deactivateBotFromPlayerId(playerId);
     if (botId == -1)
         return false;
+    --m_botCount;
     Bot* const bot = m_botManager->getBotFromId(static_cast<unsigned int>(botId));
     if (m_sai[bot->getSide()])
         m_sai[bot->getSide()]->removeBot(bot);
     return true;
 }
 
-// Updates population counts when a player is created.
-// A human joining may remove a bot when humans count toward the configured population limit.
-// ELF 0x39E7B0
+// [CHOSEN, not recovered] GameServer already freed the incoming player's seat.
 void AIMain::newPlayerCreated(bool isAI)
 {
     if (isAI)
         ++m_botCount;
     else
         ++m_humanCount;
-
-    if (!isAI)
-    {
-        const IAISettings* const settings =
-            static_cast<const IAISettings*>(CommonSingletonServer::m_iaiSettings);
-
-        if (settings->getmaxBotsIncludeHumans())
-        {
-            if (m_botCount > 0)
-            {
-                IAIGame* const game = static_cast<IAIGame*>(CommonSingletonServer::m_iaiGame);
-
-                if (m_humanCount + m_botCount > game->getMaxNumberOfPlayers())
-                {
-                    IAIPlayerFactory* const factory =
-                        static_cast<IAIPlayerFactory*>(CommonSingletonServer::m_iaiPlayerFactory);
-
-                    int playersOnSide[2] = { 0, 0 };
-
-                    // Preserve the distinct missing-candidate sentinels for each side.
-                    int candidate[2];
-                    candidate[0] = -1;
-                    candidate[1] = -2;
-
-                    for (int id = 0; id <= 255; ++id)
-                    {
-                        IAIPlayer* const player = factory->getPlayerFromId(id);
-
-                        if (player)
-                        {
-                            const int side = player->getSide();
-
-                            if (static_cast<unsigned int>(side - 1) <= 1)
-                            {
-                                ++playersOnSide[side - 1];
-
-                                // Keep the last AI player found on each side.
-                                if (player->getIsAIPlayer())
-                                    candidate[side - 1] = player->getId();
-                            }
-                        }
-                    }
-
-                    int pick = 2;
-
-                    if (playersOnSide[0] > playersOnSide[1])
-                        pick = 1;
-
-                    // Fall back to the other side when this side has no candidate.
-                    if (candidate[pick - 1] < 0)
-                        pick = (pick == 1) + 1;
-
-                    // A missing candidate remains negative; preserve the absent second guard.
-                    const int victimId = candidate[pick - 1];
-
-                    IAIGameEffector* const effector =
-                        static_cast<IAIGameEffector*>(CommonSingletonServer::m_iaiGameEffector);
-
-                    effector->terminatePlayer(factory->getPlayerFromId(victimId));
-                    deactivateBot(victimId);
-                    effector->terminatePlayer(victimId);
-
-                    --m_botCount;
-                }
-            }
-        }
-    }
 }
 
-// ELF 0x39E460: a leaving human. The human count drops, the player's squad member is
-// destroyed, and when humans count toward the limit and the population is below the game's
-// maximum, spawnBots refills it (IAIMain +0x54).
+// A departing player may still be waiting for team selection.
 void AIMain::reactivateBot(int playerId)
 {
     IAIPlayer* const player = static_cast<IAIPlayerFactory*>(CommonSingletonServer::m_iaiPlayerFactory)
@@ -414,11 +347,10 @@ void AIMain::reactivateBot(int playerId)
     if (!player)
         return;
     --m_humanCount;
-    SquadManager::m_instance->destroySquadMember(playerId, player->getSide());
-    if (!static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings)->getmaxBotsIncludeHumans())
-        return;
-    if (m_botCount + m_humanCount < static_cast<IAIGame*>(CommonSingletonServer::m_iaiGame)->getMaxNumberOfPlayers())
-        spawnBots();
+    const int side = player->getSide();
+    if (side == 1 || side == 2)
+        SquadManager::m_instance->destroySquadMember(playerId, side);
+    m_refillPending = true;
 }
 
 // ELF 0x39E510
@@ -483,6 +415,14 @@ void AIMain::switchSides(int side, int playerId)
 // ELF 0x39DB90
 bool AIMain::action()
 {
+    bf2timing::Scope phase(bf2timing::AiSetup);
+    // The disconnect event precedes both roster removal and the network despawn.
+    if (m_refillPending)
+    {
+        m_refillPending = false;
+        spawnBots();
+    }
+
     IBFTimer* const timer = static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer);
     const double budget = timer->getTimeIncrease() * m_aiSystemQuotient;
     const double deadline = timer->getUpdateTime() + budget;
@@ -500,6 +440,7 @@ bool AIMain::action()
 
     if (m_saiEnabled)
     {
+        phase.next(bf2timing::AiStrategy);
 #if defined(_MSC_VER)
         // [PLATFORM] PE multiplies by the component share before 0.95, then reads the
         // cursor after getNSides. ELF reverses the factors and captures cursor + 1 first.
@@ -516,6 +457,7 @@ bool AIMain::action()
 #endif
     }
 
+    phase.next(bf2timing::AiSquad);
 #if defined(_MSC_VER)
     // [PLATFORM] PE retains the squad singleton before getGameTime; ELF loads it afterward.
     SquadManager* const squads = SquadManager::m_instance;
@@ -525,11 +467,14 @@ bool AIMain::action()
     SquadManager* const squads = SquadManager::m_instance;
 #endif
     squads->update(gameTime);
+    phase.next(bf2timing::AiProjectiles);
     static_cast<IBFCollisionHandler*>(CommonSingletonServer::m_iBFCollisionHandler)
         ->updateBotProjectiles();
 
+    phase.next(bf2timing::AiBots);
     const double remaining = deadline - timer->getUpdateTime();
     m_botManager->action(remaining);
+    phase.next(bf2timing::AiPost);
     static_cast<IAIMineManager*>(CommonSingletonServer::m_iAIMineManager)->update();
     static_cast<IAIObjectEnvironment*>(CommonSingletonServer::m_iaiObjectEnvironment)
         ->damageSeverelyDamagedVehicles();
@@ -693,6 +638,21 @@ std::string AIMain::init(int)
     checkPointer(new AIRenderUtil());
 
     AISingletonServer::updateStaticMethods();
+
+    // [CHOSEN, not recovered] Map changes keep connected humans but recreate
+    // the AI runtime. Restore their wrappers and count them before filling seats.
+    std::vector<int> playerIds;
+    static_cast<IAIObjectEnvironment*>(CommonSingletonServer::m_iaiObjectEnvironment)
+        ->getWorldPlayerIds(playerIds);
+    IAIPlayerFactory* const factory =
+        static_cast<IAIPlayerFactory*>(CommonSingletonServer::m_iaiPlayerFactory);
+    for (int id : playerIds)
+    {
+        IAIPlayer* player = factory->getPlayerFromId(id);
+        if (!player)
+            player = factory->create(id);
+        newPlayerCreated(player->getIsAIPlayer());
+    }
 
     // the two file reads. See the block above.
     AerialHeightMap::m_instance->readHeightMapFromFile();

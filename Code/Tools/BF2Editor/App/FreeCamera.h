@@ -6,11 +6,14 @@
 #define BF2EDITOR_APP_FREECAMERA_H
 
 #include "Framework/EditorConfig.h"
+#include "Math/Rotation.h"
 
 namespace dice { namespace hfe { namespace dx9rend { class IRenderView; } } }
 
 namespace bf2editor
 {
+
+namespace rotation = dice::hfe::rotation;
 
 enum class CameraMode
 {
@@ -86,8 +89,7 @@ private:
     void keepAboveTerrain();
 
     float m_position[3];
-    float m_yaw;            // radians about +Y; 0 looks along +Z
-    float m_pitch;          // radians; positive looks up
+    rotation::YawPitch m_angles; // degrees, positive pitch looks up
     float m_speed;          // metres per second
     float m_fov;            // radians
     float m_farPlane;       // metres

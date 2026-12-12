@@ -415,7 +415,7 @@ static void commandCases()
         Bf2CompassNode* compass =
             dice::hfe::hud::builderCast<Bf2CompassNode>(harness.find("CompBarNode"));
         CHECK(compass != nullptr);
-        CHECK(compass && compass->m_direction == 3 && compass->m_snapEnabled);
+        CHECK(compass && compass->m_direction == 3 && compass->m_wrapEnabled && !compass->m_snapEnabled);
         Bf2TransformNode* transform =
             dice::hfe::hud::builderCast<Bf2TransformNode>(harness.find("Comp"));
         CHECK(transform && transform->getChild(1) == compass);

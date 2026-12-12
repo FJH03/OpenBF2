@@ -11,7 +11,7 @@ namespace BF2VoipPacketData {
 
 // One 4-byte routing entry, carried by FULL_ROUTING_DATA_SET, RESET_PLAYER_ROUTING and the
 // per-player add/remove paths. The flag bits are read as: bit7 team 2, bit6 commander,
-// bit5 squad leader, bits0-3 squad index (1..9). Bit 4 and the whole of m_reserved are unused by
+// bit5 squad leader, bits0-3 squad index (1..12). Bit 4 and the whole of m_reserved are unused by
 // the recovered readers and stay [UNRESOLVED].
 struct RoutingDataPlayer
 {
@@ -27,9 +27,9 @@ struct SetPlayerData
     unsigned char  m_team;          // +0x00  1 (team 1) or 2 (team 2)
     unsigned char  m_isCommander;   // +0x01
     unsigned char  m_isSquadLeader; // +0x02
-    unsigned char  m_squadIndex;    // +0x03  1..9
+    unsigned char  m_squadIndex;    // +0x03  1..12
     unsigned short m_sessionId;     // +0x04
-    unsigned short m_channel;       // +0x06  resolved channel 0..63, or 255 for the server slot
+    unsigned short m_channel;       // +0x06  remote player ID, or 255 for the host
 };
 
 // BF2_VOIP_PACKET_REMOVE_PLAYER_DATA payload.
@@ -41,7 +41,9 @@ struct RemovePlayerData
 // BF2_VOIP_PACKET_FULL_ROUTING_DATA_SET payload: exactly 65 routing entries (0x104 bytes). Slot 64
 // is the server/overflow entry, the one RoutingDataPlayer writes at +0x0BAC when a packet names
 // channel 255.
-typedef RoutingDataPlayer FullRoutingDataSet[65];
+constexpr int kFullRoutingRemoteSlots = 64;
+constexpr int kRoutingRefreshSeconds = 5;
+typedef RoutingDataPlayer FullRoutingDataSet[kFullRoutingRemoteSlots + 1];
 
 } // namespace BF2VoipPacketData
 

@@ -584,7 +584,7 @@ bool GameLogic::load(const std::string& levelPath)
     if (ai::g_aiInstance && ai::aiInstance()->isBotsGame())
     {
         runScript(std::string("AI/AIDefault.ai"));
-        ai::aiInstance()->setFlag14(true);                     // settings-from-menu, literal true
+        ai::aiInstance()->setFlag14(true);
         runScript(std::string("AI/AIBehaviours.ai"));
     }
 

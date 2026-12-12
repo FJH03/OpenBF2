@@ -3,6 +3,7 @@
 #include "ServerSettings.h"
 #include "ServerInfo.h"                     // the real ServerInfo - the mirrored flags below
 
+#include "../PlayerCapacity.h"
 #include "../IGame.h"                        // real IGame - `game` carries its real type now
 #include "../IGameServer.h"                  // real IGameServer - retires the callIsRunning shim
 #include "../IGameLogic.h"                   // gameLogic + GameStatus/BeginRoundState - setTimeLimit
@@ -149,7 +150,7 @@ bool ServerSettings::save()
     return written == script.size();
 }
 
-// Initializes default server settings, finishing with setMaxPlayers(16) so an
+// Initializes default server settings, finishing with setMaxPlayers so an
 // available command-line override can take precedence. m_gap90 is left untouched.
 ServerSettings::ServerSettings()
     : m_voipSharedPassword("")           // the one literal-constructed string - see above
@@ -200,7 +201,7 @@ ServerSettings::ServerSettings()
     m_timeBeforeRestartMap         = 30.0f;    // +0xC4    0x41F00000 - a float
     m_teamRatioPercent             = 100.0f;   // +0xCC
     m_coopBotRatio                 = 50.0f;    // +0xD0
-    m_coopBotCount                 = 16;       // +0xD4
+    m_coopBotCount                 = kPlayerCapacity;
     m_coopBotDifficulty            = 50.0f;    // +0xD8
     m_radioSpamInterval            = 6;        // +0xE8
     m_radioMaxSpamFlagCount        = 6;        // +0xEC
@@ -214,7 +215,7 @@ ServerSettings::ServerSettings()
     m_friendlyFireWithMines        = false;    // +0x100
     m_noVehicles                   = false;    // +0x101
 
-    setMaxPlayers(16);                         // the result string is discarded
+    setMaxPlayers(kPlayerCapacity);
 }
 
 // instance - ELF 0x80BAC20, 72 bytes.  A Meyers singleton: guarded function-local
@@ -258,8 +259,7 @@ std::string ServerSettings::setInternet(bool value)
 }
 
 // Sets the player limit, refusing a changed value after server initialization.
-// Caps the request at 64 without a lower bound; a nonzero command-line override
-// takes precedence. Returns an empty string on success or the refusal text.
+// The command-line override and the settings file use the same roster limit.
 std::string ServerSettings::setMaxPlayers(int value)
 {
     IGameServer* server = 0;
@@ -269,19 +269,15 @@ std::string ServerSettings::setMaxPlayers(int value)
     if (value != m_maxPlayers && server != 0 && server->getInitComplete())   // vt +0x88
         return std::string("Cannot change sv.maxPlayers while running.");
 
-    int clamped = (value < 65) ? value : 64;              // upper clamp only
-
     if (settings != 0)
     {
         const int commandLine = settings->intGet(std::string("GSCommandLineMaxNrOfPlayers"), 0);
         if (commandLine != 0)
-        {
-            m_maxPlayers = commandLine;                   // the command line wins outright
-            return getEmptyString();
-        }
-        settings->intSet(std::string("GSMaxNrOfPlayers"), clamped);
+            value = commandLine;
     }
-    m_maxPlayers = clamped;                               // +0x54
+    m_maxPlayers = clampPlayerCount(value);
+    if (settings)
+        settings->intSet(std::string("GSMaxNrOfPlayers"), m_maxPlayers);
     return getEmptyString();
 }
 
@@ -365,8 +361,6 @@ float ServerSettings::getCoopBotRatio() const
 
 int ServerSettings::getCoopBotCount() const
 {
-    if (m_ranked)
-        return 16;
     return m_coopBotCount;              // +0xD4
 }
 
@@ -577,20 +571,11 @@ void ServerSettings::setTimeLimit(int value)
     game->sendGameEventToAllConnected(event);                       // +0x94
 }
 
-// Clamps the bot count to 1–48 and mirrors it into both GeneralSettings count fields
-// when that singleton exists. [INFERRED] Method name.
+// Clamps the bot count to the co-op limit and mirrors it into both
+// GeneralSettings count fields when that singleton exists. [INFERRED] Method name.
 void ServerSettings::setCoopBotCount(int value)
 {
-    int clamped = value;
-    if (value >= 1)
-    {
-        if (value > 48)
-            clamped = 48;
-    }
-    else
-        clamped = 1;
-
-    m_coopBotCount = clamped;                           // +0xD4
+    m_coopBotCount = clampPlayerCount(value);
 
 #if !DEDICATED
     // Client-only: the dedicated image never registers this singleton, so the shipped lookup always

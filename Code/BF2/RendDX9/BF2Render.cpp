@@ -27,6 +27,7 @@
 #include "../../RendDX9Abi/Frontier.h"
 #include "../Game/Main/IVideoOptions.h"
 #include "../Core/EventManager.h"
+#include "../Core/FrameTimings.h"
 #include "../Core/StringUtil.h"         // formatString - the frame-time overlay text
 #include "../GeomMisc/Debug.h"
 // The ECCore CEPreLoad hook hands two of the host's own records to ModInfo::parseMapDesc. In the
@@ -1574,6 +1575,12 @@ bool Renderer::initialize()
     m_hudManager     = classManager ? classManager->getSingleton(renddx9abi::HostString("HudManager"))     : 0;
     m_weatherManager = classManager ? classManager->getSingleton(renddx9abi::HostString("WeatherManager")) : 0;
     m_rainManager    = classManager ? classManager->getSingleton(renddx9abi::HostString("RainManager"))    : 0;
+#if defined(_WIN64)
+    // [CHOSEN, not recovered] Share the host's main-thread frame counters across the DLL boundary.
+    if (classManager)
+        bf2timing::current() = static_cast<bf2timing::Frame*>(
+            classManager->getSimpleSingleton(renddx9abi::HostString(bf2timing::RegistryKey)));
+#endif
     // HudManager is BF2.exe's own singleton; WeatherManager and RainManager are ModuleGeom's.
     ::renddx9abi::logf("Renderer::initialize: step 7 done - HudManager=0x%08X (BF2's own) "
                        "WeatherManager=0x%08X RainManager=0x%08X (ModuleGeom's)",
@@ -2110,6 +2117,7 @@ bool cameraIsUnderWater()
 // resolved by name each call - BF2's own singleton, absent until a level registers it.
 void Renderer::update(double time)
 {
+    bf2timing::Scope phase(bf2timing::DrawSetup);
     ++reinterpret_cast<RendDX9Base*>(this)->frameOrdinal;      // retail dword 65
     m_frameTime = time;                                         // +0x5E8 (self + 1512)
     const float timeF = static_cast<float>(time);
@@ -2141,6 +2149,7 @@ void Renderer::update(double time)
 
     if (geom::g_ParticleSystemManager)
     {
+        bf2timing::Scope particles(bf2timing::ParticleUpdate);
         geom::asParticleSystemManager(geom::g_ParticleSystemManager)->update(timeF);
     }
     else
@@ -2151,7 +2160,9 @@ void Renderer::update(double time)
     else
         noteOnce(8u, "DecalManager::update");
 
+    phase.next(bf2timing::DrawHudUpdate);
     hudManagerFramePrep(timeF);
+    phase.next(bf2timing::DrawSetup);
 
     // 1002BF2C ->environment texture selection, not a debug-camera hook.
     if (Rend::g_EnvMapManager)
@@ -2273,6 +2284,7 @@ void Renderer::geometryStreamTick()
     if (m_streamBudget <= 0.00000011920929f)
         return;
 
+    bf2timing::Scope stream(bf2timing::DrawStream);
     m_dword74C = 0;
     m_dword750 = 0;
     m_streamObjects.clear();                 // resize the result vector to zero (first == last)
@@ -2324,6 +2336,7 @@ namespace { void raConstantsSetSunColor(const Vec3& colour); }   // sub_100387E0
 // notes). While a panorama movie is recorded (base +0x3F4) the body runs once per slice.
 bool Renderer::renderFrame(double time, float deltaTime)
 {
+    bf2timing::Scope frameSetup(bf2timing::DrawSetup);
     float          timeF = static_cast<float>(time);   // zeroed with `time` by the panorama arm
 
     // BF2Render.cpp:991 - the state-manager sanity check.
@@ -2375,8 +2388,10 @@ bool Renderer::renderFrame(double time, float deltaTime)
     if (movie)
         savedCamera = *rendererGetRenderView()->getViewMatrixPtr();               // +0x48, +0x64
 
+    frameSetup.stop();
     for (int i = 0; i < iterations; ++i)
     {
+        bf2timing::Scope setup(bf2timing::DrawSetup);
         // PE 0x1002FA60..0x1002FBC5: a panorama slice. The saved camera is levelled (a forward
         // axis with no horizontal extent becomes +X), re-orthonormalised with Y up, turned by
         // i * 360 / iterations degrees about Y (rotation part only; the camera position is kept)
@@ -2490,6 +2505,7 @@ bool Renderer::renderFrame(double time, float deltaTime)
         }
         if (sw(1695) && geom::g_ParticleSystemManager)
         {
+            bf2timing::Scope particles(bf2timing::ParticleUpdate);
             geom::asParticleSystemManager(geom::g_ParticleSystemManager)->update(timeF);
         }
         if (geom::g_DecalManager)
@@ -2500,7 +2516,9 @@ bool Renderer::renderFrame(double time, float deltaTime)
         // BF2Engine +0x38, the clamped mainLoop delta (see RendMisc/IRenderer.h). The old carrier
         // here bit-cast an int "frame index", which reached the HUD as a denormal ~0 and froze
         // every HUD easing - most visibly the spawn map, which never grew to full size.
+        setup.next(bf2timing::DrawHudUpdate);
         hudManagerFramePrep(deltaTime);
+        setup.next(bf2timing::DrawSetup);
 
         // PE 0x1002FDF8..0x1002FE03: the environment-map selection step, the same call
         // Renderer::update makes (dword_10267A34 tested, then sub_101C0870 with the float time).
@@ -2513,8 +2531,10 @@ bool Renderer::renderFrame(double time, float deltaTime)
             postProductionPrepare();
         }
 
+        setup.stop();
         if (beginScene(0, 0))
         {
+            bf2timing::Scope draw(bf2timing::DrawWorld);
             // PE 0x1002FE52 passes XpLightManager.cpp's coordinator at 0x10259B20, not the
             // LightManager singleton.  The old guard/frontier conflated those two objects.
             geom::prepareLightFrame(time);
@@ -2751,6 +2771,7 @@ bool Renderer::renderFrame(double time, float deltaTime)
                 renderQueueFlush(0x2C, 1);                   // RSMTAdditive (under water)
             if (sw(1695) && geom::g_ParticleSystemManager)
             {
+                bf2timing::Scope particles(bf2timing::ParticleDraw);
                 geom::asParticleSystemManager(geom::g_ParticleSystemManager)->onPathDraw(false, true);
             }
             renderQueueFlush(0x28, -1);                      // RSMTWater
@@ -2768,6 +2789,7 @@ bool Renderer::renderFrame(double time, float deltaTime)
             }
             if (sw(1695) && geom::g_ParticleSystemManager)
             {
+                bf2timing::Scope particles(bf2timing::ParticleDraw);
                 geom::asParticleSystemManager(geom::g_ParticleSystemManager)->onPathDraw(false, false);
             }
             renderQueueFlush(0x40, 1);                       // RSMTFogTransparentPass
@@ -2804,6 +2826,7 @@ bool Renderer::renderFrame(double time, float deltaTime)
             // Aux1PersonTransparency is flushed once, last (0x100306BE).
             if (sw(1695) && m_clearDepthBeforeFirstPerson && geom::g_ParticleSystemManager)
             {
+                bf2timing::Scope particles(bf2timing::ParticleDraw);
                 geom::asParticleSystemManager(geom::g_ParticleSystemManager)->onPathDraw(true, false);
             }
             renderQueueFlush(0x10, m_clearDepthBeforeFirstPerson);              // RSMT1PersonTransparency
@@ -2855,8 +2878,12 @@ bool Renderer::renderFrame(double time, float deltaTime)
             }
 
             if (sw(1713) && m_hudManager)
+            {
+                draw.next(bf2timing::DrawHud);
                 hostCalls::hudPaint(m_hudManager);                                     // +0x1C
+            }
 
+            draw.next(bf2timing::DrawPost);
             if (m_byte6DD)                                                             // +0x6DD
                 rendererDrawOverlayTexture(this);                                      // sub_10028FD0
             if (m_performanceTestActive)                                               // +0x888
@@ -5487,7 +5514,10 @@ bool Renderer::renderScene(double time, const RenderFlags* flags, void* drawObje
         renderQueueFlush(0x2C, 1);                                                // RSMTAdditive
 
     if (particles && flags->particles)
+    {
+        bf2timing::Scope drawParticles(bf2timing::ParticleDraw);
         geom::asParticleSystemManager(particles)->onPathDraw(false, false);       // +0x2C
+    }
 
     if (sw(1714) && sw(1715))                                                     // +0x6B2, +0x6B3
         skyDomeDrawPass(geom::g_SkyDome, 1);
@@ -5496,7 +5526,10 @@ bool Renderer::renderScene(double time, const RenderFlags* flags, void* drawObje
     renderQueueFlush(0x1C, 1);                                                    // RSMTDelta1Person
 
     if (particles && flags->particles)
+    {
+        bf2timing::Scope drawParticles(bf2timing::ParticleDraw);
         geom::asParticleSystemManager(particles)->onPathDraw(true, false);
+    }
 
     renderQueueFlush(0x10, 1);                                                    // RSMT1PersonTransparency
     renderQueueFlush(0x20, 1);                                                    // RSMTDelta1PersonTransparency

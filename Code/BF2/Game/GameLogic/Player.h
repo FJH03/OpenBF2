@@ -481,7 +481,7 @@ protected:
     /* +0x10C */ double m_lastTimeCommander;         // 99999.0 A double, and a sentinel
     // Commander reapply delay is one double, not two integer fields.
     /* +0x114 */ double m_commanderReapplyWaitTime;  // 0.0
-    /* +0x11C */ unsigned int m_squadInviteMask;     // Only the low eight bits are replicated.
+    /* +0x11C */ unsigned int m_squadInviteMask;     // Bit n invites the player to squad n.
     /* +0x120 */ int    m_field120;                  // 0
     // Whether the player currently holds a flag.
     /* +0x124 */ bool   m_flagHolder;                // 0 confirmed three ways

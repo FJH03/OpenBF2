@@ -10,6 +10,9 @@
 #include <cstddef>
 #include <sstream>
 #include "../../../../Core/Debug.h"
+#include "../../../../Core/FrameTimings.h"
+#include "../../../../Core/ParallelFor.h"
+#include "../../../../Game/PlayerCapacity.h"
 #include "../../../../IO/File/File.h"
 #include "../../../../IO/File/FileManager.h"
 
@@ -1756,18 +1759,62 @@ float AIPathfinding::calculateCostOfPath(unsigned int resource, int map, unsigne
     return m_engine->m_searches[resource]->m_nodeManager->calculateCostOfPath(path);
 }
 
-// Splits the time budget between cluster and polygon searches by queue length.
-// With both queues empty, the cluster share is NaN and no cluster work runs.
-// ELF 0x3A8390.
+namespace {
+constexpr int botsPerSearchResource = 4;
+
+// [CHOSEN, not recovered] Each A* resource owns its nodes and open/closed sets.
+// Workers share the map read-only. The caller rotates the queue after all jobs finish.
+template<class Engine>
+void updateSearches(Engine& engine, double budget)
+{
+    auto& queue = engine.m_inFlight;
+    if (queue.size() < 2 || jobs::concurrency() == 1)
+        return engine.update(budget);
+
+    const auto* timer = static_cast<const IBFTimer*>(CommonSingletonServer::m_iBFTimer);
+    const double deadline = timer->getUpdateTime() + budget;
+    constexpr unsigned capacity = (kPlayerCapacity + botsPerSearchResource - 1) / botsPerSearchResource;
+    const unsigned width = (std::min)(jobs::concurrency(), capacity);
+    unsigned ids[capacity];
+    auto next = queue.cbegin();
+    while (next != queue.cend() && deadline > timer->getUpdateTime())
+    {
+        unsigned count = 0;
+        while (next != queue.cend() && count < width)
+        {
+            const unsigned id = *next++;
+            if (engine.m_searches[id]->m_status == astarStatus::kSearching)
+                ids[count++] = id;
+        }
+        if (count == 0)
+            break;
+        jobs::parallelFor(count, 1, [&](unsigned begin, unsigned end) {
+            for (unsigned i = begin; i < end; ++i)
+                engine.m_searches[ids[i]]->update(deadline);
+        });
+    }
+    if (next != queue.cend())
+        queue.splice(queue.end(), queue, queue.cbegin(), next);
+}
+} // namespace
+
+// Split the time budget by queue length. Polygon searches use the remaining time.
 void AIPathfinding::updatePathfinding(double budget)
 {
     IBFTimer* const timer = static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer);
     const double deadline = timer->getUpdateTime() + budget;
     const unsigned int clusters = static_cast<unsigned int>(m_clusterEngine->m_inFlight.size());
     const unsigned int polygons = static_cast<unsigned int>(m_engine->m_inFlight.size());
-    m_clusterEngine->update(
-        budget * (static_cast<double>(clusters) / (static_cast<double>(polygons) + clusters)));
-    m_engine->update(deadline - timer->getUpdateTime());
+    if (clusters)
+    {
+        bf2timing::Scope phase(bf2timing::PathCluster);
+        updateSearches(*m_clusterEngine, budget * (static_cast<double>(clusters) / (polygons + clusters)));
+    }
+    if (polygons)
+    {
+        bf2timing::Scope phase(bf2timing::PathPolygon);
+        updateSearches(*m_engine, deadline - timer->getUpdateTime());
+    }
 }
 
 // Assigns an ID to a destroyable map part and propagates its lifecycle to all navigation meshes.
@@ -2013,7 +2060,7 @@ void AIPathfinding::init()
 {
     IAISettings* const settings = static_cast<IAISettings*>(CommonSingletonServer::m_iaiSettings);
 
-    for (int i = 0; i < settings->getMaxNBots() || i < 8; i += 4)
+    for (int i = 0; i < settings->getMaxNBots() || i < 8; i += botsPerSearchResource)
     {
         // the navigation-mesh search
         LocalResource* const resource =

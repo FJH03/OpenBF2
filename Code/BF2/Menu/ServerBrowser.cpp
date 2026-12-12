@@ -17,6 +17,7 @@
 #include "../Game/Main/BF2ClientSeams.h"        // unresolvedGlobalA33C08 (PE ds:0xA33C08)
 #include "../Game/Main/Game.h"                  // isDedicated (PE 0x440510), getBF2Version (PE 0x4404F0)
 #include "../Game/Objects/IPlayer.h"
+#include "../Game/PlayerCapacity.h"
 #include "../Game/Utility/BuildNrUtil.h"        // getServerName, getModName, getOS
 #include "../Scene/Object/PlayerManager.h"      // world::playerManager (PE ds:0xA08F60)
 #include "../Scene/Object/PlayerScoreData.h"
@@ -502,8 +503,11 @@ bool ServerBrowser::fillRecord(SBServer server, ui::ServerBrowserRecord* out, bo
         details.noVehicles        = SBServerGetFloatValue(server, "bf2_novehicles", 0.0) != 0.0;   // compared against 0.0f
         details.globalUnlocks     = SBServerGetIntValue(server, "bf2_globalunlocks", 0) == 1;
         std::vector<ui::ServerBrowserPlayer>().swap(details.players);   // the buffer freed
-        unsigned int count = static_cast<unsigned int>(entry.numPlayers);
-        for (unsigned int i = 0; i < count; ++i)
+        // [CHOSEN, not recovered] The SDK keeps old player keys across refreshes.
+        // Read only the current roster, including bots sorted ahead of humans.
+        const int rosterSize = SBServerGetIntValue(server, "bf2_rostersize", -1);
+        int count = rosterSize >= 0 ? rosterSize : entry.numPlayers;
+        for (int i = 0; i < count && i < kPlayerCapacity; ++i)
         {
             ui::ServerBrowserPlayer player;
             player.name = SBServerGetPlayerStringValue(server, i, "player", "");
@@ -516,9 +520,9 @@ bool ServerBrowser::fillRecord(SBServer server, ui::ServerBrowserRecord* out, bo
             player.score  = SBServerGetPlayerIntValue(server, i, "score", 0);
             player.aiBot  = SBServerGetPlayerIntValue(server, i, "AIBot", 0);
             details.players.push_back(player);
-            // the two-string case-insensitive compare helper 0x431950 on the caller's
-            // record's game mode against "gpm_coop".
-            if (_stricmp(out->entry.gameMode.c_str(), "gpm_coop") == 0 && player.aiBot == 1)
+            // Legacy co-op servers report only the number of humans.
+            if (rosterSize < 0 && player.aiBot == 1 && count < kPlayerCapacity &&
+                _stricmp(out->entry.gameMode.c_str(), "gpm_coop") == 0)
                 ++count;
         }
     }

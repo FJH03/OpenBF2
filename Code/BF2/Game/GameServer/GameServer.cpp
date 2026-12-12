@@ -8,13 +8,13 @@
 #include "GameServer.h"
 #include "VoipServerConnection.h"
 #include "ClientInfo.h"                    // handleDataBlock parses a block-id-1 payload into one
+#include "../PlayerCapacity.h"
 #include "../Persistence/AntiHacks.h"      // handleClientInfo's ranked name-hash record
 #include "../Persistence/GSServerSideNameValidation.h"  // ...and the GameSpy validator it fires (staged)
 #include "../Common/ClientConnection.h"
 #include "../Common/ServerConnection.h"    // ditto - m_loadUnload lives here, not on the base
 #include "../GameLogic/SquadManager/ISquadManager.h"
 #if !DEDICATED
-#include "../GeneralSettings.h"          // limitCoopPlayers' two client-only bot-count pushes
 #include "../../Sound/BfSound.h"
 #include "../Main/BF2ClientSeams.h"       // hudManager - the radio spam notice of a hosted game
 #include "../../Menu/BF2HudManager.h"
@@ -22,6 +22,8 @@
 #include "ServerInfo.h"                    // radioBlockedDuration - the spam notice's seconds
 #include "../Common/GameEventManager.h"    // onNewConnection queues the ChallengeEvent
 #include "../Common/GhostManager.h"        // the per-connection ghost update
+#include "../../Core/FrameTimings.h"
+#include "../VehicleTimings.h"
 #include "../../Core/System.h"             // WorldPref::getTickCount
 #include "../DemoRecorder/DemoRecorder.h"  // a recording connection never sends
 #include "../DemoAvailableInfo.h"
@@ -202,6 +204,9 @@ bool GameServer::init()
     m_initComplete = false;
     m_initTime = g_system->getWallClockTime();
     serverSettings->load();
+    const int commandLineMax = settings->intGet("GSCommandLineMaxNrOfPlayers", 0);
+    if (commandLineMax > 0)
+        serverSettings->setMaxPlayers(commandLineMax);
     reservedSlots->load();
 
     m_isInternetServer = serverSettings->m_internet;
@@ -228,8 +233,6 @@ bool GameServer::init()
     mapList->load(false);
     if (mapList->getMapCount() > 0)
         mapList->setCurrentMap(0, true);
-    limitCoopPlayers();
-
     m_matchMakingServer = new MatchMakingServer(this);
     if (!m_matchMakingServer->initializeServices(m_isInternetServer))
     {
@@ -331,15 +334,59 @@ extern IBase* spawnManager;
 // 31 characters CreatePlayerEvent and ChangePlayerNameEvent carry.
 static const std::string::size_type kMaxPlayerNameLength = 27;
 
+// [CHOSEN, not recovered] Apply the AI's team preference before admitting a
+// human so a full server never needs an extra player slot.
+static world::IPlayer* findBotToReplace()
+{
+    int population[3] = {};
+    int botCount[3] = {};
+    world::IPlayer* bots[3] = {};
+    for (world::IPlayer* player : world::playerManager->getPlayers())
+    {
+        const int side = player->getTeam();
+        const int team = side == 1 || side == 2 ? side : 0;
+        ++population[team];
+        if (!player->getIsAIPlayer())
+            continue;
+        ++botCount[team];
+        if (!bots[team] || player->getId() > bots[team]->getId())
+            bots[team] = player;
+    }
+    int preferred = population[1] > population[2] ? 1 : 2;
+    if (game && compareIgnoreCase(game->getCurrentMapGameMode(), "gpm_coop") == 0)
+    {
+        if (bots[0])
+            return bots[0];
+        const int remaining = botCount[1] + botCount[2] - 1;
+        if (remaining < 0)
+            return nullptr;
+        preferred = botCount[1] > coopTeamOneBots(remaining, serverSettings->getCoopBotRatio()) ? 1 : 2;
+    }
+    if (bots[preferred])
+        return bots[preferred];
+    return bots[3 - preferred] ? bots[3 - preferred] : bots[0];
+}
+
 // Creates a player using a name truncated to kMaxPlayerNameLength characters, retrying with
 // ID/numeric suffixes.
 // Retries have no failure limit, so persistent failures other than name collisions can loop forever.
 // The player's network ID is player ID plus one.
-world::IPlayer* GameServer::createPlayerWithValidName(const std::string& name, int id)
+world::IPlayer* GameServer::createPlayerWithValidName(const std::string& name, int id, bool isAI)
 {
-    // Enforce the configured player limit before allocating another player.
-    if (m_numPlayers >= settings->intGet("GSMaxNrOfPlayers", 64))
-        return 0;
+    const int occupied = world::playerManager->getNumberOfPlayers();
+    const int capacity = serverSettings->getMaxPlayers();
+    if (isAI)
+    {
+        if (occupied >= capacity)
+            return 0;
+    }
+    else if (occupied >= capacity || occupied >= serverSettings->getCoopBotCount())
+    {
+        if (world::IPlayer* bot = findBotToReplace())
+            destroyPlayer(bot);
+        else if (occupied >= capacity)
+            return 0;
+    }
 
     std::string::size_type keep = kMaxPlayerNameLength;
     if (name.size() < kMaxPlayerNameLength)
@@ -386,16 +433,16 @@ int GameServer::createPlayer(const std::string& name, bool isAI)
             return -1;
         }
 
-        // First free id, counting down. The start point already skips as many slots as there are
-        // players, so the search is usually one test long.
-        for (id = 255 - world::playerManager->getNumberOfPlayers();
-             world::playerManager->getPlayerFromId(id);
-             --id)
-        {
-        }
+        // [CHOSEN, not recovered] Reuse holes in the high half of the byte ID
+        // space. The low half belongs to remote clients and a listen host owns 255.
+        id = isDedicated() ? 255 : 254;
+        while (id >= kPlayerCapacity && world::playerManager->getPlayerFromId(id))
+            --id;
+        if (id < kPlayerCapacity)
+            return -1;
     }
 
-    world::IPlayer* player = createPlayerWithValidName(name, id);
+    world::IPlayer* player = createPlayerWithValidName(name, id, isAI);
     if (!player)
         return -1;
 
@@ -642,8 +689,6 @@ bool GameServer::startServer(const std::string& a1, int port, int /* dead - neve
 // Loads the selected level and initializes its server state.
 bool GameServer::loadPath(const std::string& levelName)
 {
-    limitCoopPlayers();
-
     // The challenge ordinal is random 0..9, seeded from the wall clock in milliseconds.
     bf2crt::srand((int)(g_system->getWallClockTime() * 1000.0));    // System +0x1C; flt_888B168 = 1000.0f
     m_mapInfo.setChallengeOrdinal(bf2crt::rand() % 10);             // MapInfo at +0x04, by value
@@ -677,8 +722,7 @@ bool GameServer::loadPath(const std::string& levelName)
         }
     }
 
-    // The current rotation entry. loadPath trusts it exists (no null guard - only reached with a
-    // non-empty rotation); limitCoopPlayers above guards ITS OWN read.
+    // loadPath requires a non-empty rotation.
     const MapList::Entry* entry = mapList->getEntry(mapList->getCurrentMap());
 
     // THE coop/useai resolution: coop - by the setting or by the entry's mode - force-writes
@@ -709,10 +753,8 @@ bool GameServer::loadPath(const std::string& levelName)
     m_mapInfo.setLevelPath(settings->stringGet("GSLevelDirectory", ""));
     m_mapInfo.setMapName(entry->name);
 
-    // ...and write the resolved values back into settings - GSMaxNrOfPlayers and GSGameMode now
-    // reflect the level actually being loaded.
-    int resolvedMax = m_mapInfo.getMaxNumberOfPlayers();
-    settings->intSet("GSMaxNrOfPlayers", resolvedMax);      // +0x14, by pointer
+    // [CHOSEN, not recovered] The layer size never changes the connection limit.
+    settings->intSet("GSMaxNrOfPlayers", serverSettings->getMaxPlayers());
     settings->stringSet("GSGameMode", m_mapInfo.getGameMode());
 
     // The path handed to GameLogic::load: GSLevelDirectory + levelName + "/". this is why load()
@@ -751,47 +793,6 @@ bool GameServer::loadPath(const std::string& levelName)
     m_levelFingerprint = LoadLevelFingerprint() ? 1 : 0;    // the al byte -> +0x151
     m_loadState = 2;                                        // loaded
     return loaded;                                          // true
-}
-
-// limitCoopPlayers - ELF 0x80B65D0, 513 bytes. Coop-only clamps: max
-// players to 32, then the bot count topped up so players+bots <= 64 (bounded 1..48), mirrored
-// into the "GeneralSettings" singleton through two setter slots.
-void GameServer::limitCoopPlayers()
-{
-    const MapList::Entry* entry = mapList->getEntry(mapList->getCurrentMap());
-    if (!entry)                                             // null-guarded here (unlike loadPath)
-        return;
-    if (compareIgnoreCase(entry->gameMode, "gpm_coop") != 0)
-        return;
-
-    if (serverSettings->getMaxPlayers() > 32)
-        serverSettings->setMaxPlayers(32);                  // the status-string return, discarded
-
-    int maxPlayers = serverSettings->getMaxPlayers();
-    if (maxPlayers + serverSettings->getCoopBotCount() > 64)
-    {
-        int room = 64 - serverSettings->getMaxPlayers();
-        int bots = 1;
-        if (room > 0)
-        {
-            bots = room;
-            if (room >= 49)
-                bots = 48;
-        }
-        serverSettings->m_coopBotCount = bots;              // RAW field write, as shipped
-
-#if !DEDICATED
-        // Client-only: the dedicated image never registers this singleton, so the shipped lookup
-        // always answered null there and the two pushes never happened.
-        GeneralSettings* generalSettings =
-            static_cast<GeneralSettings*>(classManager->getSingleton("GeneralSettings"));   // +0x4C
-        if (generalSettings)
-        {
-            generalSettings->setMaxBots(bots);        // +0xB4
-            generalSettings->setCoopBotCount(bots);   // +0xF4
-        }
-#endif
-    }
 }
 
 // Requests remote completion and pumps the engine until every client acknowledges or ten seconds elapse.
@@ -1160,7 +1161,7 @@ void GameServer::handleClientInfo(int id, ClientInfo* clientInfo)
         }
 
         // reserved-slot gate
-        const int maxPlayers   = settings->intGet("GSMaxNrOfPlayers", 64);
+        const int maxPlayers = serverSettings->getMaxPlayers();
         const int humanPlayers = world::playerManager->getNumberOfHumanPlayers();
         const int reserved     = serverSettings->getNumReservedSlots();
         if (reserved && humanPlayers >= maxPlayers - reserved
@@ -1210,6 +1211,11 @@ void GameServer::handleClientInfo(int id, ClientInfo* clientInfo)
             player->setVoipSessionId(static_cast<unsigned short>(sessionId));
 
             conn->m_gameEventManager->addEvent(new VoipSessionEvent(sessionId));
+        }
+        else
+        {
+            kickPlayer(id, static_cast<io::PResult>(13), std::string());
+            return;
         }
     }
 
@@ -2472,7 +2478,9 @@ bool GameServer::update(int steps, float dt)
 {
     if (dt < 0.0f)                                              // fldz / fucomip: 0 <= dt is the full path
     {
+        bf2timing::Scope timer(bf2timing::ServerReceive);
         processReceivedPackets();
+        timer.next(bf2timing::ServerSend);
         const float elapsed = getDeltaTime();
         updateConnections(elapsed);
         processGameStateAndSendPackets(elapsed);
@@ -2489,10 +2497,12 @@ bool GameServer::update(int steps, float dt)
     if (steps > 1)
         m_numberOvershotFrames += steps - 1;
 
+    bf2timing::Scope receiveTimer(bf2timing::ServerReceive);
     processLocalPlayersInputs(steps);
     processReceivedPackets();
     if (steps > 0)
         processEnqueuedRadioMessages();
+    receiveTimer.stop();
 
     for (int i = 0; i < steps; ++i)
     {
@@ -2502,6 +2512,7 @@ bool GameServer::update(int steps, float dt)
         world::responsePhysicsManager->stopFrame();             // +0x30
         if (isRecordingDemo())                                  // an extra send per iteration while recording
         {
+            bf2timing::Scope sendTimer(bf2timing::ServerSend);
             updateStateMasks();
             const float elapsed = getDeltaTime();
             updateConnections(elapsed);
@@ -2512,7 +2523,10 @@ bool GameServer::update(int steps, float dt)
         // BF2.exe 0x4D1138..0x4D1151: isDedicated (0x440510), then ds:0xA23DC0 (the BfSound that
         // 0x7E1774 stores after its 0x148-byte construction) vslot +0x18(steps).
         if (!isDedicated() && i == steps - 1)
+        {
+            bf2timing::Scope audioTimer(bf2timing::SimAudio);
             g_bfSound->update(steps);
+        }
 #endif
     }
     // [PLATFORM] NOT  - BF2.exe 0x4D1162..0x4D1173: `if (isLightmapRenderingNode())`
@@ -2520,12 +2534,14 @@ bool GameServer::update(int steps, float dt)
     // Its identity remains unread.
     if (!isRecordingDemo())
     {
+        bf2timing::Scope sendTimer(bf2timing::ServerSend);
         updateStateMasks();
         const float elapsed = getDeltaTime();
         updateConnections(elapsed);
         processGameStateAndSendPackets(elapsed);
     }
 
+    bf2timing::Scope servicesTimer(bf2timing::ServerServices);
 #if !DEDICATED
     // [PLATFORM] Listen servers also tick the local client's vote timers and prompts.
     if (!isDedicated())
@@ -2629,30 +2645,46 @@ int g_collisionDumpFlag = 0;                            // ds:0x8ABA820 [UNRESOL
 
 bool GameServer::simulateFrame(float dt)
 {
+    // [CHOSEN, not recovered] Count actual simulation steps after catch-up limits.
+    bf2timing::Scope stepTimer(bf2timing::SimStep);
+    bf2timing::Scope timer(bf2timing::SimLogic);
     gameLogic->update(dt);                                      // +0x20
     if (gameLogic->getGameStatus() == 1)                        // +0x158: playing
     {
         if (ai::g_aiInstance && ai::aiInstance()->isBotsGame())
+        {
+            timer.next(bf2timing::SimAI);
             ai::aiInstance()->update(static_cast<double>(dt));
+        }
     }
 #if !DEDICATED
     // BF2.exe 0x4CF4BF..0x4CF4D1: the simulation HUD step precedes event processing.
     if (!isDedicated())
+    {
+        timer.next(bf2timing::SimHud);
         static_cast<HudInformationLayer*>(g_hudInformationLayer)->update(dt);
+    }
 #endif
+    timer.next(bf2timing::SimEvents);
     eventManager->processEvents(dt);                            // +0x20
+    timer.next(bf2timing::SimPlayers);
     simulatePlayersUpdate(dt);
     if (gameLogic->getGameStatus() != 4)
     {
+        timer.next(bf2timing::SimTriggers);
         updateTriggerManager(dt);
         updateTriggerableManager(dt);
+        timer.next(bf2timing::SimObjects);
         world::objectManager->updateObjects(dt, static_cast<world::UpdateFreqencyType>(0), 3);
+        timer.next(bf2timing::SimPhysics);
         simulatePlayersPhysics(dt);
         world::physicsNodeManager->update(dt, 0, 0);
+        timer.next(bf2timing::SimCollision);
         world::responsePhysicsManager->resetCachedCollisionObjects();
         updateWorldCollision(dt);
         world::responsePhysicsManager->resetCachedCollisionObjects();
         simulatePlayersCollisions(dt);
+        timer.next(bf2timing::SimPost);
         world::physicsNodeManager->postFrameUpdate();
         world::responsePhysicsManager->postFrameUpdate();
         updatePortals(dt);
@@ -2777,12 +2809,12 @@ void GameServer::authFailed(int connectionId, unsigned int reason)
         m_disconnectTypes[connectionId] = DisconnectType(connectionId, reason, std::string());
 }
 
-// kickPlayer - ELF 0x80B2E90 / PE 0x44A670. The kick notification is unconditional and precedes
-// the connection lookup. A live connection is not torn down here: retail records the requested
-// result/text in m_disconnectTypes for processReceivedPackets to consume after its receive loop.
-// BanList::_instance is deliberately dereferenced without a guard in both ports.
+// Queue a remote kick for processReceivedPackets. The recorder can share a bot's
+// numeric ID and is stopped separately by stopRecording.
 void GameServer::kickPlayer(int connectionId, io::PResult reason, const std::string& text)
 {
+    if (connectionId == 129)
+        return;
     BanList::_instance->alertOnKicked(connectionId);
     if (getClient(connectionId))
     {
@@ -2965,12 +2997,15 @@ void GameServer::processReceivedPackets()
             const unsigned int reason = it->second.reason;
             const std::string  text   = it->second.text;               // copied, not referenced
 
-            // Destroy registered players or release the reserved ID when connection setup never created a player.
-            world::IPlayer* const player = getPlayer(id);
-            if (player)
-                destroyPlayer(player);                                 // virtual, GameServer +0x134
-            else
-                world::playerManager->removePlayerId(id);              // +0x18
+            // Connection 129 records demos and owns no player. An unrelated bot
+            // can have player ID 129 when the high half is full.
+            if (id != 129)
+            {
+                if (world::IPlayer* player = getPlayer(id))
+                    destroyPlayer(player);
+                else
+                    world::playerManager->removePlayerId(id);
+            }
 
             closeClientConnection(id, reason, text);
         }
@@ -3583,7 +3618,12 @@ bool GameServer::applyBotCountermeasureInput(world::IPlayer* player, world::IObj
     input.setInputIsMapped(io::PIFire, true);
     input.setInput(io::PIFire, trigger ? 1.0f : 0.0f);
     if (trigger)
+    {
         state.phase = CountermeasurePhase::Fired;
+#if defined(_WIN64) && !DEDICATED
+        bf2timing::smokeEvent("bot_input", launcher, player);
+#endif
+    }
     return true;
 }
 
@@ -3605,7 +3645,9 @@ bool GameServer::simulatePlayerUpdate(world::IPlayer* player, float dt)
     player->updateGhostFiringState();
 
     io::PlayerInput* chosen;
-    if (player->getIsAIPlayer())
+    const bool isBot = player->getIsAIPlayer();
+    bf2timing::Scope playerTime(isBot ? bf2timing::PlayerBot : bf2timing::PlayerHuman);
+    if (isBot)
     {
         // The AI slot exposes its PlayerInput through an opaque interface result.
         chosen = static_cast<io::PlayerInput*>(player->getAIPlayerInput());
@@ -3651,6 +3693,7 @@ bool GameServer::simulatePlayerUpdate(world::IPlayer* player, float dt)
         world::IObject* vehicle = player->getVehicle();     // first of two - mutates
         if (player->getIsAIPlayer())
         {
+            bf2timing::Scope decision(bf2timing::PlayerBotCountermeasure);
             const bool requested = (chosen->mappingFlags & (1ULL << io::PIFlareFire)) &&
                 chosen->inputs[io::PIFlareFire] > 0.5f;
             if (requested || !m_botCountermeasures.empty())
@@ -3664,12 +3707,24 @@ bool GameServer::simulatePlayerUpdate(world::IPlayer* player, float dt)
         }
 
         // PlayerInput is passed by value; trigger checks receive a copy.
+        bf2timing::Scope phase(bf2timing::PlayerTriggers);
         gameLogic->checkPlayerTriggers(player, vehicle, *chosen, false);
 
+        phase.next(bf2timing::PlayerInput);
         player->handleInput(*chosen, dt, 0);
+        phase.stop();
 
         if (player->getVehicle())                           // second call - see the header block
-            performHandleUpdate(dt, player->getVehicle(), 0, false);
+        {
+            world::IObject* controlled = player->getVehicle();
+#if defined(_WIN64) && !DEDICATED
+            const bool soldier = bf2timing::current() && controlled &&
+                controlled->getTemplate()->getClassID() == world::CID_SoldierTemplate;
+            bf2timing::VehicleScope detail(soldier ? nullptr : controlled, player, isBot);
+            bf2timing::Scope update(soldier ? bf2timing::PlayerSoldierUpdate : bf2timing::PlayerVehicleUpdate);
+#endif
+            performHandleUpdate(dt, controlled, 0, false);
+        }
     }
     else if (status == 4 && player->getFreeCameraEnabled())
     {
@@ -3695,7 +3750,7 @@ bool GameServer::simulatePlayersUpdate(float dt)
     for (std::list<world::IPlayer*>::const_iterator it = players.begin(); it != players.end(); ++it)
     {
         world::IPlayer* player = *it;
-        IClientConnection* connection = getClient(player->getId());
+        IClientConnection* connection = player->getIsAIPlayer() ? nullptr : getClient(player->getId());
         if (connection && clientConnectionState(connection) != 4)
             continue;
         world::IObject* vehicle = player->getVehicle();
@@ -3709,7 +3764,7 @@ bool GameServer::simulatePlayersUpdate(float dt)
     for (std::list<world::IPlayer*>::const_iterator it = players.begin(); it != players.end(); ++it)
     {
         world::IPlayer* player = *it;
-        IClientConnection* connection = getClient(player->getId());
+        IClientConnection* connection = player->getIsAIPlayer() ? nullptr : getClient(player->getId());
         if (connection && clientConnectionState(connection) != 4)
             continue;
         world::IObject* vehicle = player->getVehicle();

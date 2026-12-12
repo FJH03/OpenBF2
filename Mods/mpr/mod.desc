@@ -1,0 +1,8 @@
+<mod>
+    <title>MPR</title>
+    <desc>Modern PR</desc>
+    <version>0.1</version>
+    <importlevels>mods/bf2</importlevels>
+    <sp_startup_map>strike_at_karkand</sp_startup_map>
+    <music>common/sound/menu/music/menu_music.ogg</music>
+</mod>

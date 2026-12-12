@@ -140,7 +140,7 @@ class Progress(unittest.TestCase):
 
     def test_totals_equal_rows_and_bytes(self):
         page = progress.build_page(self.root)
-        table = markdown_rows(page, "Ledger summary")
+        table = markdown_rows(page, "函数清单汇总")
         for i, cells in enumerate(table[2:]):
             name, directory, image, _ = progress.PARTS[i]
             included = [r for r in self.data[i] if r.get("image", image) == image]
@@ -148,15 +148,15 @@ class Progress(unittest.TestCase):
             if i < 4:
                 counts = [int(cells[j]) for j in range(3, 8)]
                 self.assertEqual(sum(counts), len(included))
-        attribution = markdown_rows(page, "Renderer open rows by attribution")
+        attribution = markdown_rows(page, "渲染器待处理项的归属")
         self.assertIn(["compiler", "1", "10"], attribution)
-        self.assertIn(["No attribution class", "1", "10"], attribution)
-        self.assertEqual(attribution[-1], ["Total", "2", "20"])
-        groups = markdown_rows(page, "Client program")[:8]
-        self.assertEqual(groups[-1], ["Total", "8", "80"])
+        self.assertIn(["未分类", "1", "10"], attribution)
+        self.assertEqual(attribution[-1], ["合计", "2", "20"])
+        groups = markdown_rows(page, "客户端程序")[:8]
+        self.assertEqual(groups[-1], ["合计", "8", "80"])
         self.assertEqual(sum(int(r[1]) for r in groups[2:-1]), 8)
         self.assertEqual(sum(int(r[2]) for r in groups[2:-1]), 80)
-        self.assertIn("| Total | 1 | Source marker findings |", page)
+        self.assertIn("| 合计 | 1 | 源码标记总数 |", page)
 
     def test_check_fails_after_change_then_passes_after_regeneration(self):
         self.assertEqual(self.cli().returncode, 0)
@@ -181,7 +181,7 @@ class Progress(unittest.TestCase):
         (self.root / "docs/tracks/swf/ledger-summary.md").write_text("1916 done / 67 todo\n")
         self.assertEqual(progress.build_page(self.root), expected)
         self.assertIn("`abcdef12`", expected)
-        self.assertIn("| Menu player | unknown |", expected)
+        self.assertIn("| 菜单播放器 | 未知 |", expected)
 
     def test_validates_every_ledger_including_excluded_renderer_rows(self):
         for _, directory, _, _ in progress.PARTS:

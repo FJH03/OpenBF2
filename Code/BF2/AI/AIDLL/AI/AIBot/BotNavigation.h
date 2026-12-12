@@ -33,6 +33,8 @@ public:
     bool updatePath(Vec2& point, bool& arrived, bool& direct, float distance);
     void updateNavPoints();
     void updateObstacles();
+    // Refresh this bot's obstacle list from an owner-thread snapshot while the AI grids are stable.
+    void updateObstacles(const Vec3& position, int side);
     void drawPath();
     void updateLastPoint(Information* info);
     void updateSpaceLeftAndRight();

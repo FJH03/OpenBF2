@@ -1,0 +1,11 @@
+sv.serverName "MPR Local"
+sv.serverIP "127.0.0.1"
+sv.serverPort 17867
+sv.gameSpyPort 31980
+sv.internet 0
+sv.punkBuster 0
+sv.voipEnabled 0
+sv.numPlayersNeededToStart 1
+sv.maxPlayers 128
+sv.coopBotCount 128
+sv.coopBotRatio 50

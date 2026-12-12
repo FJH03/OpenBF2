@@ -228,14 +228,21 @@ public:
 // No null guard on the equipment information.
 void BotNavigation::updateObstacles()
 {
-    m_obstacles.resize(0);
     Information* const equipment = informationManager->getInformation(m_bot->getCurrentEquipment());
     const Vec3& position = equipment->getPosition();
+    updateObstacles(position, m_bot->getSide());
+}
+
+// [CHOSEN, not recovered] A worker only reads grid records and the primary/mobile/type
+// flags. Position lookup can update the world's transform cache and stays on the host.
+void BotNavigation::updateObstacles(const Vec3& position, int side)
+{
+    m_obstacles.clear();
     MobileOrObstaclePredicate predicate;
     const IAIInformationEnvironment* const environment =
         static_cast<const IAIInformationEnvironment*>(AISingletonServer::m_iaiInformationEnvironment);
-    environment->getObjectsWithinRadius(m_obstacles, position, 50.0f, m_bot->getSide(), true, &predicate);
-    environment->getObjectsWithinRadius(m_obstacles, position, 50.0f, m_bot->getSide(), false, &predicate);
+    environment->getObjectsWithinRadius(m_obstacles, position, 50.0f, side, true, &predicate);
+    environment->getObjectsWithinRadius(m_obstacles, position, 50.0f, side, false, &predicate);
     m_int252 = static_cast<int>(m_obstacles.size());
 }
 

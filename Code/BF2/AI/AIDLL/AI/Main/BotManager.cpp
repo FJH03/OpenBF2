@@ -12,6 +12,9 @@
 #include "../AIBot/WPEmpty.h"
 #include "../AIBotActionPlan/BAPStatement.h"
 #include "../../../AIInterface/BFKnowledge/BFGame.h"
+#include "../../../../Core/FrameTimings.h"
+#include "../../../../Core/ParallelFor.h"
+#include "../../../../Game/PlayerCapacity.h"
 #include "../../../../IO/File/FileManager.h"
 #include "../../../../Game/Objects/IObject.h"
 #include "../../../../Game/Objects/IObjectTemplate.h"
@@ -66,14 +69,19 @@ void BotManager::action(const double& budget)
     IBFTimer* const timer = static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer);
     const double deadline = timer->getUpdateTime() + budget;
 
+    bf2timing::Scope phase(bf2timing::BotDamage);
     updateDamages();
+    phase.next(bf2timing::BotCommunication);
     actionComAgent();
 
+    phase.next(bf2timing::BotPlan);
     // Measured after the two unbudgeted steps, so they shrink every share downstream.
     const double share = deadline - timer->getUpdateTime();
     const double planSlice = share * 0.6;
     actionExecutePlan(planSlice);
+    phase.next(bf2timing::BotWaypoints);
     actionUpdateNavPoints();
+    phase.stop();
 
     double remaining = deadline - timer->getUpdateTime();
     std::list<BMUpdate>::iterator update = m_updates.begin();
@@ -88,6 +96,7 @@ void BotManager::action(const double& budget)
             double slice = share * 0.2;
             if (slice > remaining)
                 slice = remaining;
+            bf2timing::Scope work(bf2timing::BotDecision);
             actionDecisionMaking(slice);
             break;
         }
@@ -96,6 +105,7 @@ void BotManager::action(const double& budget)
             double slice = share * 0.3;
             if (slice > remaining)
                 slice = remaining;
+            bf2timing::Scope work(bf2timing::BotPath);
             actionPathfinding(slice);
             break;
         }
@@ -104,6 +114,7 @@ void BotManager::action(const double& budget)
             double slice = share * 0.025;
             if (slice > remaining)
                 slice = remaining;
+            bf2timing::Scope work(bf2timing::BotHearing);
             actionHearing(slice);
             break;
         }
@@ -112,6 +123,7 @@ void BotManager::action(const double& budget)
             double slice = share * 0.15;
             if (slice > remaining)
                 slice = remaining;
+            bf2timing::Scope work(bf2timing::BotPerception);
             actionSensing(slice);
             break;
         }
@@ -332,6 +344,20 @@ void BotManager::actionUpdateNavPoints()
 {
     if (m_bots.empty())
         return;
+    // [CHOSEN, not recovered] One circuit visits each navigation at most once.
+    // Snapshot positions on the host and keep path changes in roster order after the scan.
+    struct ObstacleQuery
+    {
+        BotNavigation* navigation;
+        Vec3 position;
+        int side;
+        bool active;
+    };
+    constexpr unsigned grain = 3;
+    const bool batch = m_bots.size() >= 2 * grain && m_bots.size() <= kPlayerCapacity
+                    && jobs::concurrency() > 1;
+    ObstacleQuery queries[kPlayerCapacity];
+    unsigned count = 0;
     const unsigned int limit = static_cast<unsigned int>(m_bots.size() >> 4) + 1;
     unsigned int updated = 0;
     unsigned int visited = 0;
@@ -344,13 +370,27 @@ void BotManager::actionUpdateNavPoints()
         ++visited;
         if (bot->isDead() || bot->getManDown())
             continue;
-        bot->getBotNavigation()->updateObstacles();
-        if (bot->getBotNavigation()->isActive())
-        {
-            bot->getBotNavigation()->updateOccationally();
+        BotNavigation* const navigation = bot->getBotNavigation();
+        if (!batch)
+            navigation->updateObstacles();
+        const bool active = navigation->isActive();
+        if (active)
             ++updated;
+        if (batch)
+        {
+            Information* const equipment = informationManager->getInformation(bot->getCurrentEquipment());
+            queries[count++] = {navigation, equipment->getPosition(), bot->getSide(), active};
         }
+        else if (active)
+            navigation->updateOccationally();
     }
+    jobs::parallelFor(count, grain, [&](unsigned begin, unsigned end) {
+        for (unsigned i = begin; i < end; ++i)
+            queries[i].navigation->updateObstacles(queries[i].position, queries[i].side);
+    });
+    for (unsigned i = 0; i < count; ++i)
+        if (queries[i].active)
+            queries[i].navigation->updateOccationally();
 }
 
 // Schedules decisions using the interleave limits and each bot's detail level.
@@ -461,6 +501,7 @@ void BotManager::actionDecisionMaking(const double& slice)
 // ELF 0x3DF7F0
 void BotManager::actionPathfinding(const double& slice)
 {
+    bf2timing::Scope phase(bf2timing::PathSubmit);
     IBFTimer* const timer = static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer);
     const double now = timer->getUpdateTime();
     const double deadline = now + slice;
@@ -492,8 +533,10 @@ void BotManager::actionPathfinding(const double& slice)
         m_pathfindingCursor = (m_pathfindingCursor + 1) % size;
     }
 
+    phase.next(bf2timing::PathSearch);
     IAIPathfinding::instance->updatePathfinding((deadline - botDeadline) * 0.9);
 
+    phase.next(bf2timing::PathApply);
     for (unsigned int i = 0; i < size; ++i)
     {
         BotInfo* const info = m_bots[i];
@@ -508,6 +551,49 @@ void BotManager::actionPathfinding(const double& slice)
     }
 }
 
+namespace {
+
+struct HearingSource
+{
+    IAIObject* object;
+    Vec3 position;
+    float radiusSquared;
+    int side;
+    int resumeId;
+
+    bool reaches(const Vec3& other) const
+    {
+        const double dx = static_cast<double>(position.x) - other.x;
+        const double dy = static_cast<double>(position.y) - other.y;
+        const double dz = static_cast<double>(position.z) - other.z;
+        return !((dx * dx + dy * dy) + dz * dz > radiusSquared);
+    }
+
+    void deliver(Bot* bot) const
+    {
+        bot->event_heardObject(object->forceGetInformation(bot->getSide(), false));
+    }
+};
+
+float hearingRadius(IAIObject* object, double gameTime)
+{
+    IAIObjectArmament* const armament = object->getArmament();
+    IAIObjectMobile* const mobile = object->getMobile();
+    float weaponRadius = 0.0f;
+    if (armament)
+    {
+        IWeapon* const weapon = armament->getLastFiredWeapon();
+        if (weapon && 3.0f > gameTime - weapon->getTimeOfFiring())
+            weaponRadius = weapon->getSoundSphereRadius();
+    }
+    if (!mobile)
+        return 0.0f;
+    const float mobileRadius = mobile->getSoundSphereRadius();
+    return weaponRadius > mobileRadius ? weaponRadius : mobileRadius;
+}
+
+} // namespace
+
 // ELF 0x3DE440. Scans the occupied world objects round-robin from the last resume id. A sided
 // object with an armament or a mobile plug-in gets a sound radius: the mobile's
 // getSoundSphereRadius (IAIObjectMobile +0x40), or the last fired weapon's (IWeapon +0x10C)
@@ -521,8 +607,8 @@ void BotManager::actionPathfinding(const double& slice)
 // both are double here.
 void BotManager::actionHearing(const double& slice)
 {
-    const double deadline =
-        static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getUpdateTime() + slice;
+    IBFTimer* const timer = static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer);
+    const double deadline = timer->getUpdateTime() + slice;
     IAIObjectEnvironment* const environment =
         static_cast<IAIObjectEnvironment*>(CommonSingletonServer::m_iaiObjectEnvironment);
     m_occupiedObjects.resize(0);
@@ -534,54 +620,85 @@ void BotManager::actionHearing(const double& slice)
     if (next == m_occupiedObjects.end())
         next = m_occupiedObjects.begin();
     const int count = static_cast<int>(m_occupiedObjects.size());
-    const double gameTime = static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getGameTime();
+    const double gameTime = timer->getGameTime();
+
+    // [CHOSEN, not recovered] Bound lookahead to one batch. Only the distance tests
+    // run on workers. Hearing callbacks update shared information and consume AI random
+    // numbers, so the host delivers them in the original source and listener order.
+    constexpr unsigned maxBatch = 16;
+    const unsigned batch = count >= 64 && count <= kPlayerCapacity && jobs::concurrency() > 1
+                         ? maxBatch : 1;
+    struct Listener { Bot* bot; Vec3 position; int side; };
+    Listener listeners[kPlayerCapacity];
+    int listenerCount = -1; // Snapshot only when more than one source needs it.
+    HearingSource sources[maxBatch];
+    bool heard[maxBatch][kPlayerCapacity];
     for (int visited = 0; visited < count;)
     {
-        IAIObject* const object = next->second;
-        if (++next == m_occupiedObjects.end())
-            next = m_occupiedObjects.begin();
-        ++visited;
-        if (!object->getSide())
-            continue;
-        IAIObjectArmament* const armament = object->getArmament();
-        IAIObjectMobile* const mobile = object->getMobile();
-        if (!armament && !mobile)
-            continue;
-
-        float weaponRadius = 0.0f;
-        float radius = 0.0f;
-        if (armament)
+        unsigned n = 0;
+        while (visited < count && n < batch)
         {
-            IWeapon* const weapon = armament->getLastFiredWeapon();
-            if (weapon && 3.0f > gameTime - weapon->getTimeOfFiring())
-                weaponRadius = weapon->getSoundSphereRadius();
-        }
-        if (mobile)
-        {
-            const float mobileRadius = mobile->getSoundSphereRadius();
-            radius = weaponRadius > mobileRadius ? weaponRadius : mobileRadius;
-        }
-        if (radius <= 0.1f)
-            continue;
-
-        const float radiusSquared = radius * radius;
-        const int side = object->getSide();
-        const Vec3& position = object->getPosition();
-        for (std::vector<std::pair<int, IAIObject*> >::iterator it = m_occupiedObjects.begin();
-             it != m_occupiedObjects.end(); ++it)
-        {
-            Bot* const bot = getBot(it->second);
-            if (!bot || bot->isDead() || bot->getManDown() || bot->getSide() == side)
+            IAIObject* const object = next->second;
+            if (++next == m_occupiedObjects.end())
+                next = m_occupiedObjects.begin();
+            ++visited;
+            const int side = object->getSide();
+            if (!side)
                 continue;
-            const Vec3& other = it->second->getPosition();
-            const double dx = static_cast<double>(position.x) - other.x;
-            const double dy = static_cast<double>(position.y) - other.y;
-            const double dz = static_cast<double>(position.z) - other.z;
-            if (!((dx * dx + dy * dy) + dz * dz > radiusSquared))
-                bot->event_heardObject(object->forceGetInformation(bot->getSide(), false));
+            const float radius = hearingRadius(object, gameTime);
+            if (radius <= 0.1f)
+                continue;
+            sources[n++] = {object, object->getPosition(), radius * radius, side, next->first};
         }
-        if (static_cast<IBFTimer*>(CommonSingletonServer::m_iBFTimer)->getUpdateTime() > deadline)
+        if (!n)
             break;
+
+        if (n > 1 && listenerCount < 0)
+        {
+            listenerCount = 0;
+            for (const auto& entry : m_occupiedObjects)
+            {
+                Bot* const bot = getBot(entry.second);
+                if (bot && !bot->isDead() && !bot->getManDown())
+                    listeners[listenerCount++] = {bot, entry.second->getPosition(), bot->getSide()};
+            }
+        }
+        if (listenerCount > 0)
+        {
+            // Give each job at least 512 candidate pairs before splitting a batch.
+            const unsigned grain = (512u + listenerCount - 1) / listenerCount;
+            jobs::parallelFor(n, grain, [&](unsigned begin, unsigned end) {
+                for (unsigned s = begin; s < end; ++s)
+                    for (int i = 0; i < listenerCount; ++i)
+                        heard[s][i] = sources[s].side != listeners[i].side
+                                   && sources[s].reaches(listeners[i].position);
+            });
+        }
+        for (unsigned s = 0; s < n; ++s)
+        {
+            const HearingSource& source = sources[s];
+            if (listenerCount < 0)
+            {
+                for (const auto& entry : m_occupiedObjects)
+                {
+                    Bot* const bot = getBot(entry.second);
+                    if (bot && !bot->isDead() && !bot->getManDown() && bot->getSide() != source.side
+                        && source.reaches(entry.second->getPosition()))
+                        source.deliver(bot);
+                }
+            }
+            else
+            {
+                for (int i = 0; i < listenerCount; ++i)
+                    if (heard[s][i])
+                        source.deliver(listeners[i].bot);
+            }
+            if (timer->getUpdateTime() > deadline)
+            {
+                m_hearingResumeId = source.resumeId;
+                return;
+            }
+        }
     }
     if (count > 0)
         m_hearingResumeId = next->first;
@@ -1116,7 +1233,16 @@ bool BotManager::reactivateBot(int playerId, int side, const std::string& name)
 
     Bot* const bot = m_bots[botId]->m_bot;
 
+    // [CHOSEN, not recovered] Player creation registered a fresh wrapper. Release
+    // it before the returning bot binds its own wrapper to the same ID.
+    IAIPlayerFactory* const factory =
+        static_cast<IAIPlayerFactory*>(CommonSingletonServer::m_iaiPlayerFactory);
+    if (IAIPlayer* player = factory->getPlayerFromId(playerId))
+        factory->destroy(player);
     bot->getPlayer()->setPlayer(playerId);
+    // The old Player owned the cached input. Bind the replacement's buffer
+    // and initialise its mappings before any bot or squad updates.
+    static_cast<BotMain*>(bot)->setPlayerInput();
     bot->setSide(side);
     bot->setName(name);
     bot->setAsDeactivated(false);

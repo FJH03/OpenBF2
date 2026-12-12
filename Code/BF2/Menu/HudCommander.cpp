@@ -1,5 +1,6 @@
 // Commander HUD controls. [INFERRED] Owner, name and source placement.
 #include "HudCommander.h"
+#include "../Game/PlayerCapacity.h"
 #if !defined(_MSC_VER) || !defined(_M_IX86)
 #include "../Math/PortableX87.h"
 #endif
@@ -115,7 +116,7 @@ HudCommander::HudCommander(meme::System* system)
       m_vehicleDropFraction(0), m_vehicleDropState(false), m_vehicleDropDeadline(0),
       m_vehicleDropRemaining(0), m_vehiclesAvailable(1), m_blinkInterval(0.5f), m_lastBlink(0),
       m_blink(false), m_radioShown(false), m_radioSquad(-1), m_talkingLeaders(0), m_rowCount(0),
-      m_visibleRows(10), m_sortByScore(false), m_expandedSquad(-1), m_lastSelectedSquad(-1),
+      m_visibleRows(kSquadsPerTeam), m_sortByScore(false), m_expandedSquad(-1), m_lastSelectedSquad(-1),
       m_team(2), m_field0b4(-1), m_field0b8(23), m_field0bc(4), m_field0c0(0),
       m_colors{1,1,1,1,1,1,1,1}
 {
@@ -239,14 +240,14 @@ void HudCommander::update(bool refreshRows)
         m_lastBlink = static_cast<float>(WorldPref::getWorldTime());
     }
 }
-// Rebuilds commander squad rows for squads one through nine, sorted by score or rank.
+// Rebuilds all commander squad rows, sorted by score or rank.
 // Uses the player manager's borrowed scratch list.
 void HudCommander::rebuildSquadRows(int team)
 {
     m_data->clearRows();                                                          // 7C89B0, no null test
     m_rowCount = 0;                                                               // +94
     m_talkingLeaders = 0;                                                         // +90
-    for (int squad = 1; squad < 10; ++squad)
+    for (int squad = 1; squad < kSquadSlots; ++squad)
         appendSquadRow(m_sortByScore                                              // +A0
                 ? world::playerManager->getPlayersInSquadSortedByScore(team, squad)   // PE +0x58
                 : world::playerManager->getPlayersInSquadSortedByRank(team, squad),   // PE +0x5C
@@ -681,7 +682,7 @@ void HudCommander::sendRadioMessage(std::string message, TargetChannel channel)
     world::IPlayer* const local = world::playerManager->getLocalHumanPlayer();
     if (!local) return;
     bool first = true;
-    for (int squad = 0; squad < 10; ++squad) {
+    for (int squad = 0; squad < kSquadSlots; ++squad) {
         if (isSquadSelected(squad)) {
             game->radioMessage(channel, message, local, squad, first, false);
             first = false;
@@ -711,7 +712,7 @@ void HudCommander::selectAllSquads(bool selected)
 { if (selected) m_selectedSquads.set(); else m_selectedSquads.reset(); }
 void HudCommander::setSquadSelected(int squad, bool selected)
 {
-    squad = squad < 0 ? 0 : squad > 9 ? 9 : squad;
+    squad = squad < 0 ? 0 : squad > kSquadsPerTeam ? kSquadsPerTeam : squad;
     if (selected && world::playerManager->getNrOfPlayersInSquad(m_team, squad) > 0) {
         m_selectedSquads.set(squad);
     } else {
@@ -737,7 +738,7 @@ void HudCommander::selectSquadRange(int first, int last)
 bool HudCommander::isSquadSelected(int squad)
 {
     if (squad == 0) return false;
-    squad = squad < 0 ? 0 : squad > 9 ? 9 : squad;
+    squad = squad < 0 ? 0 : squad > kSquadsPerTeam ? kSquadsPerTeam : squad;
     return m_selectedSquads.test(squad);
 }
 int HudCommander::getLastSelectedSquad() { return m_lastSelectedSquad; }

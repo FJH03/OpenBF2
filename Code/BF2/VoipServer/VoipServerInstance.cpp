@@ -12,6 +12,7 @@
 #include <string>
 
 #include "VoipServerInstance.h"
+#include "VoipProtocol.h"
 #include "../Core/SystemInfo.h"
 #include "../External/GameSpy/md5.h"
 #include "../IO/Network/NetworkLayer/Socket/UDPSocket.h"
@@ -198,6 +199,15 @@ std::string CBF2VoipServerInstance::MapPacketTypeToName(unsigned char packetType
 
 std::string CBF2VoipServerInstance::MapChannelToName(int channel)
 {
+    if (channel >= VOIP_CHANNEL_EXTRA_SQUADS &&
+        channel < VOIP_CHANNEL_EXTRA_SQUADS + 4 * (dice::hfe::kSquadsPerTeam - 9))
+    {
+        const int extra = channel - VOIP_CHANNEL_EXTRA_SQUADS;
+        char name[48];
+        std::snprintf(name, sizeof(name), "CHANNEL_TEAM_%d_SQUAD_%c_%s",
+                      1 + (extra / 2) % 2, 'J' + extra / 4, extra % 2 ? "MEMBER" : "LEADER");
+        return name;
+    }
     switch (channel)
     {
     case 0:  return "CHANNEL_TEAM_1_COMMANDER";
@@ -337,6 +347,20 @@ VOIP::VRESULT CBF2VoipServerInstance::Stop()
 VOIP::VRESULT CBF2VoipServerInstance::Update()
 {
     VOIP::CVoipRouterInstance::Update();
+    const auto now = RouteClock::now();
+    if (now >= m_nextRouteCheck)
+    {
+        m_nextRouteCheck = now + std::chrono::seconds(1);
+        auto& clients = *m_clients.GetClientDataMap();
+        for (auto it = clients.begin(); it != clients.end(); )
+        {
+            const auto& client = (it++)->second;
+            const int id = client.m_playerId;
+            if (id >= BF2VoipPacketData::kFullRoutingRemoteSlots && id < dice::hfe::kPlayerCapacity &&
+                now >= m_routeExpiry[id - BF2VoipPacketData::kFullRoutingRemoteSlots])
+                RemoveClient(client.m_sessionId);
+        }
+    }
     if (m_bfServerIPAddr && GetAuthenticBFServerPacketElapsedTime() > 28.0)
     {
         int port = m_bfServerPort;
@@ -705,8 +729,7 @@ VOIP::VRESULT CBF2VoipServerInstance::HandlePacketBF2ResetRouting()
     return result;
 }
 
-// Removes the session; when the client is known, also clears the routing slot named by its player id
-// (slot 64 when the id is out of range).
+// Removes the session and clears its entry if it belongs to the fixed routing table.
 VOIP::VRESULT CBF2VoipServerInstance::HandlePacketBF2RemovePlayer(const BF2VoipPacketData::RemovePlayerData& data)
 {
     VOIP::ClientData* client = m_clients.GetClientData(data.m_sessionId);
@@ -714,6 +737,9 @@ VOIP::VRESULT CBF2VoipServerInstance::HandlePacketBF2RemovePlayer(const BF2VoipP
         return RemoveClient(data.m_sessionId);
 
     unsigned int slot = client->m_playerId;
+    // [CHOSEN, not recovered] Individually routed players do not own the host's slot.
+    if (slot >= BF2VoipPacketData::kFullRoutingRemoteSlots && slot < dice::hfe::kPlayerCapacity)
+        return RemoveClient(data.m_sessionId);
     if (slot > 0x3F)
     {
         m_routing[64].m_flags = 0;
@@ -758,11 +784,15 @@ VOIP::VRESULT CBF2VoipServerInstance::HandlePacketBF2SetPlayerData(const BF2Voip
     return HandlePacketBF2SetPlayerData(setData);
 }
 
-// Updates one routing slot from the packet, then rebuilds the client's outgoing channel sets and
-// registers it. Channel 255 (and the caller-supplied client ids outside 0..63) map to slot 64; a
-// squad index outside 1..9 is refused.
+// Registers the client's outgoing channels and updates its fixed routing slot when present.
+// Channel 255 belongs to the host. Non-commanders must be in a playable squad.
 VOIP::VRESULT CBF2VoipServerInstance::HandlePacketBF2SetPlayerData(const BF2VoipPacketData::SetPlayerData& data)
 {
+    if (!data.m_isCommander && (data.m_squadIndex == 0 || data.m_squadIndex > dice::hfe::kSquadsPerTeam))
+    {
+        CDebugStandard::GetInstance()->Output(CDebugStandard::DEBUG_OUTPUT_WARN, "Squad out of range");
+        return VOIP::VRESULT_FAILURE;
+    }
     unsigned short channel = data.m_channel;
     if (channel > 0x3F)
     {
@@ -794,135 +824,78 @@ VOIP::VRESULT CBF2VoipServerInstance::HandlePacketBF2SetPlayerData(const BF2Voip
         channel = data.m_channel;
     }
 
-    VOIP::ClientData client;
-    std::memset(&client, 0, sizeof(client));
+    VOIP::ClientData client{};
     client.m_sessionId = data.m_sessionId;
     client.m_playerId = data.m_channel;
 
-    // The shipped code leaves this uninitialised for a team value other than 1 or 2.
-    unsigned char outgoingChannel = 0;
-    if (data.m_team == 1)
+    // [CHOSEN, not recovered] Keep channels 0-37. Each additional squad
+    // gets a leader/member pair per team, following the original channels.
+    const bool second = data.m_team == 2;
+    const unsigned char commander = second ? VOIP_CHANNEL_TEAM_2_COMMANDER : VOIP_CHANNEL_TEAM_1_COMMANDER;
+    const auto leaderChannel = [second, commander](int squad) -> unsigned char {
+        if (squad <= 9)
+            return static_cast<unsigned char>(commander + squad);
+        return static_cast<unsigned char>(VOIP_CHANNEL_EXTRA_SQUADS + (squad - 10) * 4 + (second ? 2 : 0));
+    };
+
+    if (data.m_isCommander)
     {
-        if (data.m_isCommander)
+        client.m_channel = commander;
+        // Set zero addresses all leaders. The other set indices are squad IDs.
+        client.m_outgoingSets.resize(dice::hfe::kSquadSlots);
+        for (int squad = 1; squad <= dice::hfe::kSquadsPerTeam; ++squad)
         {
-            outgoingChannel = 0;
+            const unsigned char leader = leaderChannel(squad);
+            client.m_outgoingSets[0].push_back(leader);
+            client.m_outgoingSets[squad].push_back(leader);
         }
-        else if (data.m_isSquadLeader)
+    }
+    else
+    {
+        const unsigned char leader = leaderChannel(data.m_squadIndex);
+        const unsigned char members = static_cast<unsigned char>(leader + (data.m_squadIndex <= 9 ? 9 : 1));
+        if (data.m_isSquadLeader)
         {
-            if (static_cast<unsigned char>(data.m_squadIndex - 1) <= 8)
-                outgoingChannel = data.m_squadIndex;
-            else
-                goto squadOutOfRange;
+            client.m_channel = leader;
+            client.m_outgoingSets.push_back({members});
+            client.m_outgoingSets.push_back({commander});
         }
         else
         {
-            if (static_cast<unsigned char>(data.m_squadIndex - 1) > 8)
-                goto squadOutOfRange;
-            outgoingChannel = static_cast<unsigned char>(data.m_squadIndex + 9);
-        }
-    }
-    else if (data.m_team == 2)
-    {
-        if (data.m_isCommander)
-        {
-            outgoingChannel = 19;
-        }
-        else if (data.m_isSquadLeader)
-        {
-            if (static_cast<unsigned char>(data.m_squadIndex - 1) <= 8)
-                outgoingChannel = static_cast<unsigned char>(data.m_squadIndex + 19);
-            else
-                goto squadOutOfRange;
-        }
-        else
-        {
-            if (static_cast<unsigned char>(data.m_squadIndex - 1) > 8)
-                goto squadOutOfRange;
-            outgoingChannel = static_cast<unsigned char>(data.m_squadIndex + 28);
-        }
-    }
-    client.m_channel = outgoingChannel;
-
-    {
-        VOIP::ChannelArray channels;
-        if (data.m_team == 1)
-        {
-            if (!data.m_isCommander)
-            {
-                if (data.m_isSquadLeader)
-                {
-                    if (static_cast<unsigned char>(data.m_squadIndex - 1) > 8)
-                        goto squadOutOfRange;
-                    channels.push_back(static_cast<unsigned char>(data.m_squadIndex + 9));
-                    client.m_outgoingSets.push_back(channels);
-                    channels.clear();
-                    channels.push_back(0);
-                    client.m_outgoingSets.push_back(channels);
-                }
-                else
-                {
-                    if (static_cast<unsigned char>(data.m_squadIndex - 1) > 8)
-                        goto squadOutOfRange;
-                    channels.push_back(static_cast<unsigned char>(data.m_squadIndex + 9));
-                    channels.push_back(data.m_squadIndex);
-                    client.m_outgoingSets.push_back(channels);
-                }
-            }
-            else
-            {
-                for (unsigned char i = 1; i <= 9; ++i)
-                    channels.push_back(i);
-                client.m_outgoingSets.push_back(channels);
-                channels.clear();
-                for (unsigned char i = 0; i < 9; ++i)
-                {
-                    channels.push_back(static_cast<unsigned char>(i + 1));
-                    client.m_outgoingSets.push_back(channels);
-                }
-            }
-        }
-
-        if (data.m_team == 2)
-        {
-            if (data.m_isCommander)
-            {
-                for (unsigned char i = 20; i <= 28; ++i)
-                    channels.push_back(i);
-                client.m_outgoingSets.push_back(channels);
-                channels.clear();
-                for (unsigned char i = 0; i < 9; ++i)
-                {
-                    channels.push_back(static_cast<unsigned char>(i + 20));
-                    client.m_outgoingSets.push_back(channels);
-                }
-            }
-            else if (!data.m_isSquadLeader)
-            {
-                if (static_cast<unsigned char>(data.m_squadIndex - 1) > 8)
-                    goto squadOutOfRange;
-                channels.push_back(static_cast<unsigned char>(data.m_squadIndex + 28));
-                channels.push_back(static_cast<unsigned char>(data.m_squadIndex + 19));
-                client.m_outgoingSets.push_back(channels);
-            }
-            else
-            {
-                if (static_cast<unsigned char>(data.m_squadIndex - 1) > 8)
-                    goto squadOutOfRange;
-                channels.push_back(static_cast<unsigned char>(data.m_squadIndex + 28));
-                client.m_outgoingSets.push_back(channels);
-                channels.clear();
-                channels.push_back(19);
-                client.m_outgoingSets.push_back(channels);
-            }
+            client.m_channel = members;
+            client.m_outgoingSets.push_back({members, leader});
         }
     }
 
     client.m_singleChannel = 0;
+    if (data.m_channel >= BF2VoipPacketData::kFullRoutingRemoteSlots &&
+        data.m_channel < dice::hfe::kPlayerCapacity)
+    {
+        // Renew even when the channel is unchanged. Three missed refreshes
+        // expire the peer if its UDP removal packet never arrived.
+        m_routeExpiry[data.m_channel - BF2VoipPacketData::kFullRoutingRemoteSlots] =
+            RouteClock::now() + std::chrono::seconds(3 * BF2VoipPacketData::kRoutingRefreshSeconds);
+        // [CHOSEN, not recovered] Periodic per-player refreshes must preserve the
+        // voice peer learned from incoming frames. Drop a stale session on ID reuse.
+        for (const auto& row : *m_clients.GetClientDataMap())
+        {
+            const VOIP::ClientData& previous = row.second;
+            if (previous.m_playerId != data.m_channel)
+                continue;
+            if (previous.m_sessionId != data.m_sessionId)
+                RemoveClient(previous.m_sessionId);
+            else
+            {
+                if (previous.m_channel == client.m_channel)
+                    return VOIP::VRESULT_SUCCESS;
+                client.m_connectionId = previous.m_connectionId;
+                client.m_clientId = previous.m_clientId;
+            }
+            break;
+        }
+    }
     return SetClientData(client);
 
-squadOutOfRange:
-    CDebugStandard::GetInstance()->Output(CDebugStandard::DEBUG_OUTPUT_WARN, "Squad out of range");
-    return VOIP::VRESULT_FAILURE;
 }
 
 // Reconciles the whole 65-entry routing table against the packet, removing and re-adding the rows

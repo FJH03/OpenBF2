@@ -2,6 +2,7 @@
 #ifndef MENU_HUDVOIP_H
 #define MENU_HUDVOIP_H
 #include "../Core/BuildConfig.h"
+#include "../Game/PlayerCapacity.h"
 #if !DEDICATED
 #include <cstdint>
 namespace dice { namespace meme { class System; class BfListBoxData; } }
@@ -54,12 +55,12 @@ private:
     std::intptr_t m_emptyTexture;     // +28, Ingame/GeneralIcons/empty.tga
     std::intptr_t m_speakerTexture;   // +2C, Ingame/Respawn/icon_speaker.tga
     std::intptr_t m_commanderTexture; // +30, Ingame/Kits/Icons/kit_Commander.tga
-    // +34..+58. Per-squad minimap icons, loaded lazily by the row painter.
-    std::intptr_t m_squadTextures[10]; // ctor 0
+    // Per-squad minimap icons, loaded lazily by the row painter.
+    std::intptr_t m_squadTextures[kSquadSlots]; // ctor 0
     meme::BfListBoxData* m_data;   // +5C, created by registerData, never deleted
 };
 #if defined(_M_IX86)
-static_assert(sizeof(HudVoip) == 0x60, "retail and native HudVoip storage");
+static_assert(sizeof(HudVoip) == 0x38 + sizeof(std::intptr_t) * kSquadSlots, "HudVoip storage");
 #endif
 } } }
 #endif

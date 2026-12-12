@@ -163,8 +163,7 @@ world::IPlayer* ntViewingPlayer()
     return ntManager()->getSpectatedPlayer();                        // +0x64
 }
 
-// getTransformations(int) - +0x38 - answers the renderer's 64 x Vec4 array (item->slot << 4 indexes
-// it). The tree's INametagManager spells the return void* [UNRESOLVED]; the cast lives here only.
+// CPU lookups use global slots. Only shader uploads and vertex indices are batch-relative.
 inline const Vec4* ntTransformations(int type)
 {
     return static_cast<const Vec4*>(static_cast<const void*>(ntManager()->getTransformations(type)));
@@ -356,10 +355,10 @@ void NameTagRenderer::drawNames()
 
     s_colorArray->setValue(ntManager()->getColors(m_type),
                            static_cast<unsigned int>(m_colorCount));             // +0x34
-    s_transformationArray->setValue(ntManager()->getTransformations(m_type),
+    s_transformationArray->setValue(ntTransformations(m_type) + m_firstSlot,
                                     static_cast<unsigned int>(m_slotCount));     // +0x38
     s_texLayer0->setValue(m_nameTexture, 0);
-    s_alphaArray->setValue(ntManager()->getAlphaArray(m_type),
+    s_alphaArray->setValue(static_cast<const float*>(ntManager()->getAlphaArray(m_type)) + m_firstSlot,
                            static_cast<unsigned int>(m_slotCount));              // +0x3C
 
     dx9rend::vertexBufferBindStream(m_vertexBuffer, 0);
@@ -400,7 +399,7 @@ void NameTagRenderer::drawArrows()
     for (NtItemMap::const_iterator it = items.begin(); it != items.end(); ++it)
     {
         NametagItem& item = *it->second;
-        if (item.m_type != m_type || !item.m_arrowMode)
+        if (!contains(item) || !item.m_arrowMode)
             continue;
 
         const Vec4* const forY = ntTransformations(m_type);
@@ -428,7 +427,7 @@ void NameTagRenderer::drawArrows()
             // The item is re-read for every vertex, as the image does.
             for (int i = 0; i < 6; ++i)
             {
-                vertices[i].slot        = static_cast<short>(item.m_slot);
+                vertices[i].slot        = static_cast<short>(item.m_slot - m_firstSlot);
                 vertices[i].colorIndex1 = static_cast<short>(item.m_colorIndex);
                 vertices[i].colorIndex2 = static_cast<short>(item.m_flashColorIndex != -1
                                                              ? item.m_flashColorIndex
@@ -491,7 +490,7 @@ void NameTagRenderer::drawHealthBars()
             continue;
         NametagItem* const touchItem = it->second;
         NametagItem& item = *touchItem;
-        if (item.m_type != 0)
+        if (!contains(item))
             continue;
         if (item.m_team != viewer->getTeam())                        // PE +0xE4
             continue;
@@ -533,7 +532,7 @@ void NameTagRenderer::drawHealthBars()
         {
             for (int i = 0; i < 6; ++i)
             {
-                vertices[i].slot        = static_cast<short>(item.m_slot);
+                vertices[i].slot        = static_cast<short>(item.m_slot - m_firstSlot);
                 vertices[i].colorIndex1 = static_cast<short>(item.m_colorIndex);
                 vertices[i].colorIndex2 = static_cast<short>(item.m_colorIndex);
             }
@@ -597,7 +596,7 @@ void NameTagRenderer::drawAmmoBars()
             continue;
         NametagItem* const touchItem = it->second;
         NametagItem& item = *touchItem;
-        if (item.m_type != 0)
+        if (!contains(item))
             continue;
         if (item.m_team != viewer->getTeam())
             continue;
@@ -644,7 +643,7 @@ void NameTagRenderer::drawAmmoBars()
         {
             for (int i = 0; i < 6; ++i)
             {
-                vertices[i].slot        = static_cast<short>(item.m_slot);
+                vertices[i].slot        = static_cast<short>(item.m_slot - m_firstSlot);
                 vertices[i].colorIndex1 = static_cast<short>(item.m_colorIndex);
                 vertices[i].colorIndex2 = static_cast<short>(item.m_flashColorIndex != -1
                                                              ? item.m_flashColorIndex
@@ -676,7 +675,7 @@ void NameTagRenderer::drawIcons()
     for (NtItemMap::const_iterator it = items.begin(); it != items.end(); ++it)
     {
         NametagItem& item = *it->second;
-        if (item.m_type != m_type)
+        if (!contains(item))
             continue;
         if (!ntFlag(item, 4))
             continue;
@@ -827,7 +826,7 @@ void NameTagRenderer::drawArmorBarsAndVehicleIcons()
                 continue;
             NametagItem* const touchItem = it->second;
             NametagItem& item = *touchItem;
-            if (item.m_type != 0)
+            if (!contains(item))
                 continue;
             if (item.m_team != viewer->getTeam())
                 continue;
@@ -885,7 +884,7 @@ void NameTagRenderer::drawArmorBarsAndVehicleIcons()
             continue;
         NametagItem* const touchItem = it->second;
         NametagItem& item = *touchItem;
-        if (item.m_type != 0)
+        if (!contains(item))
             continue;
         if (!item.m_inView)
             continue;

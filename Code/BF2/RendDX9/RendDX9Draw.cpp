@@ -3,6 +3,7 @@
 #ifdef BF2_IMAGE_RENDDX9
 
 #include "../../RendDX9Abi/HfeAbi.h"
+#include "../Core/FrameTimings.h"
 #include "../Core/StringUtil.h"         // formatString (sub_10074AB0)
 #include "../../RendDX9Abi/ModuleCommon.h"
 #include "../../RendDX9Abi/BfMemory.h"
@@ -271,6 +272,8 @@ bool rendererPresent(unsigned int mode)
 #if defined(BF2_LINUX_CLIENT)
     bf2LinuxCaptureBeforePresent(chain);
 #endif
+    // [CHOSEN, not recovered] Include retries and device restoration in the same present.
+    bf2timing::Scope present(bf2timing::DrawPresent);
     HRESULT hr = chain->Present(0, 0, 0, 0, mode);
     while (hr)
     {
@@ -322,6 +325,7 @@ bool rendererBeginScene(const unsigned int* clearRgb, bool doClear)
         b->framePresented = 1;
     }
 
+    bf2timing::Scope begin(bf2timing::DrawBegin);
     statsBeginFrame();
 
     if (device()->BeginScene() < 0)

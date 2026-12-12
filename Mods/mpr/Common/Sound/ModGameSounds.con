@@ -1,0 +1,12 @@
+Sound.addSound HUD_Thermal_switch
+ObjectTemplate.soundFilename Menu/HUD/Sound/MprOptics/switch.wav
+ObjectTemplate.is3dSound 0
+ObjectTemplate.volume 0.5
+
+Sound.addSound MprThermalRoseOver
+ObjectTemplate.soundFilename Menu/HUD/Sound/MprOptics/hover.wav
+ObjectTemplate.loopCount 1
+ObjectTemplate.is3dSound 0
+ObjectTemplate.volume 0.26
+ObjectTemplate.pan 0.5
+ObjectTemplate.reverbLevel 0

@@ -48,7 +48,7 @@ private:
     // Map clicks can clear the expanded squad directly.
     friend class meme::Bf2MenuMapNode;
     void handleHudEvent(unsigned int, EventNode*, void*);
-    // Builds one 44-column row per squad, numbered one through nine. [INFERRED] Helper names.
+    // Builds one 44-column row per squad. [INFERRED] Helper names.
     void rebuildSquadRows(int team);
     void appendSquadRow(const std::list<world::IPlayer*>& players, int team, int squad);
     void appendMemberCells(world::IPlayer* player, int slot, int squad); // 793200, cols 5*slot+1..+5

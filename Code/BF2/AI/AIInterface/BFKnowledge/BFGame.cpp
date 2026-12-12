@@ -4,6 +4,7 @@
 // [RETIRE-WHEN: aidll-01-adapters] Complete and validate the remaining BFGame operations.
 
 #include "BFGame.h"
+#include "../../../Game/PlayerCapacity.h"
 
 #include "../../../Core/Debug.h"        // the no-settings report
 
@@ -11,9 +12,7 @@
 #include "../../../Game/Objects/IObject.h"
 
 #include "../../AIDLL/AI/Main/CommonSingletonServer.h"
-#include "../../AIDLL/AI/Main/AISettingsInterfaces.h"    // IAISettings, the menu arm's override
 #include "../../../Game/GeneralSettings.h"                 // IGeneralSettings, the menu arm
-#include "../../../Game/LocalProfileManager.h"             // ILocalProfileManager, the menu arm
 #include "../../../Core/StringUtil.h"                      // compareIgnoreCase (0x431950)
 #include "../../../Core/ClassManager.h"
 #include "../../../Game/GameServer/ServerSettings.h"
@@ -72,69 +71,32 @@ BFGame::~BFGame()
 {
 }
 
-// - a tail jump to ServerSettings::getMaxPlayers
-// on the serverSettings global (ds:).
+// Map size chooses the layout. The server controls the number of occupied seats.
 int BFGame::getMaxNumberOfPlayers() const
 {
     return serverSettings->getMaxPlayers();
 }
 
-// Copies game settings into the AI configuration, including bot population and team balance.
-// BF2.exe 0x815C50 (530 B, RET 0xC). With a "GeneralSettings" singleton (the client hosting a game
-// from the menu) the values come from the profile's GeneralSettings; otherwise from serverSettings.
-// The menu arm, in order:
-//   1. "LocalProfileManager" (string 0x87FD98) must exist and have a current profile (+0x44);
-//      otherwise return false (0x815DB4) and leave a/b/c alone.
-//   2. settings +0x40 stringGet("GSGameMode", "gpm_cq") (0x880688 / 0x89B4D0); when it equals
-//      "sp1" (0x89B200, compareIgnoreCase 0x431950), the bot count is forced: 16, or
-//      IAISettings (CommonSingletonServer, 0xA3867C) slot 0 getMaxNBots when IAISettings exists
-//      and its slot +0xB8 overrideMenuSettings() answers true; then GeneralSettings +0xB4
-//      setMaxBots(count).
-//   3. a = +0xB0 getMaxBots, b = +0xB8 getMaxBotsIncludeHumans, c = +0xC0 getBotSkill (stored
-//      through the x87 stack as a float); return true.
-int BFGame::getAISettingsFromGame(int& a, bool& b, float& c) const
+// [CHOSEN, not recovered] The fill target includes humans in every AI-enabled mode.
+// Keep the profile's skill setting for local single-player games.
+int BFGame::getAISettingsFromGame(int& count, bool& includeHumans, float& skill) const
 {
-    IBase* general = classManager->getSingleton(std::string("GeneralSettings"));
-    // The same arm in both images: bf2 (ia-32, dedicated) 0x83FED10 makes the identical calls. No
-    // dedicated module registers "GeneralSettings", so the dedicated image never takes it.
-    if (general)
-    {
-        IGeneralSettings* generalSettings = static_cast<IGeneralSettings*>(general);
-        ILocalProfileManager* profiles = static_cast<ILocalProfileManager*>(
-            classManager->getSingleton(std::string("LocalProfileManager")));
-        if (!profiles || !profiles->getCurrentProfile())                            // +0x44
-            return 0;
-        const std::string gameMode(settings->stringGet(std::string("GSGameMode"),    // +0x40
-                                                       std::string("gpm_cq")));
-        if (compareIgnoreCase(gameMode, std::string("sp1")) == 0)
-        {
-            int count = 16;
-            const IAISettings* aiSettings =
-                static_cast<const IAISettings*>(CommonSingletonServer::m_iaiSettings);
-            if (aiSettings && aiSettings->overrideMenuSettings())                    // +0xB8
-                count = aiSettings->getMaxNBots();                                    // +0x00
-            generalSettings->setMaxBots(count);                                       // +0xB4
-        }
-        a = generalSettings->getMaxBots();                                            // +0xB0
-        b = generalSettings->getMaxBotsIncludeHumans();                               // +0xB8
-        c = generalSettings->getBotSkill();                                           // +0xC0
-        return 1;
-    }
-
-    // no settings and no menu is A reported failure, not A silent zero - and the caller honours
-    // the false by leaving the script's values alone.
     if (!serverSettings)
     {
         Debug(DebugTypeError, "AI/AIInterface/BFKnowledge/BFGame.cpp", 104)
-            << "GeneralSettings are not available, no settings importade from menu.";
+            << "Server settings are not available for AI population.";
         return 0;
     }
 
-    a = serverSettings->getCoopBotCount();
-    b = false;
-    // the scale is 0.0099999998f in the binary - the nearest float to 1/100, not the double 0.01.
-    // Difficulty is authored 0..100 and the AI wants 0..1.
-    c = serverSettings->getCoopBotDifficulty() * 0.0099999998f;
+    count = serverSettings->getCoopBotCount();
+    includeHumans = true;
+    skill = serverSettings->getCoopBotDifficulty() * 0.01f;
+    if (game && compareIgnoreCase(game->getCurrentMapGameMode(), "gpm_coop") != 0)
+    {
+        IBase* general = classManager->getSingleton(std::string("GeneralSettings"));
+        if (general)
+            skill = static_cast<IGeneralSettings*>(general)->getBotSkill();
+    }
     return 1;
 }
 
@@ -460,10 +422,10 @@ std::string BFGame::getLevelPath() const
     return directory + level;
 }
 
-// - `mov eax, 0Ah`. A constant: ten squads.
+// The AI allocates one coordinator per playable squad after skipping slot zero.
 int BFGame::getMaxNumberOfSquads() const
 {
-    return 10;
+    return kSquadSlots;
 }
 
 // - `mov eax, 6`. A constant: six per squad.

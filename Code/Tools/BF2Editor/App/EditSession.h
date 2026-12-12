@@ -1152,7 +1152,7 @@ private:
     bool                      m_previewBeforeSave = false;
     bool                      m_saveRequested = false;
     bool                      m_restored = false;       // a restore wrote the level's files: reopen before saving
-    bool makePreview(const std::string& name, const float at[3], float yaw, std::string& result);
+    bool makePreview(const std::string& name, const float at[3], double yaw, std::string& result);
     bool clearPreview(std::string& result);
     OverlayOptions             m_overlays;
     bool                       m_overlayCached = false;
@@ -1414,7 +1414,10 @@ private:
     unsigned                      m_preview = 0;                // O5: the template preview's object
     std::string                   m_previewTemplate;
     float                         m_previewAt[3] = { 0.0f, 0.0f, 0.0f };
-    float                         m_previewYaw = 0.0f;
+    double                        m_previewYaw = 0.0;
+    double                        m_turntableResidual = 0.0;
+    double                        m_turntableStartYaw = 0.0;
+    dice::hfe::Mat4               m_turntableBase;              // axes at start or preview refresh
     float                         m_turntable = 0.0f;           // degrees a second
     long long                     m_turntableLast = 0;
     bool                          m_previewParts = false;       // the preview's parts shown and editable in the view

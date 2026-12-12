@@ -3194,8 +3194,7 @@ void as_general_getListEntries(const gameswf::fn_call& fn)
     if (tok[0] == "players")
     {
         // Lists selected-server players for team selector 0 or 1.
-        // Coop bots are excluded only inside the requested window; outside it they still
-        // contribute to totalCount, so the reported total can exceed displayed rows.
+        // [CHOSEN, not recovered] Count visible players consistently across co-op pages.
         r.begin();
         int total = 0;
         std::string address;
@@ -3207,30 +3206,23 @@ void as_general_getListEntries(const gameswf::fn_call& fn)
         {
             const std::vector<ServerBrowserPlayer>& players = record.details.players;
             int rowNumber = start + 1;
-            int candidate = 0;
             for (unsigned int i = 0; i < players.size(); ++i)
             {
                 const ServerBrowserPlayer& p = players[i];
                 const int playerTeam = ::atoi(p.team.c_str());
                 const bool wanted = (team == 0 && playerTeam == 1) || (team == 1 && playerTeam == 2);
+                if (!wanted || (record.entry.gameMode == "gpm_coop" && p.aiBot == 1))
+                    continue;
+                const int candidate = total++;
                 if (candidate < start || candidate >= end)
-                {
-                    if (wanted) { ++total; ++candidate; }
-                    continue;
-                }
-                if (!wanted)
-                    continue;
-                const std::string name(p.name);
-                if (record.entry.gameMode == "gpm_coop" && p.aiBot == 1)
                     continue;
                 r.beginRow((int) i);
                 r.pushInt(rowNumber);
-                r.pushNarrow(name.c_str());
+                r.pushNarrow(p.name.c_str());
                 r.pushInt(p.score);
                 r.pushInt(p.skill);
                 r.pushInt(p.deaths);
                 ++rowNumber;
-                ++total; ++candidate;
             }
         }
         r.setTotalCount(total);

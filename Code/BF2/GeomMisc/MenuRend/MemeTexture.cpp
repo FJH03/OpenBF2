@@ -10,10 +10,12 @@
 #include "../../../RendDX9Abi/ThunkAbi.h"
 #include "../../../RendDX9Abi/HfeAbi.h"
 #include "../../../RendDX9Abi/ModuleCommon.h"
+#include "../../../RendDX9Abi/EngineFile.h"
 #include "../../../RendDX9Abi/BfMemory.h"
 #include "../../../RendDX9Abi/Frontier.h"
 #include "../../../RendDX9Abi/PluginEntry.h"
 #include "../../Core/SettingsRepostitory.h"
+#include "../../Game/PlayerCapacity.h"
 #include "../Debug.h"                         // renddx9abi::Debug, PE 0x10074300 / 0x10074690
 #include "../../RendDX9/RendDX9Base.h"                // the TextureManager + atlas-cache seams
 #include "../../RendDX9/Texture.h"                    // EngineTexture, textureDims, textureAddRef
@@ -21,6 +23,7 @@
 #include "../FontSystem/HiDpiFontTexture.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #if !defined(_MSC_VER) || !defined(_M_IX86)
 #include "../../Math/PortableX87.h"
 #endif
@@ -418,9 +421,74 @@ void* MemeTexture::queryInterface(unsigned int iid) const
 }
 
 
-// Ignores null or empty names, then tries the prefixed atlas before loading a standalone texture.
-// Temporarily changes texture-manager options; flags is unused.
+// [CHOSEN, not recovered] Supply two-digit squad badges when a mod only
+// ships the original nine. Atlas entries and loose mod textures take priority.
+static dx9rend::EngineTexture* missingSquadBadge(const std::string& path)
+{
+    const std::size_t pos = path.rfind("mini_");
+    if (pos == std::string::npos)
+        return nullptr;
+    std::string base;
+    dx9rend::pathStripExtension(base, path);
+    std::string icon = base.substr(pos);
+    dx9rend::pathToLower(icon);
+    const bool number = icon.find("mini_squadnumber_") == 0;
+    const bool smallIcon = icon.find("mini_squad_") == 0;
+    const bool vehicle = icon.find("mini_squadlarge_") == 0 ||
+                         icon.find("mini_squadmedium_") == 0 || icon.find("mini_squadsmall_") == 0;
+    if (!number && !smallIcon && !vehicle)
+        return nullptr;
+    const std::size_t digit = icon.find_first_of("0123456789");
+    if (digit == std::string::npos)
+        return nullptr;
+    const int squad = std::atoi(icon.c_str() + digit);
+    if (squad < 10 || squad > kSquadsPerTeam ||
+        ::renddx9abi::engineFileExists(path) || ::renddx9abi::engineFileExists(base + ".dds"))
+        return nullptr;
 
+    // The vehicle overlay is centred on the vehicle, with its badge above it.
+    const int scale = number ? 2 : 1;
+    const int width = 16 * scale;
+    const int height = vehicle ? 64 : width;
+    int top = 0;
+    if (vehicle)
+        top = icon.find("large") != std::string::npos ? 0 : icon.find("medium") != std::string::npos ? 4 : 8;
+    auto* texture = static_cast<dx9rend::EngineTexture*>(
+        dx9rend::textureManagerCreateEmpty(width, height, 21, 1, 0, nullptr));
+    dx9rend::TextureLockRecord* lock = dx9rend::textureLock(texture, 0, 0x7fffffff);
+    auto* pixels = static_cast<unsigned int*>(lock->pBits);
+    std::fill(pixels, pixels + width * height, 0u);
+    // Five columns per digit. White picks up the team tint from the HUD.
+    static const unsigned char digits[][7] = {
+        {14, 17, 17, 17, 17, 17, 14},
+        {4, 12, 4, 4, 4, 4, 14},
+        {14, 17, 1, 2, 4, 8, 31},
+        {30, 1, 1, 14, 1, 1, 30},
+        {2, 6, 10, 18, 31, 2, 2},
+        {31, 16, 16, 30, 1, 1, 30}
+    };
+    for (int y = 0; y < width; ++y)
+    {
+        for (int x = 0; x < width; ++x)
+        {
+            const int dx = x / scale;
+            const int dy = y / scale;
+            const int column = dx - (dx < 8 ? 2 : 8);
+            const int row = dy - 4;
+            if ((dx < 2 || dx > 13) && (dy < 2 || dy > 13))
+                continue;
+            const int value = dx < 8 ? squad / 10 : squad % 10;
+            const bool lit = row >= 0 && row < 7 && column >= 0 && column < 5 &&
+                             (digits[value][row] & (16 >> column));
+            pixels[(top + y) * width + x] = lit ? 0xffffffffu : 0xd020262bu;
+        }
+    }
+    dx9rend::textureUnlock(texture, lock);
+    return texture;
+}
+
+// Ignores null or empty names, then tries the prefixed atlas before loading a standalone texture.
+// Temporarily changes texture-manager options. The flags argument is unused.
 void MemeTexture::setTexture(const char* name, const char* prefix, int flags)
 {
     (void)flags;   // present in the shipped signature, unread in the shipped body
@@ -502,7 +570,9 @@ void MemeTexture::setTexture(const char* name, const char* prefix, int flags)
     // The fallback: the by-name loader, with both knobs forced to 1 for the duration.
     const int savedClass   = ::dice::hfe::dx9rend::textureManagerSwapDefaultMipClass(1);
     const int savedManaged = ::dice::hfe::dx9rend::textureManagerSwapManaged(1);
-    m_texture = ::dice::hfe::dx9rend::textureManagerGetTexture(full);
+    m_texture = missingSquadBadge(full);
+    if (!m_texture)
+        m_texture = ::dice::hfe::dx9rend::textureManagerGetTexture(full);
     ::dice::hfe::dx9rend::textureManagerSwapDefaultMipClass(savedClass);
     ::dice::hfe::dx9rend::textureManagerSwapManaged(savedManaged);
 

@@ -5,6 +5,7 @@
 #ifndef MENU_HUDSQUAD_H
 #define MENU_HUDSQUAD_H
 #include "../Core/BuildConfig.h"
+#include "../Game/PlayerCapacity.h"
 #if !DEDICATED
 #include "../Game/IEventListener.h"
 #include <bitset>
@@ -90,7 +91,7 @@ private:
     const wchar_t* m_squadCountText;                     // +10 owned unless sentinel
     std::intptr_t m_textures[14];                       // +14..48, meme texture handles
     // Lazy per-squad icon cache. Squad indices are unchecked; failed loads retry on the next paint.
-    std::intptr_t m_squadIcons[10];                     // +4C..70
+    std::intptr_t m_squadIcons[kSquadSlots];
     std::uint32_t m_field074;                           // untouched by constructor
     // Current row count and last painted local-player row. The latter can remain stale when its squad is collapsed.
     int m_rowCount, m_localPlayerRow;                    // +78/+7C zero
@@ -101,7 +102,7 @@ private:
     bool m_isSquadLeader, m_isCommander;                 // +9C/+9D false
     bool m_showCommander, m_field09f;                    // +9E/+9F true
     bool m_visible, m_inviteVisible, m_isInSquad;         // +A0..A2 false
-    std::bitset<16> m_expanded;                          // +A4; ctor resets indices0..9
+    std::bitset<16> m_expanded;                          // +A4; one bit per squad
     // Row-highlight geometry begins at +A8 with a float initialized to zero.
     float m_field0a8;
     float m_field0ac, m_field0b0, m_field0b4;             // +AC=19,+B0=2,+B4=0

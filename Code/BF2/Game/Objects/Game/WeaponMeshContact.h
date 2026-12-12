@@ -1,12 +1,10 @@
 #ifndef GAME_OBJECTS_GAME_WEAPONMESHCONTACT_H
 #define GAME_OBJECTS_GAME_WEAPONMESHCONTACT_H
 
-#include "../../../Physics/CollisionGeometry.h"
-#include "../../../Physics/ICollisionMesh.h"
+#include "../../../Physics/CollisionFaceIndex.h"
 
 #include <algorithm>
 #include <cmath>
-#include <vector>
 
 namespace dice {
 namespace hfe {
@@ -14,51 +12,8 @@ namespace world {
 namespace weaponClearance {
 namespace meshContact {
 
-struct Triangle { Vec3 p[3]; };
-struct Bounds { Vec3 lo, hi; };
-
-inline Vec3 transform(const Mat4& m, const Vec3& p)
-{
-    return {p.x*m.m[0] + p.y*m.m[4] + p.z*m.m[8]  + m.m[12],
-            p.x*m.m[1] + p.y*m.m[5] + p.z*m.m[9]  + m.m[13],
-            p.x*m.m[2] + p.y*m.m[6] + p.z*m.m[10] + m.m[14]};
-}
-
-inline void include(Bounds& b, const Vec3& p)
-{
-    b.lo.x = (std::min)(b.lo.x, p.x); b.hi.x = (std::max)(b.hi.x, p.x);
-    b.lo.y = (std::min)(b.lo.y, p.y); b.hi.y = (std::max)(b.hi.y, p.y);
-    b.lo.z = (std::min)(b.lo.z, p.z); b.hi.z = (std::max)(b.hi.z, p.z);
-}
-
-inline Bounds bounds(const Triangle& t)
-{
-    Bounds b = {t.p[0], t.p[0]};
-    include(b, t.p[1]);
-    include(b, t.p[2]);
-    return b;
-}
-
-inline Bounds bounds(const LocalBoundingBox& box, const Mat4& m)
-{
-    const Vec3 p = transform(m, box.m_min);
-    Bounds result = {p, p};
-    for (int i = 1; i < 8; ++i)
-    {
-        const Vec3 corner = {i & 1 ? box.m_max.x : box.m_min.x,
-                             i & 2 ? box.m_max.y : box.m_min.y,
-                             i & 4 ? box.m_max.z : box.m_min.z};
-        include(result, transform(m, corner));
-    }
-    return result;
-}
-
-inline bool overlap(const Bounds& a, const Bounds& b)
-{
-    return a.lo.x <= b.hi.x && b.lo.x <= a.hi.x &&
-           a.lo.y <= b.hi.y && b.lo.y <= a.hi.y &&
-           a.lo.z <= b.hi.z && b.lo.z <= a.hi.z;
-}
+using meshQuery::Triangle;
+using meshQuery::transform;
 
 inline Vec3 difference(const Vec3& a, const Vec3& b)
 {
@@ -104,18 +59,6 @@ inline bool intersect(const Triangle& a, const Triangle& b)
                 return false;
     }
     return true;
-}
-
-inline Triangle triangle(const CollisionFace& face, const Vec3* vertices)
-{
-    return {{vertices[static_cast<unsigned short>(face.v0)],
-             vertices[static_cast<unsigned short>(face.v1)],
-             vertices[static_cast<unsigned short>(face.v2)]}};
-}
-
-inline Triangle inFrame(const Triangle& local, const Mat4& m)
-{
-    return {{transform(m, local.p[0]), transform(m, local.p[1]), transform(m, local.p[2])}};
 }
 
 inline Vec3 interpolate(const Vec3& a, const Vec3& b, double t)
@@ -175,43 +118,8 @@ template<class Visitor>
 inline bool visitIntersections(ICollisionMesh& moving, const Mat4& movingToObstacle,
                                ICollisionMesh& obstacle, const Visitor& visit)
 {
-    if (!moving.hasLod(0) || !obstacle.hasLod(0))
-        return false;
-    const Bounds movingBox = bounds(*moving.getBoundingBox(0), movingToObstacle);
-    const LocalBoundingBox& obstacleBox = *obstacle.getBoundingBox(0);
-    if (!overlap(movingBox, {obstacleBox.m_min, obstacleBox.m_max}))
-        return false;
-
-    struct Candidate { Triangle face; Bounds box; };
-    std::vector<Candidate> candidates;
-    const auto* obstacleFaces = static_cast<const CollisionFace*>(obstacle.getFaceVector(0));
-    const auto* obstacleVertices = static_cast<const Vec3*>(obstacle.getVertexVector(0));
-    const int obstacleCount = obstacle.getFaceCount(0);
-    for (int i = 0; i < obstacleCount; ++i)
-    {
-        const Triangle face = triangle(obstacleFaces[i], obstacleVertices);
-        const Bounds box = bounds(face);
-        if (overlap(movingBox, box))
-            candidates.push_back({face, box});
-    }
-    if (candidates.empty())
-        return false;
-
-    const auto* movingFaces = static_cast<const CollisionFace*>(moving.getFaceVector(0));
-    const auto* movingVertices = static_cast<const Vec3*>(moving.getVertexVector(0));
-    const int movingCount = moving.getFaceCount(0);
-    for (int i = 0; i < movingCount; ++i)
-    {
-        const Triangle local = triangle(movingFaces[i], movingVertices);
-        const Triangle face = inFrame(local, movingToObstacle);
-        const Bounds box = bounds(face);
-        for (const Candidate& target : candidates)
-        {
-            if (overlap(box, target.box) && intersect(face, target.face) && visit(face, target.face))
-                return true;
-        }
-    }
-    return false;
+    return meshQuery::visitCandidates(moving, movingToObstacle, obstacle,
+        [&](const Triangle& a, const Triangle& b) { return intersect(a, b) && visit(a, b); });
 }
 
 } // namespace meshContact

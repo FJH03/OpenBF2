@@ -8,6 +8,7 @@
 #include "../Platform/X87Compat.h" // [CHOSEN, not recovered] x87 conversion results, including invalid inputs.
 #endif
 #include "NametagManager.h"
+#include <algorithm>
 #include "../RendDX9/QueueProfiler.h"
 #include "NameTagRenderer.h"                  // nt_renderer - the per-TagType batch renderer
 #include "StaticMesh.h"                       // staticMeshRootParent - sub_10103CE0
@@ -115,7 +116,7 @@ bool   NametagManager::s_useVisualRadiusForVehicles = false;
 float  NametagManager::s_transformations1[2][4];
 float  NametagManager::s_colors0[5][4];
 float  NametagManager::s_colors1[1][4];
-float  NametagManager::s_transformations0[64][4];
+float  NametagManager::s_transformations0[kPlayerCapacity][4];
 // the TU's dynamic initialiser: `fld A10; fdiv A10; fmul 2pi; fstp C9B8`. The same
 // global read twice, so the rate is always 2pi (as a float) whatever the call icon time is.
 float  NametagManager::s_pulseRate = NametagManager::s_callIconTime / NametagManager::s_callIconTime
@@ -126,6 +127,12 @@ int    NametagManager::s_lastSeatCount              = 0;
 // header defines in every including TU - sub_101D39A0. Nothing in this TU reads them.)
 
 namespace {
+
+// [CHOSEN, not recovered] Keep the original 64-row atlas and shader constants
+// per draw. Both batches share the same player IDs, colours and visibility rules.
+constexpr int kUpperPlayers = TTObject + 1;
+constexpr int kRendererCount = kUpperPlayers + 1;
+static_assert(kPlayerCapacity == 2 * NameTagRenderer::SlotCapacity, "Two player nametag batches");
 
 // icon indices the bodies build that the console enum does not name
 const int kIconControlPoint     = 0x2A;   // 42 + team (0 neutral, 1, 2): "miniMap_CP"
@@ -722,12 +729,10 @@ NametagManager::NametagManager()
     m_transformations.resize(3, 0);                                      // sub_10132390(3, 0)
     m_colors.resize(3, 0);                                               //   (vector::resize)
 
-    // operator new(0xA924): a count prefix of 3 and three NameTagRenderer ctors (0x101B2F00). A
-    // failed allocation leaves a NULL array and the next line dereferences it - shipped; the
-    // nothrow form reproduces the null result the retail allocator can return.
-    m_renderers = new (std::nothrow) NameTagRenderer[3];
-
-    m_renderers[0].initialize(TTPlayer, 64, 4, s_cullDistances[TTPlayer]);
+    m_renderers = new (std::nothrow) NameTagRenderer[kRendererCount];
+    m_renderers[TTPlayer].initialize(TTPlayer, NameTagRenderer::SlotCapacity, 4, s_cullDistances[TTPlayer]);
+    m_renderers[kUpperPlayers].initialize(TTPlayer, NameTagRenderer::SlotCapacity, 4,
+                                           s_cullDistances[TTPlayer], NameTagRenderer::SlotCapacity);
     m_transformations[TTPlayer] = &s_transformations0[0][0];
     m_colors[TTPlayer] = &s_colors0[0][0];
     // the five colours. The pointer is re-read from the vector for every
@@ -744,7 +749,7 @@ NametagManager::NametagManager()
     colors[16] = 1.0f;                        colors[17] = 1.0f;       // 4: yellow
     colors[18] = 0.0f;                        colors[19] = 1.0f;
 
-    m_renderers[1].initialize(TTOrder, 64, 1, s_cullDistances[TTOrder]);
+    m_renderers[TTOrder].initialize(TTOrder, maxSlotCount(TTOrder), 1, s_cullDistances[TTOrder]);
     m_transformations[TTOrder] = &s_transformations1[0][0];
     m_colors[TTOrder] = &s_colors1[0][0];
     colors = m_colors[TTOrder];
@@ -753,12 +758,6 @@ NametagManager::NametagManager()
     m_renderers[2].initialize(TTObject, 64, 5, s_cullDistances[TTObject]);
     m_transformations[TTObject] = &s_transformations2[0][0];
     m_colors[TTObject] = &s_colors0[0][0];     // shared with the player renderer's colours
-
-    // 0x1012FB10..0x1012FB3E: `lea edi, [esi+38h]` is inside the loop, so all three passes clear
-    // from the first alpha array (64, 2 and 64 dwords). Arrays 1 and 2 keep whatever operator new
-    // returned. Shipped.
-    for (int type = 0; type < 3; ++type)
-        ::memset(m_alphaArrays[0], 0, static_cast<size_t>(maxSlotCount(type)) * sizeof(float));
 
     // RendDX9_registerDeviceLostResetListener(this + 8, 4) on the renderer base (dword_1023B970).
     dx9rend::registerDeviceLostResetListener(static_cast<dx9rend::DeviceLostResetListener*>(this), 4);
@@ -779,7 +778,7 @@ NametagManager::~NametagManager()
     eventManager->unregisterEventHandler(ECGame, static_cast<IEventListener*>(this));
     dx9rend::unregisterDeviceLostResetListener(static_cast<dx9rend::DeviceLostResetListener*>(this));
 
-    delete[] m_renderers;                      // 0x101B2FE0 x3 in reverse, then sub_1005F370
+    delete[] m_renderers;
 
     removeAllItems();                          // a direct call
 }
@@ -867,8 +866,14 @@ void NametagManager::draw()
     static dx9rend::QueueProfiler profiler(std::string("Nametags"));
     profiler.begin();
     update();                                  // slot +0x14 - a virtual call
-    for (int type = TTObject; type >= TTPlayer; --type)   // 0x70C0, 0x3860, 0 - renderers 2, 1, 0
+    for (int type = TTObject; type >= TTPlayer; --type)
         m_renderers[type].draw();
+    // Lower slots can become free while players in the second batch remain.
+    const auto& players = m_slotMaps[TTPlayer];
+    if (std::any_of(players.begin(), players.end(), [](const NametagSlotMap::value_type& entry) {
+            return entry.second >= NameTagRenderer::SlotCapacity;
+        }))
+        m_renderers[kUpperPlayers].draw();
     dx9rend::QueueProfiler::end();
 }
 
@@ -1207,20 +1212,22 @@ float* NametagManager::getTransformations(int type)
 }
 
 // PE 0x1012C820
-float* NametagManager::getAlphaArray(int type)        // this + 0x38 + type * 0x100
+float* NametagManager::getAlphaArray(int type)
 {
     return m_alphaArrays[type];
 }
 
 
-// buffering / clearing
-
+NameTagRenderer& NametagManager::rendererFor(const NametagItem& item)
+{
+    return m_renderers[item.m_slot >= NameTagRenderer::SlotCapacity ? kUpperPlayers : item.m_type];
+}
 
 // 0x1012ED40, 117 B: every item re-buffered into its renderer (0x101B2320, full = true).
 void NametagManager::rebufferAll()
 {
     for (NametagItemMap::iterator it = m_items.begin(); it != m_items.end(); ++it)
-        m_renderers[it->second->m_type].bufferItem(it->second, true);
+        rendererFor(*it->second).bufferItem(it->second, true);
 }
 
 // 0x1012EDC0, 106 B - the renderer's ECCore CEPostLoad arm calls it: mark every item dirty and
@@ -1232,8 +1239,7 @@ void NametagManager::enableBuffering()
     m_bufferingEnabled = true;
 }
 
-// 0x1012F420, 372 B: every slot free again, every key forgotten. The counts are 0x1012C840's,
-// inlined (64, 2, 64).
+// Restore every logical slot to the corresponding free list.
 void NametagManager::clearAll()
 {
     for (int type = TTPlayer; type <= TTObject; ++type)
@@ -1850,7 +1856,7 @@ int NametagManager::maxSlotCount(int type)
 {
     switch (type)
     {
-    case TTPlayer: return 64;
+    case TTPlayer: return kPlayerCapacity;
     case TTOrder:  return 2;
     case TTObject: return 64;
     default:       return -1;
@@ -1937,13 +1943,14 @@ int NametagManager::allocateSlot(int type, int key)
     return slot;
 }
 
-// 0x10130120, 104 B, retn 4. An item without a slot (-1) is neither filed nor freed - it leaks,
-// and the caller is told "no item". The Random is a fresh local seeded 0x759DC150 on every call,
-// so every item gets the same "random" phase. Both shipped.
+// [CHOSEN, not recovered] Take ownership even when no slot was available.
 NametagItem* NametagManager::insertItem(NametagItem* item)
 {
     if (!item || item->m_slot == -1)
+    {
+        delete item;
         return 0;
+    }
 
     Random random;                                                       // m_seed = 0x759DC150
     const int value = (static_cast<int>(lcgrandStep(&random.m_seed) | 0x80u) >> 7) + 1;
@@ -2014,16 +2021,16 @@ int NametagManager::orderIcon(int orderType, int orderId)
 // the device listener - `this` at +0x08 in the shipped bodies
 
 // PE 0x1012CA60.
-void NametagManager::onDeviceLost()            // renderers 0, 1, 2
+void NametagManager::onDeviceLost()
 {
-    for (int type = TTPlayer; type <= TTObject; ++type)
+    for (int type = 0; type < kRendererCount; ++type)
         m_renderers[type].onDeviceLost();
 }
 
 // PE 0x1012CA90.
 void NametagManager::onDeviceReset()
 {
-    for (int type = TTPlayer; type <= TTObject; ++type)
+    for (int type = 0; type < kRendererCount; ++type)
         m_renderers[type].onDeviceReset();
     rebufferAll();                             // `jmp [eax+40h]` - a virtual tail call
 }
@@ -2031,7 +2038,7 @@ void NametagManager::onDeviceReset()
 // PE 0x1012CAD0.
 void NametagManager::onDeviceDestroy()
 {
-    for (int type = TTPlayer; type <= TTObject; ++type)
+    for (int type = 0; type < kRendererCount; ++type)
         m_renderers[type].onDeviceDestroy();   // nullsub_67 (0x101B06F0)
 }
 

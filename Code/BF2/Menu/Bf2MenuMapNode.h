@@ -2,6 +2,7 @@
 #ifndef MENU_BF2MENUMAPNODE_H
 #define MENU_BF2MENUMAPNODE_H
 #include "Bf2TransformNode.h"
+#include "../Game/PlayerCapacity.h"
 #include "../Game/IEventListener.h"
 #include "../Game/GameLogic/SquadManager/ISquadInfo.h"
 #include "../External/BFMeme/Quad.h"
@@ -254,11 +255,9 @@ private:
     virtual bool isMapFilterEnabled(unsigned int type);
     virtual bool shouldScaleMapIcon(unsigned int type);
     virtual bool shouldUseSecondaryIconTexture();         // +10C 772C60
-    // Stores a request type for a squad. A negative squad clears all ten entries.
-    // Nonnegative squad indices must be below ten; the implementation does not check the upper bound.
+    // A negative squad clears all requests.
     virtual void setSquadRequestType(int squad, int type);         // +F8 772CA0
-    // +F4, 77A8D0 (29 B): the reader. A negative squad reads [0]; a squad past 10 is clamped to 10 -
-    // which is still one past the array (m_field068, +68), as shipped. The mini-map inherits it.
+    // Out-of-range requests read the unassigned slot.
     virtual int getSquadRequestType(int squad);                    // +F4 77A8D0
     // +110, 7730B0 (61 B): the icon a support request (ECHud 46..50) draws with - 47 ammo, 48
     // repair, 49/50 revive, 46 and anything else medic (the four constructor textures at +9A8).
@@ -422,7 +421,7 @@ private:
     hfe::geom::IMemeTexture* combatAreaTexture() const;
 
     // Per-squad request types. Unidentified scalar groups retain native scalar storage, while containers use native STL.
-    int m_squadRequestTypes[10];                          // +40..67, constructor 0
+    int m_squadRequestTypes[hfe::kSquadSlots];
     std::uint32_t m_field068;                             // +68, constructor0
     bool m_field06c;                                     // +6C, constructor false
     std::uint8_t m_field06d[3];                           // +6D..6F untouched
@@ -521,10 +520,10 @@ private:
     bool m_overheadZoomActive;                           // +7F8, constructor false
     bool m_field7f9;                                     // +7F9, true; `setZoomIcons`
     std::uint8_t m_field7fa[2];                           // untouched
-    TextureHandle m_field7fc[10];                         // +7FC..823, small-squad texture cache
+    TextureHandle m_field7fc[hfe::kSquadSlots]; // Small squad icons.
     // Cached squad-number texture handles.
-    TextureHandle m_squadNumberIcons[10];                 // +824..84B, constructor 0
-    TextureHandle m_field84c[20];                         // +84C..89B, sized leader texture cache
+    TextureHandle m_squadNumberIcons[hfe::kSquadSlots];
+    TextureHandle m_field84c[hfe::kSquadSlots][3]; // Small, medium and large leader icons.
     TextureHandle m_field89c;                            // texture mini_Squad_request
     TextureHandle m_field8a0;                            // texture GeneralIcons/empty
     TextureHandle m_defaultMinimapTexture;               // +8A4, texture GeneralIcons/full
@@ -599,7 +598,7 @@ private:
     std::uint8_t m_fieldb71[3];
     hfe::Vec2 m_mapOffset, m_mapExtent;                    // +B74/+B78,+B7C/+B80: (0,0),(512,512)
     float m_fieldb84;                                    // =20
-    int m_selectedRequestSquad;                          // +B88,773B60 scans squads0..9; =-1
+    int m_selectedRequestSquad;                          // +B88,773B60 scans all squads; =-1
     int m_selectedRequestType;                           // +B8C,773B60 scans requests0..3; =0
     hfe::OrderType m_selectedRequestOrderType;             // +B90,773B60 stores2;7AFFE0 setIsAccepted OrderType
     // State used to draw supply-line connections.

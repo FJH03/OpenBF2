@@ -70,7 +70,8 @@ enum VoipChannel
     VOIP_CHANNEL_TEAM_2_SQUAD_F_MEMBER  = 34,
     VOIP_CHANNEL_TEAM_2_SQUAD_G_MEMBER  = 35,
     VOIP_CHANNEL_TEAM_2_SQUAD_H_MEMBER  = 36,
-    VOIP_CHANNEL_TEAM_2_SQUAD_I_MEMBER  = 37
+    VOIP_CHANNEL_TEAM_2_SQUAD_I_MEMBER  = 37,
+    VOIP_CHANNEL_EXTRA_SQUADS           = 38  // [CHOSEN, not recovered] J onward.
 };
 
 } // namespace BF2VoipServer

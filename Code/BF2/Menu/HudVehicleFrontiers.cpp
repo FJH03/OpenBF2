@@ -543,9 +543,10 @@ void HudVehicleInformation::updateVehicleAngles(world::IObject* vehicle)
             if (world::IObject* const weapon = seatPco->getActiveWeapon(0))
             {
                 const Mat4& wm = weapon->getAbsoluteTransformation();   // PE +0x80
+                // [CHOSEN, not recovered] See "Vehicle HUD turret indicator follows the barrel" in Retail fixes.
                 m_vehicleTurretAngle = static_cast<float>(              // +0x1CC
-                    std::atan2(static_cast<double>(wm.m[8]), static_cast<double>(wm.m[10]))
-                    - static_cast<double>(m_vehicleAngle));
+                    -(std::atan2(static_cast<double>(wm.m[8]), static_cast<double>(wm.m[10]))
+                      - static_cast<double>(m_vehicleAngle)));
             }
         }                                                               // the copy dies here
     }

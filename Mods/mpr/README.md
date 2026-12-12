@@ -50,6 +50,19 @@ python Mods/mpr/patch_menu_128.py "D:/MPR-backup/mpr_chinese_menu.zip" "out/mpr_
 `gpm_coop 64` 选择卡坎德 64 人布局。配置只监听本机，使用游戏端口 17867 和查询端口 31980。
 启动前确认端口空闲，测试客户端与服务端使用相同游戏端口。16567 留给维护者。
 
+合作模式下，`sv.coopBotRatio 50` 只平分 Bot 名额。1 名真人和 127 个 Bot 同场时，
+一队分到 64 个 Bot，二队分到 63 个。真人加入哪一队会影响最终人数。
+每方有 12 个六人小队，新增的第 10、11、12 队分别叫 Juliet、Kilo、Lima。
+两边各 64 人时，每方可以全部编组。联机请使用匹配的重建版，原版客户端无法读取扩展的小队邀请。
+
+卡坎德合作模式使用 16 人档的基础票数（100 比 110），与布局和在线人数无关。
+`sv.ticketRatio 100` 保留基础票数，设为 200 则为 200 比 220。
+
+切换到征服模式时，若要保留卡坎德的 64 人布局和 300 比 330 的基础票数，
+在地图列表中写明 `mapList.append strike_at_karkand gpm_cq 64`。这不会限制总人数。
+省略布局且服务器上限为 128 时，地图仍只能加载最大可用的 64 人布局，
+但票数会取地图单独定义的 128 人档（150 比 250）。
+
 已有档案可能覆盖默认配置。若要沿用 128 人设置，请核对档案中的
 `GameServerSettings.setMaxPlayers 128`、`GameServerSettings.setCoopBotCount 128`、
 `GeneralSettings.setMaxBots 128` 和 `GeneralSettings.setMaxBotsIncludeHumans 1`。

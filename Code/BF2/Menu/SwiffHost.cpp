@@ -810,21 +810,44 @@ bool SwiffHost::hostServer()
     if (settings->boolGet(std::string("MNCommandLine"), commandLineDefault))
     {
         const std::string level = settings->stringGet(std::string("GSLoadLevel"), std::string(""));
-        std::string gameMode("gpm_cq");
-        const unsigned int size = static_cast<unsigned int>(serverSettings->getMaxPlayers());
-        const bool useAIDefault = false;
-        if (settings->boolGet(std::string("UseAI"), useAIDefault) == 1)
+        // [CHOSEN, not recovered] The player budget is independent of the layouts
+        // advertised by the map. Stock single-player maps can omit sp1 from the descriptor.
+        IModInfo* mod = static_cast<IModInfo*>(getModInfo());
+        const IModInfo::Map* map = mod ? mod->findMapFromCurrentMod(level) : nullptr;
+        if (!map)
+            return false;
+        const auto findMode = [map](const std::string& name) -> const IModInfo::GameMode* {
+            for (const auto& mode : map->gameModes)
+                if (compareIgnoreCase(mode.name, name) == 0)
+                    return &mode;
+            return nullptr;
+        };
+        const int players = serverSettings->getMaxPlayers();
+        // A direct +loadLevel skips the menu selection that sets m_gameMode.
+        std::string gameMode = settings->stringGet("GSCommandLineGameMode", "");
+        if (gameMode.empty() && settings->boolGet(std::string("UseAI"), false))
         {
-            if (size > 32)
+            if (compareIgnoreCase(getGameMode(), std::string("gpm_coop")) == 0)
+                gameMode = "gpm_coop";
+            else if (players > 32 && findMode("sp3"))
                 gameMode = "sp3";
-            else if (size > 16)
+            else if (players > 16 && findMode("sp2"))
                 gameMode = "sp2";
             else
                 gameMode = "sp1";
-            if (compareIgnoreCase(getGameMode(), std::string("gpm_coop")) == 0)     // +0x164
-                gameMode = "gpm_coop";
         }
-        mapList->appendEntry(level, gameMode, size, true);
+        if (gameMode.empty())
+            gameMode = "gpm_cq";
+        int largest = 0;
+        if (const IModInfo::GameMode* mode = findMode(gameMode))
+            for (const auto& layout : mode->mapTypes)
+                if (layout.players > largest)
+                    largest = layout.players;
+        if (!largest)
+            largest = gameMode == "sp1" ? 16 : gameMode == "sp2" ? 32 : 64;
+        const int size = players < largest ? players : largest;
+        if (!mapList->appendEntry(level, gameMode, size, true))
+            return false;
         mapList->save();
         mapList->setCurrentMap(0, true);
         settings->boolErase(std::string("MNCommandLine"));                        // +0x5C
