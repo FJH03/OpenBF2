@@ -167,7 +167,6 @@ public:
             m_obstacles.push_back({mesh(part), compose(external ? carrierParentToRoot : parentToRoot, rootToPart),
                                    inverse(toAncestor(part, root, true)), external});
         }
-        m_sockets.resize(moving.size() * m_obstacles.size());
     }
 
     // Return the first obstructed moving index, or -1. A trial carrier rotation affects
@@ -180,20 +179,15 @@ public:
             const MovingPart& gun = moving[i];
             const Mat4 local = compose(gun.local, jointRelative);
             const Mat4 carried = compose(local, trialCarrier);
-            for (size_t j = 0; j < m_obstacles.size(); ++j)
+            for (const Obstacle& part : m_obstacles)
             {
-                const Obstacle& part = m_obstacles[j];
                 const Mat4 relative = compose(part.external ? carried : local, part.toObstacle);
-                Socket& socket = m_sockets[i * m_obstacles.size() + j];
-                if (!socket.measured)
-                {
-                    if (!meshesCross(*gun.mesh, relative, *part.mesh))
-                        continue;
-                    const Mat4 neutral = compose(gun.neutralToRoot, part.neutralFromRoot);
-                    socket.contact = measureMountContact(*gun.mesh, neutral, *part.mesh, gun.pivot);
-                    socket.measured = true;
-                }
-                if (meshesCross(*gun.mesh, relative, *part.mesh, &socket.contact))
+                meshQuery::LayerPair layers;
+                meshQuery::Bounds box;
+                if (!layers.resolve(*gun.mesh, relative, *part.mesh, box))
+                    continue;
+                const Mat4 neutral = compose(gun.neutralToRoot, part.neutralFromRoot);
+                if (MountContact::lookup(layers, neutral, gun.pivot).blocks(layers, relative, box))
                     return static_cast<int>(i);
             }
         }
@@ -207,12 +201,6 @@ private:
         Mat4 toObstacle;           // From the carrier's parent for external parts, otherwise the joint's parent.
         Mat4 neutralFromRoot;
         bool external;
-    };
-
-    struct Socket
-    {
-        bool measured = false;
-        MountContact contact{};
     };
 
     static ICollisionMesh* mesh(IObject* part)
@@ -231,7 +219,6 @@ private:
     Mat4 m_parentToCarrier = Mat4::getIdentity();
     Mat4 m_carrierRelative = Mat4::getIdentity();
     std::vector<Obstacle> m_obstacles;
-    std::vector<Socket> m_sockets;
 };
 
 } } } } // namespace dice::hfe::world::weaponClearance

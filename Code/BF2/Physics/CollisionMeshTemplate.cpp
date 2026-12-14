@@ -59,6 +59,8 @@ const FaceIndex& indexFor(ICollisionMesh& mesh, const LocalBoundingBox& layer)
 
 FaceIndex::FaceIndex(ICollisionMesh& mesh)
 {
+    static std::uint64_t nextId = 0;
+    id = ++nextId;
     const auto* source = static_cast<const CollisionFace*>(mesh.getFaceVector(0));
     const auto* vertices = static_cast<const Vec3*>(mesh.getVertexVector(0));
     const int count = mesh.getFaceCount(0);
@@ -75,6 +77,83 @@ FaceIndex::FaceIndex(ICollisionMesh& mesh)
     }
 }
 
+// [CHOSEN, not recovered] Minimize the surface area weighted by face count.
+// A median split can spread a small cluster of contacts over both branches.
+struct FaceBin
+{
+    Bounds box;
+    int count = 0;
+
+    void add(const Bounds& b, int n)
+    {
+        if (!count)
+            box = b;
+        else
+        {
+            include(box, b.lo);
+            include(box, b.hi);
+        }
+        count += n;
+    }
+
+    float cost() const
+    {
+        const float x = box.hi.x - box.lo.x, y = box.hi.y - box.lo.y, z = box.hi.z - box.lo.z;
+        return (x*y + y*z + x*z) * count;
+    }
+};
+
+static int splitFaces(FaceIndex::Face* faces, int count, const Bounds& box)
+{
+    constexpr int n = 8;
+    float best = FLT_MAX;
+    float Vec3::*axis = nullptr;
+    float cut = 0.f;
+    for (auto dim : {&Vec3::x, &Vec3::y, &Vec3::z})
+    {
+        const float width = box.hi.*dim - box.lo.*dim;
+        if (!(width > 0.f)) continue;
+        const float start = box.lo.*dim;
+        FaceBin bins[n];
+        for (int i = 0; i < count; ++i)
+        {
+            const auto& b = faces[i].box;
+            const float center = (b.lo.*dim + b.hi.*dim) * .5f;
+            const float slot = (center - start) / width * n;
+            bins[slot > 0.f ? (slot < n ? static_cast<int>(slot) : n - 1) : 0].add(b, 1);
+        }
+        FaceBin right[n], left;
+        for (int i = n - 1; i > 0; --i)
+        {
+            if (i + 1 < n && right[i+1].count)
+                right[i] = right[i+1];
+            if (bins[i].count)
+                right[i].add(bins[i].box, bins[i].count);
+        }
+        for (int i = 1; i < n; ++i)
+        {
+            if (!bins[i-1].count) continue;
+            left.add(bins[i-1].box, bins[i-1].count);
+            if (!right[i].count) break;
+            const float cost = left.cost() + right[i].cost();
+            if (cost < best)
+            {
+                best = cost;
+                axis = dim;
+                cut = start + width * (float(i) / n);
+            }
+        }
+    }
+    if (!axis) return count / 2;
+    auto middle = std::partition(faces, faces + count, [axis, cut](const FaceIndex::Face& f) {
+        return (f.box.lo.*axis + f.box.hi.*axis) * .5f < cut;
+    });
+    const int left = static_cast<int>(middle - faces);
+    // Bound recursion for coincident centers and very uneven distributions.
+    const int minimum = (std::max)(1, count / 16);
+    return left >= minimum && count - left >= minimum ? left : count / 2;
+}
+
 int FaceIndex::build(int first, int count)
 {
     Bounds box = faces[first].box;
@@ -88,16 +167,9 @@ int FaceIndex::build(int first, int count)
     if (count <= 4)
         return index;
 
-    // Median split on the longest axis also balances coincident centroids.
-    const float x = box.hi.x - box.lo.x, y = box.hi.y - box.lo.y, z = box.hi.z - box.lo.z;
-    const auto axis = x >= y && x >= z ? &Vec3::x : y >= z ? &Vec3::y : &Vec3::z;
-    auto begin = faces.begin() + first;
-    const int half = count / 2;
-    std::nth_element(begin, begin + half, begin + count, [axis](const Face& a, const Face& b) {
-        return a.box.lo.*axis + a.box.hi.*axis < b.box.lo.*axis + b.box.hi.*axis;
-    });
-    build(first, half);
-    const int right = build(first + half, count - half);
+    const int left = splitFaces(faces.data() + first, count, box);
+    build(first, left);
+    const int right = build(first + left, count - left);
     nodes[index].right = right;
     return index;
 }

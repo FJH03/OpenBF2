@@ -1,6 +1,6 @@
 // [TEMP] [CHOSEN, not recovered] Native target-component regression.
-// Uses actual engine objects and the complete LPTargetComp TU. Spies observe only
-// template lookup, network object creation, and queued messages; no server starts.
+// Uses actual engine objects and the complete LPTargetComp TU. The fixture supplies
+// a clear world, template lookup, network creation and messages. No server starts.
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -9,7 +9,10 @@
 #include "../BF2/Core/EventManager.h"
 #include "../BF2/Core/Ids.h"
 #include "../BF2/Core/System.h"
+#include "../BF2/AI/AIInterface/BFKnowledge/BFObjectEnvironment.h"
 #include "../BF2/Game/GameLogic/GameLogic.h"
+#include "../BF2/Game/GameLogic/SmokeScreens.h"
+#include "../BF2/Game/Main/Game.h"
 #include "../BF2/Game/GameLogic/Player.h"
 #include "../BF2/Game/GameServer/GameServer.h"
 #include "../BF2/Game/Objects/GenericFireArmTemplate.h"
@@ -84,6 +87,11 @@ public:
 class Objects : public ObjectManager
 {
 public:
+    bool intersectLine(IObject*&, Vec3&, Vec3&, int&, const Vec3&, const Vec3&,
+                       ObjectPredicator*, bool, bool, bool, bool, unsigned int) override
+    {
+        return false;
+    }
     struct Message { IObject* object; TemplateMessage id; float delay; };
     std::vector<Message> messages;
     void postMessage(IObject* object, TemplateMessage id, float delay) override
@@ -153,10 +161,42 @@ public:
     explicit Gun(const GenericFireArmTemplate* objectTemplate) : GenericFireArm(objectTemplate) {}
     IPlayer* getPlayer() override { return player; }
 };
+
+void checkSmoke(TargetObject* target)
+{
+    ai::BFObjectEnvironment environment;
+    const Vec3 start = {0, 0, 0}, end = {0, 0, 10};
+    target->setAbsolutePosition(end);
+    auto selectTarget = [&]() {
+        return gameLogic->findBestTargetObject(start, Vec3{0, 0, 1},
+            static_cast<TargetType>(target->getTargetType()), 20, 1, nullptr, nullptr,
+            0, nullptr, false, true, false);
+    };
+    check(selectTarget() == target && !smokeScreens.blocks(start, end), "clear target");
+    smokeScreens.add({0, 0, 15}, 2, 8);
+    check(selectTarget() == target && !smokeScreens.blocks(start, end), "smoke behind target has no effect");
+    smokeScreens.add({0, 0, 5}, 2, 4);
+    bool hit = true;
+    check(!selectTarget(), "crossing smoke blocks target selection");
+    check(environment.collideLineWithWorld(start, end, {}, false, 0.75f, true, hit) && !hit,
+          "smoke blocks Bot sight before terrain or object queries");
+    check(!environment.collideLineWithObjects(start, end, {}, false, 0.75f, false, hit),
+          "smoke adds no physical object");
+    check(!smokeScreens.blocks({3, 0, 0}, {3, 0, 10}), "adjacent sight line stays clear");
+    smokeScreens.add(end, 1, 6);
+    smokeScreens.expire(4);
+    check(!selectTarget(), "second screen at endpoint remains after first expires");
+    check(smokeScreens.blocks(end, end), "coincident endpoints inside smoke");
+    smokeScreens.expire(6);
+    check(selectTarget() == target && !smokeScreens.blocks(start, end), "target returns at expiry");
+    smokeScreens.clear();
+    check(!smokeScreens.blocks(start, {0, 0, 20}), "round cleanup clears remaining screens");
+}
 }
 
 int main()
 {
+    setDedicated(true); // This fixture has no renderer or decal manager.
     g_system = new System();
     eventManager = new EventManager();
     classManager = new Classes();
@@ -212,6 +252,8 @@ int main()
         for (int i = 0; i != 16; ++i)
             sameTransform = sameTransform && beforeTransform.m[i] == target->getAbsoluteTransformation().m[i];
         check(sameTransform, "attribution preserves the object transformation");
+        if (type == 2)
+            checkSmoke(target);
 
         objects->messages.clear();
         componentTemplate->setTargetSystem(TSLaserGuided);

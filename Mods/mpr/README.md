@@ -1,18 +1,47 @@
 # MPR Win64 配置与菜单
 
-这里保存 MPR 的模组描述、资源挂载顺序、卡坎德图层描述、声音配置、Python 脚本和开房设置。
+这里保存 MPR 的模组描述、资源挂载顺序、卡坎德和清扫行动的图层描述、声音配置、Python 脚本和开房设置。
 将这些文件按相对路径放入 Win64 运行目录的 `mods/mpr/`。启动时使用 `+modPath mods/mpr`。
 个人档案、自动保存的 `Usersettings.con` 和生成的 `.pyc` 保留在本机。
 
-运行还需要 BF2 基础资源和本地 MPR 资源包。[资源清单](assets.sha256) 记录了菜单修改后的
+运行还需要 BF2 基础资源和本地 MPR 资源包。[资源清单](assets.sha256) 记录了当前的
 ZIP、地图预览和本地化文件，路径相对于 `mods/mpr/`。在有 `sha256sum` 的终端中，
 从运行目录的 `mods/mpr/` 执行 `sha256sum -c <清单路径>` 可核对本地副本。
 各资源包的用途见 [MPR 资产进度](../../docs/mpr-asset-progress.md)。
 
+## 清扫行动合作模式
+
+在合作模式选择清扫行动（Operation Clean Sweep）的 64 人布局。地图轮换写作 `mapList.append Operation_Clean_Sweep gpm_coop 64`。旧档案如果保存了该地图的合作 16 条目，请改为 64。模组默认轮换仍为卡坎德。
+
+清扫行动使用 BF2All64 的林地迷彩设置，复用卡坎德的 PR 美军人物、七套标准配装和六套副配装。玩家除狙击手外都可选副配装，Bot 使用标准配装。MEC 保留原版配装。合作 64 的美军 LAV-25 使用卡坎德的 `mpr_us_lav25`。八个据点、出生点、车位和重生时间沿用 BF2All64，详见[美军机场](../../docs/mpr-usmc-vehicles.md#清扫行动合作模式的美军机场)。
+
+美军占领控制中心后，原坦克位使用 PR 的 `us_tnk_m1a2_bf2`。燃料补给站和 MEC 机场继续使用 M1A1。只有清扫行动挂载 `content/levels/usmc/m1a2_*.zip`，其他地图沿用原配置。
+
+地图包保留原版征服和单人图层，地形、导航和合作 64 预览来自 BF2All64。清扫行动合作 64 不挂载独立的 PR 飞机包。
+
+MPR 使用本地地图描述，避免菜单通过 `importlevels` 重复列出原版合作 16。安装时一起放入 `mod.desc` 和 `Levels/`。新增 BF2 地图时，将对应的 `Levels/<地图名>/Info/<地图名>.desc` 复制到 MPR 同名目录，保留已有的自定义描述。
+
+## 更新 MEC 的 BTR-80A
+
+MPR 在原版资源之前挂载 `mpr_btr80a_server.zip` 和 `mpr_btr80a_client.zip`。所有 `APC_BTR90` 车位使用 PR 1.9 合作版 `mec_apc_btr80a_bf2`，保留原有队号、重生时间和无载具模式规则。驾驶位和七个乘客位各有独立的 AI 模板。地图范围见[载具对照](../../docs/mpr-usmc-vehicles.md#中东联军的-btr-80a)。
+
+更新旧包时，按[资源清单](assets.sha256)同步车辆、界面、材质和本地化文件。BTR-80A 与美军共用的材质由 `mpr_rifle_materials.zip` 加载，美军载具包和配装包也要使用匹配版本。
+
+## 调整步兵 Bot 赶路冲刺
+
+在运行目录的 [AI/InfantrySprint.ai](AI/InfantrySprint.ai) 修改 `aiSettings.setInfantrySprint`。MPR 当前设置为 `15 3 30 5`，引擎默认值为 `20 7 55 20`。
+四项依次为开始冲刺距离、停止冲刺距离（米）、开始冲刺体力、停止冲刺体力（百分数）。
+下次加载有 Bot 的地图时生效。用法和范围见[模组配置指南](../../docs/mod-features.md#步兵赶路冲刺)。
+
+## 步兵和载具资源
+
+美军工兵两套配装都使用独立的 `mpr_wrench_AI`。美军和俄军装备的 AI 模板、美军地面载具的座位设置、受损特效和告警配置见 [MPR 资产进度](../../docs/mpr-asset-progress.md)。
+烟幕需要支持遮挡判定的 Win64 引擎，具体参数见[模组配置指南](../../docs/mod-features.md#烟幕遮挡)。
+
 ## 更新战斗 HUD
 
 英文主副配装按钮使用 `Localization/english/MprSpawnKits.utxt` 中的 `STD` 和 `ALT`。
-从旧版战斗 HUD 包升级时，在仓库根目录执行下列命令，输出文件须尚未创建。
+旧版战斗 HUD 包如果缺少 LAV-25 轮盘布局，可在仓库根目录执行下列命令，输出文件须尚未创建。
 
 ```powershell
 python Mods/mpr/patch_lav25_rose.py "D:/MPR-backup/mpr_combat_hud_server.zip" "out/mpr_combat_hud_server.zip"

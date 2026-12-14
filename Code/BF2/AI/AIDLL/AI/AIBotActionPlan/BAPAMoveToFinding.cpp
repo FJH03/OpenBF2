@@ -8,11 +8,14 @@
 #include "BAPActionInline.h"
 #include "../AIBot/BotMain.h"
 #include "../AIBot/BotNavigation.h"
+#include "../AIBot/SensingAgent.h"
 #include "../AIBot/SquadManager.h"
 #include "../AIKnowledge/IPIMobile.h"
 #include "../AIKnowledge/IPIPhysical.h"
 #include "../AIKnowledge/IPIUnit.h"
 #include "../AIKnowledge/Information.h"
+#include "../Main/AISettings.h"
+#include "../Main/BotBehaviourManager.h"
 #include "../Main/IAIPathfinding.h"
 #include "../Main/IBotManager.h"
 #include "../AIBot/SquadMember.h"
@@ -171,6 +174,22 @@ int BAPAMoveToFinding::update(Vec2& point, bool& reached, bool& done, float)
                                                                   artillerySide)
                 && (member = m_bot->getSquadMember()) != 0 && member->isAvoidingArtillery())
                 setIsSprinting(m_bot, true, target, 0xFFFFFFFFu);
+            // [CHOSEN, not recovered] Infantry waypoint sprint (docs/architecture.md).
+            // Other actions also use point navigation. Only MoveTo is ordinary travel.
+            else if (m_patternId >= 0 && m_patternId == BotBehaviourManager::m_instance->getBehaviourId("MoveTo")) {
+                // Separate thresholds keep a recovering soldier from toggling sprint every tick.
+                const auto& thresholds = AISettings::infantrySprint;
+                const bool running = getIsSprinting();
+                const float remaining = distance - m_maxDistance;
+                const IPIMobile* mobile = self->getMobile();
+                const bool sprint = result && !m_pathDone && !isStuck() && !m_bot->isFiring()
+                    && self->getSoldierPose() == SPStanding && mobile
+                    && remaining > (running ? thresholds.stopDistance : thresholds.startDistance)
+                    && mobile->getSprintStamina() > (running ? thresholds.stopStamina : thresholds.startStamina);
+                if (sprint)
+                    m_bot->getSensingAgent()->setSprintFocusTarget(0xFFFFFFFFu);
+                setIsSprinting(m_bot, sprint, target, 0xFFFFFFFFu);
+            }
         }
     }
 

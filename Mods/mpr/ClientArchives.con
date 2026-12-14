@@ -1,11 +1,13 @@
 fileManager.mountArchive mpr_weapons_client.zip Objects
 fileManager.mountArchive mpr_tank_client.zip Objects
 fileManager.mountArchive mpr_tank_smoke_client.zip Objects
+fileManager.mountArchive mpr_btr80a_client.zip Objects
 fileManager.mountArchive Objects_client.zip Objects
 fileManager.mountArchive Common_client.zip Common
 fileManager.mountArchive mpr_pr_spawn_menu_client.zip Menu
 fileManager.mountArchive mpr_usmc_weapon_hud_client.zip Menu
 fileManager.mountArchive mpr_usmc_vehicles_hud_client.zip Menu
+fileManager.mountArchive mpr_air_menu_client.zip Menu
 fileManager.mountArchive mpr_combat_hud_client.zip Menu
 fileManager.mountArchive mpr_weapon_hud.zip Menu
 fileManager.mountArchive mpr_tank_menu_client.zip Menu

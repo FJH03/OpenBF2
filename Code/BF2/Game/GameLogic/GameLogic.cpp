@@ -3,6 +3,7 @@
 // Script order and event registration are part of the content contract.
 
 #include "GameLogic.h"
+#include "SmokeScreens.h"
 #include "../Main/Game.h"        // isDedicated - loadCallback's client/server split
 #if !DEDICATED
 #include "../VoipClient/BF2VoipClient.h"   // bf2VoipClient (ds:0x9A4DA0)
@@ -127,6 +128,8 @@
 
 namespace dice {
 namespace hfe {
+
+SmokeScreens smokeScreens;
 
 extern SettingsRepostitory* settings;          // ds:0x8ABBCBC
 extern ClassManager*        classManager;      // ds:0x8AC85A0 - createSunTemplate's getSingleton
@@ -584,6 +587,10 @@ bool GameLogic::load(const std::string& levelPath)
     if (ai::g_aiInstance && ai::aiInstance()->isBotsGame())
     {
         runScript(std::string("AI/AIDefault.ai"));
+        // [CHOSEN, not recovered] Inherit the base AI setup without shadowing AIDefault.ai.
+        const std::string sprintScript("AI/InfantrySprint.ai");
+        if (io::fileManager->fileExists(sprintScript))
+            runScript(sprintScript);
         ai::aiInstance()->setFlag14(true);
         runScript(std::string("AI/AIBehaviours.ai"));
     }
@@ -1697,6 +1704,10 @@ world::IObject* GameLogic::findBestTargetObject(
         if (angle > maxAngle)
             continue;
 
+        // [CHOSEN, not recovered] Let the usual target-loss and HUD events run.
+        if (testObjects && smokeScreens.blocks(position, targetPosition))
+            continue;
+
         if (testTerrain)
         {
             Vec3 terrainHit = { 0.0f, 0.0f, 0.0f };
@@ -1782,9 +1793,10 @@ namespace {
 } // namespace
 
 // BF2.exe 0x004EDF00 publishes state 3 every update; BfSound::updateGroups clears it.
-// Dedicated PE 0x00464F20 / ELF 0x080D5330 have an empty base update.
+// [CHOSEN, not recovered] Expire screens on simulation time in both images.
 void GameLogic::update(float)
 {
+    smokeScreens.expire(WorldPref::getWorldTime());
 #if !DEDICATED
     if (m_voiceMessages)
         g_bfSound->setMuteState(static_cast<MuteState>(3), m_voiceMessages->isHelpVOPlaying());
@@ -2152,6 +2164,7 @@ void GameLogic::reset()
     resetAllObjects();                                                         // +0x300
     if (!m_playerControlObjectMap.empty() || !m_projectileMap.empty())         // +0x94 / +0xA0
         abort();
+    smokeScreens.clear();
     WorldPref::resetWorldTime(0.0);
     WorldPref::resetTickCount(0);
     if (squadManager)

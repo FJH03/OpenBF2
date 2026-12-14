@@ -2,6 +2,9 @@
 // dispatches work, so a batch needs no per-job allocation or cross-frame queue.
 #include "ParallelFor.h"
 #include "FrameTimings.h"
+#if defined(_WIN64)
+#include "ClassManager.h"
+#endif
 
 #include <algorithm>
 #include <condition_variable>
@@ -18,6 +21,9 @@
 
 namespace dice {
 namespace hfe {
+#if defined(_WIN64)
+extern ClassManager* classManager;
+#endif
 namespace jobs {
 namespace {
 
@@ -96,7 +102,25 @@ struct Pool {
 
 Pool* pool = nullptr;
 
+#if defined(_WIN64)
+// [CHOSEN, not recovered] Each image has its own pool variable. Publish only
+// the synchronous entry point, keeping the pool and its lifetime in AIDLL.
+constexpr char dispatchKey[] = "SimDispatchV1";
+#if defined(BF2_IMAGE_AIDLL)
+Dispatch aiDispatch = &detail::dispatch;
+#endif
+#endif
+
 } // namespace
+
+#if defined(_WIN64)
+Dispatch sharedDispatch()
+{
+    const auto* slot = classManager
+        ? static_cast<const Dispatch*>(classManager->getSimpleSingleton(dispatchKey)) : nullptr;
+    return slot ? *slot : nullptr;
+}
+#endif
 
 void start()
 {
@@ -111,11 +135,19 @@ void start()
             break;
         }
     }
+#if defined(_WIN64) && defined(BF2_IMAGE_AIDLL)
+    if (!pool->workers.empty())
+        classManager->registerSimpleSingleton(dispatchKey, &aiDispatch);
+#endif
     std::fprintf(stderr, "Simulation workers: %u (+ main thread)\n", concurrency() - 1);
 }
 
 void stop()
 {
+#if defined(_WIN64) && defined(BF2_IMAGE_AIDLL)
+    if (classManager->getSimpleSingleton(dispatchKey) == &aiDispatch)
+        classManager->unregisterSimpleSingleton(dispatchKey);
+#endif
     {
         std::lock_guard<std::mutex> lock(pool->mutex);
         pool->stopping = true;

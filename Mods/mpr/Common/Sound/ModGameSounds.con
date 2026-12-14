@@ -10,3 +10,5 @@ ObjectTemplate.is3dSound 0
 ObjectTemplate.volume 0.26
 ObjectTemplate.pan 0.5
 ObjectTemplate.reverbLevel 0
+
+run /Menu/HUD/Sound/MprAir/GameSounds.con

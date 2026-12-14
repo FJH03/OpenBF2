@@ -2,6 +2,7 @@
 
 #include "DefaultDetonationComp.h"
 
+#include <map>
 #include <vector>
 
 #include "../ProjectileCompTemplates.h"
@@ -18,6 +19,8 @@
 #include "../../ObjectLayoutAccess.h"                   // the projectile's +0x44 physics node
 #include "../../../Utility/Vars.h"                      // the five detonation console tunables
 #include "../../../IGameLogic.h"
+#include "../../../GameLogic/SmokeScreens.h"
+#include "../../../VehicleTimings.h"
 #include "../../../../Core/System.h"
 #include "../../../../Math/Mat4.h"
 #include "../../../../Platform/X87Compat.h"
@@ -61,6 +64,16 @@ extern IBase* heightmapCluster;                      // ds:0x8ABAF24
 IPlayer* projectileOwner(void* projectile);
 
 namespace {
+
+// [CHOSEN, not recovered] Only configured templates have entries. Keep the native
+// extension out of the shared detonation template and its subclasses' layouts.
+struct SmokeSettings
+{
+    float radius = 0.0f;
+    float duration = 0.0f;
+};
+
+std::map<const DefaultDetonationCompTemplate*, SmokeSettings> smokeSettings;
 
 inline MaterialManager* materials()
 {
@@ -363,6 +376,18 @@ void DefaultDetonationComp::detonate(IObject* source, int collisionType, Vec3 po
     position.z += normal.z * pushOut;
 
     m_detonate = true;
+
+    // Register the accepted event before the client-only effects path. The screen
+    // outlives the projectile and does not retain a pointer to it or its template.
+    const auto smoke = smokeSettings.find(m_template);
+    if (smoke != smokeSettings.end() && smoke->second.radius > 0.0f && smoke->second.duration > 0.0f)
+    {
+        smokeScreens.add(position, smoke->second.radius, WorldPref::getWorldTime() + smoke->second.duration);
+#if defined(_WIN64) && !DEDICATED
+        if (bf2timing::current())
+            bf2timing::smokeEvent("screen_start", projectile, static_cast<GenericProjectile*>(projectile)->getPlayer());
+#endif
+    }
 
     const int explosionMaterial = getExplosionMaterial();
 
@@ -779,8 +804,33 @@ int DefaultDetonationCompTemplate::release()
 {
     const int remaining = --m_refCount;
     if (remaining == 0)
+    {
+        smokeSettings.erase(this);
         ::operator delete(this);
+    }
     return remaining;
+}
+
+void DefaultDetonationCompTemplate::setSmokeRadius(float metres)
+{
+    smokeSettings[this].radius = std::isfinite(metres) && metres > 0.0f ? metres : 0.0f;
+}
+
+float DefaultDetonationCompTemplate::getSmokeRadius() const
+{
+    const auto it = smokeSettings.find(this);
+    return it == smokeSettings.end() ? 0.0f : it->second.radius;
+}
+
+void DefaultDetonationCompTemplate::setSmokeDuration(float seconds)
+{
+    smokeSettings[this].duration = std::isfinite(seconds) && seconds > 0.0f ? seconds : 0.0f;
+}
+
+float DefaultDetonationCompTemplate::getSmokeDuration() const
+{
+    const auto it = smokeSettings.find(this);
+    return it == smokeSettings.end() ? 0.0f : it->second.duration;
 }
 
 // . Identical IID set to DefaultCollisionCompTemplate: three answer with the primary
@@ -887,6 +937,10 @@ bool DefaultDetonationCompTemplate::makeScript(io::IStream* stream)
         script << "ObjectTemplate.detonation.explosionMaterial " << m_explosionMaterial << std::endl;
     if (m_explosionRadius != 10.0f)
         script << "ObjectTemplate.detonation.explosionRadius " << m_explosionRadius << std::endl;
+    if (getSmokeRadius() > 0.0f)
+        script << "ObjectTemplate.detonation.smokeRadius " << getSmokeRadius() << std::endl;
+    if (getSmokeDuration() > 0.0f)
+        script << "ObjectTemplate.detonation.smokeDuration " << getSmokeDuration() << std::endl;
     if (m_explosionInnerConeRadius != 0.0f)
         script << "ObjectTemplate.detonation.explosionInnerConeRadius " << m_explosionInnerConeRadius << std::endl;
     if (m_explosionSoldierLineOfSight != 0.0f)

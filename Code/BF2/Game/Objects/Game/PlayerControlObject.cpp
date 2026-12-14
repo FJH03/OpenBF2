@@ -290,6 +290,13 @@ void PlayerControlObject::init()
 
     collectWeapons(static_cast<IPlayerControlObject*>(this));
     findPlayerInputObjects(this, m_playerInputObjects, true);
+    if (m_template->getClassID() == CID_PlayerControlObjectTemplate)
+    {
+        const bool regulatedLook =
+            (m_template->m_regulateYawInput == io::PIMouseLookX && m_template->m_regulateYaw.x != 0.0f) ||
+            (m_template->m_regulatePitchInput == io::PIMouseLookY && m_template->m_regulatePitch.x != 0.0f);
+        RotationalBundle::configureSeatAim(m_playerInputObjects, regulatedLook);
+    }
     for (std::list<IObject*>::iterator it = m_playerInputObjects.begin();
          it != m_playerInputObjects.end(); ++it)
     {
@@ -1471,12 +1478,29 @@ void PlayerControlObject::regulateInput(io::PlayerInput& playerInput, float delt
     if (physicsNode)
     {
         const PlayerControlObjectTemplate* const objectTemplate = m_template;
-        const int inputIds[4] = {
+        int inputIds[4] = {
             objectTemplate->m_regulatePitchInput,
             objectTemplate->m_regulateYawInput,
             objectTemplate->m_regulateRollInput,
             objectTemplate->m_regulateVerticalPosInput
         };
+
+        // [CHOSEN, not recovered] Never feed a second correction into stabilized mouse input.
+        if ((inputIds[0] == io::PIMouseLookY && objectTemplate->m_regulatePitch.x != 0.f) ||
+            (inputIds[1] == io::PIMouseLookX && objectTemplate->m_regulateYaw.x != 0.f))
+        {
+            for (IObject* part : m_playerInputObjects)
+            {
+                const unsigned id = part->getTemplate()->getClassID();
+                if ((id == CID_RotationalBundleTemplate || id == CID_CameraTemplate) &&
+                    static_cast<RotationalBundle*>(part)->holdsWorldAim())
+                {
+                    if (inputIds[0] == io::PIMouseLookY) inputIds[0] = io::PINone;
+                    if (inputIds[1] == io::PIMouseLookX) inputIds[1] = io::PINone;
+                    break;
+                }
+            }
+        }
 
         if (inputIds[0] != io::PINone || inputIds[1] != io::PINone ||
             inputIds[2] != io::PINone || inputIds[3] != io::PINone)

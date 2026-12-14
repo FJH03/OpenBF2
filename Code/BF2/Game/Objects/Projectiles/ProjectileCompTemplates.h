@@ -192,6 +192,12 @@ class DefaultDetonationCompTemplate : public IProjectileCompTemplate, public io:
           void setExplosionConeAngle(float degrees);
           void setTriggerAngle(float degrees);
 
+          // [CHOSEN, not recovered] A smoke screen needs both a radius and a lifetime.
+          void setSmokeRadius(float metres);
+          float getSmokeRadius() const;
+          void setSmokeDuration(float seconds);
+          float getSmokeDuration() const;
+
           // THE four virtual slots this class appends - and they are the
           // reason its table is sixteen entries where every sibling's is twelve or thirteen. They
           // were previously declared as ordinary inline getters, which left the rebuilt class with a

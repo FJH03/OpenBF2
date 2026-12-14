@@ -10,6 +10,37 @@
 | `USJEP_HMMWV` | `us_jep_hmmwv` | M1025，有人机枪位。Muttrah City 2 合作 64 和 Khamisiyah 征服 64 的美方均有这款。Kunar Province 征服 64 的 `us_jep_hmmwv_uparmored` 是另一个 M1151 装甲车型。 |
 | `USAPC_LAV25` | `us_apc_lav25_bf2` | Operation Barracuda 合作 64 的美方实际刷此 LAV-25 变体。该层同时有常规分席版 `us_apc_lav25`，适合另外设置独立炮手席的地图。 |
 
+## 清扫行动合作模式的美军机场
+
+清扫行动只提供 BF2All64 的 `gpm_coop/64` 合作布局。美军开局控制不可占领的机场，有九个 LAV-25 车位、F-18 和 F-15 各一个机位、AH-1Z 一个机位、UH-60 两个机位。部分岸边刷新点的名称带有 `Rib` 或 `SpdBoat`，实际配置为装甲车。
+
+MEC 开局控制其余七个据点。美军占领控制中心后，`CPNAME_OC_64_controlcenter_HT` 的美方车位刷出 PR M1A2（`us_tnk_m1a2_bf2`），MEC 一侧保留 `RUTNK_T90`。燃料补给站和中东联合军机场的美军车位沿用 `USTNK_M1A2`，在 MPR 里刷出 M1A1。小型跑道的坦克位只给 MEC 配置了模板。
+
+控制中心使用驾驶和主操作合席的合作版。PR 的 `us_tnk_m1a2_alt` 显示为 M1A2 Abrams TUSK，驾驶员和炮手分席。合作地图也能配置分席车型，判断座位布局应查看具体模板。
+
+合作 64 的 23 处美军 LAV-25 模板引用（含开局机场 9 处）使用卡坎德已移植的 `mpr_us_lav25`，对应 PR 的 `us_apc_lav25_bf2`。地图挂载同一组 `vehicles_*.zip`，仅注册 LAV-25 的材料和无载具模式规则。MEC 的 23 处 `APC_BTR90` 引用统一刷出 BTR-80A。
+
+地图沿用 BF2All64 的 40 个普通出生点、87 个对象刷新点和双方载具空投。美军空投使用 `Jeep_faav`。地图不挂载独立的 PR 飞机包。[地图安装与配置](../Mods/mpr/README.md#清扫行动合作模式)
+
+## 中东联军的 BTR-80A
+
+MPR 沿用 `APC_BTR90` 刷车名，通过全局包加载 PR 的 `mec_apc_btr80a_bf2`。车身使用 MEC 涂装，驾驶位兼操作位，另有七个乘客位。驾驶视角保留 PR 的水平和俯仰调节配置，乘客界面使用单独的 `41603`，与 LAV-25 分开。地图中的静态残骸仍沿用原有场景模型。
+
+当前 Win64 地图库有 10 张地图、34 个图层共 121 处此类模板引用，均属于 MEC。下表按各图层的 `ObjectTemplate.setObjectTemplate` 累计。同一局只加载所选图层。
+
+| 地图 | 图层数 | MEC 引用数 |
+| --- | ---: | ---: |
+| Operation Clean Sweep | 5 | 40 |
+| Zatar Wetlands | 5 | 22 |
+| Gulf of Oman | 2 | 13 |
+| Strike at Karkand | 7 | 13 |
+| Kubra Dam | 3 | 9 |
+| Highway Tampa | 3 | 7 |
+| Operation Harvest | 3 | 7 |
+| Taraba Quarry | 3 | 6 |
+| Mashtuur City | 1 | 2 |
+| Sharqi Peninsula | 2 | 2 |
+
 ## 其他地图的替换顺序
 
 | 顺序 | BF2 刷车点举例 | PR 模板与实际美方图层 | 接入选择 |

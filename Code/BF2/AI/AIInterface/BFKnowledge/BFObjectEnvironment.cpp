@@ -20,6 +20,7 @@
 #include "../../../Game/Objects/Game/PlayerControlObject.h"
 #include "../../../Scene/Object/ObjectTypes/Game/IPlayerControlObject.h"
 #include "../../../Game/IGameLogic.h"                                  // gameLogic: getPcoMap, giveDamage
+#include "../../../Game/GameLogic/SmokeScreens.h"
 #include "../../../Game/Objects/GameLogicComp/IArmorGLComp.h"          // getHitPoints / getMaxHitPoints
 #include "../../../Game/Objects/GameLogicComp/ArmorGLCompTemplate.h"   // getCanBeDestroyed
 #include "../../../Scene/Object/ObjectManager.h"   // getObjectFromName
@@ -701,8 +702,16 @@ int BFObjectEnvironment::getNextPlayerId(int id) const
 // intersectTerrain into zeroed scratch); a terrain hit is a hit. Otherwise the answer is the
 // object test (this +0x90, collideLineWithObjects) with every argument forwarded. The image also
 // computes `to - from` into a local that nothing reads; it is left out.
-bool BFObjectEnvironment::collideLineWithWorld(const Vec3& from, const Vec3& to, const std::vector<IAIObject*>& ignore, bool a, float b, bool c, bool& hit)
+bool BFObjectEnvironment::collideLineWithWorld(const Vec3& from, const Vec3& to, const std::vector<IAIObject*>& ignore, bool useSpheres, float sphereRadius, bool seeThroughStops, bool& hit)
 {
+    // [CHOSEN, not recovered] Only sight queries consider smoke. Do not turn it
+    // into solid geometry for movement, projectiles or physical line tests.
+    if (seeThroughStops && smokeScreens.blocks(from, to))
+    {
+        hit = false;
+        return true;
+    }
+
     Vec3 terrainHit;
     terrainHit.x = 0.0f;
     terrainHit.y = 0.0f;
@@ -715,7 +724,7 @@ bool BFObjectEnvironment::collideLineWithWorld(const Vec3& from, const Vec3& to,
     if (static_cast<IAITerrain*>(CommonSingletonServer::m_iaiTerrain)
             ->intersectTerrain(from, to, terrainHit, distance, terrainNormal))           // +0x64
         return true;
-    return collideLineWithObjects(from, to, ignore, a, b, c, hit) != 0;                  // +0x90
+    return collideLineWithObjects(from, to, ignore, useSpheres, sphereRadius, seeThroughStops, hit) != 0;
 }
 
 // bf2 0x8401FF0 (listing). Objects first: intersectLine (+0x68, flags 1, 0, 0, 1, mask 0) along

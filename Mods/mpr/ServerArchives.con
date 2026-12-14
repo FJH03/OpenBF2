@@ -1,9 +1,11 @@
 fileManager.mountArchive mpr_weapons_server.zip Objects
 fileManager.mountArchive mpr_tank_server.zip Objects
 fileManager.mountArchive mpr_tank_smoke_server.zip Objects
+fileManager.mountArchive mpr_btr80a_server.zip Objects
 fileManager.mountArchive Objects_server.zip Objects
 fileManager.mountArchive mpr_pr_spawn_menu_server.zip Menu
 fileManager.mountArchive mpr_usmc_weapon_hud_server.zip Menu
+fileManager.mountArchive mpr_air_menu_server.zip Menu
 fileManager.mountArchive mpr_combat_hud_server.zip Menu
 fileManager.mountArchive mpr_tank_menu_server.zip Menu
 fileManager.mountArchive mpr_comm_hud.zip Menu
@@ -14,8 +16,6 @@ fileManager.mountArchive Common_server.zip Common
 fileManager.mountArchive Booster_server.zip Objects
 
 Vars.set vehicle-weapon-clearance 1
-Vars.set vehicle-hold-yaw us_tnk_m1a1_Turret/mpr_lav25_Turret
-Vars.set vehicle-hold-pitch us_tnk_m1a1_Barrel_Base/us_tnk_m1a1_gunner_Camera_base/mpr_lav25_BarrelBase/mpr_lav25_hud_Spring
 Vars.set host-squad-access 1
 Vars.set host-kit-unlocks 1
 Vars.set corpse-kit-appearance 1

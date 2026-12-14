@@ -16,6 +16,13 @@ using RangeFunction = void (*)(void*, unsigned, unsigned);
 void dispatch(unsigned count, unsigned grain, void* context, RangeFunction run);
 }
 
+#if defined(_WIN64)
+// Borrow the AI pool for one synchronous batch on the simulation thread.
+// Null when the host has no workers. Do not retain this across plugin teardown.
+using Dispatch = decltype(&detail::dispatch);
+Dispatch sharedDispatch();
+#endif
+
 // Call from the simulation thread. Ranges [begin, end) are independent and complete
 // before return. The callback may only write its own output and must not submit jobs.
 // Grain is the minimum number of items per parallel range.

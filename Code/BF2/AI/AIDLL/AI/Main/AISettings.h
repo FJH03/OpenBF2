@@ -42,6 +42,17 @@ public:
     AISettings();
     virtual ~AISettings();
 
+    // [CHOSEN, not recovered] Waypoint decisions use the soldier's existing stamina.
+    // Keep the mod settings local to the AI module and out of both interface layouts.
+    struct InfantrySprint
+    {
+        float startDistance = 20.0f;
+        float stopDistance = 7.0f;
+        float startStamina = 0.55f;
+        float stopStamina = 0.20f;
+    };
+    static InfantrySprint infantrySprint;
+
     // IAISettings, slots 0..47 in vtable order
     virtual int getMaxNBots() const;
     virtual bool getmaxBotsIncludeHumans() const;

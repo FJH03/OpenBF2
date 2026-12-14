@@ -6,6 +6,7 @@
 
 #include "../Base/Bundle.h"
 #include "../../../Sound/ISoundNode.h"
+#include <list>
 
 namespace dice {
 namespace hfe {
@@ -44,6 +45,9 @@ public:
 
     // non-virtual
     void setState();
+    // Input objects belong to one seat, stopping at nested player controls.
+    static void configureSeatAim(const std::list<IObject*>& inputs, bool regulatedLook);
+    bool holdsWorldAim() const { return m_worldAimAxis != WorldAimAxis::None; }
     // Reapply a held world-space angle after the parent transform changes.
     void applyWorldAimHold();
     // returns bool, not void - handleUpdate uses it as `if (goToSleep(dt)) return;`, the
@@ -53,8 +57,7 @@ public:
     // Updates the selected axis (0, 1 or 2) over deltaTime and clips it to the template limits.
     // The default old model treats automatic-reset input as position; other input drives angular speed.
     void calculateAndClipAngle(const RotationalBundleTemplate*, int axis, float deltaTime);
-    // The turret stabiliser: it turns the root vehicle's own rotation into
-    // the synthetic input this bundle needs to hold still against it, per axis, clamped to [-1,1].
+    // Regulate unrelated inputs and camera roll. The held axes use the world pose directly.
     void updateRegulate(Vec3&, float) const;
     void updateRotationalSound(bool fromSpeed, float level);
     static void initSoundTemplates(RotationalBundleTemplate* objectTemplate);    // (the template's templateInitialize tail-jumps here)
@@ -92,8 +95,7 @@ protected:
     /* 0x1A0 */ ISound* m_rotationSound;
     /* 0x1A4 */ Vec3    m_regulate;                   // +0x1A4 +0x1A8 / +0x1AC
 
-    enum class WorldAimAxis : unsigned char { None, Yaw, Pitch };
-    static WorldAimAxis worldAimAxisFor(const RotationalBundleTemplate&);
+    enum class WorldAimAxis : unsigned char { None, Yaw, Pitch, Both, Follow };
     WorldAimAxis m_worldAimAxis;
     float m_worldAimTarget;
 };

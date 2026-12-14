@@ -321,6 +321,8 @@ BF2_CONSOLE_PROPERTY(follow.minDist, float, activeDefaultFollow(), setMinDist, g
 
 BF2_CONSOLE_PROPERTY(detonation.explosionMaterial, int, activeDetonation(), setExplosionMaterial, getExplosionMaterial, kProjectileCompConsoleTag)
 BF2_CONSOLE_PROPERTY(detonation.explosionRadius, float, activeDetonation(), setExplosionRadius, getExplosionRadius, kProjectileCompConsoleTag)
+BF2_CONSOLE_PROPERTY(detonation.smokeRadius, float, activeDetonation(), setSmokeRadius, getSmokeRadius, kProjectileCompConsoleTag)
+BF2_CONSOLE_PROPERTY(detonation.smokeDuration, float, activeDetonation(), setSmokeDuration, getSmokeDuration, kProjectileCompConsoleTag)
 BF2_CONSOLE_PROPERTY(detonation.explosionInnerConeRadius, float, activeDetonation(), setExplosionInnerConeRadius, getExplosionInnerConeRadius, kProjectileCompConsoleTag)
 BF2_CONSOLE_PROPERTY(detonation.explosionSoldierLineOfSight, float, activeDetonation(), setExplosionSoldierLineOfSight, getExplosionSoldierLineOfSight, kProjectileCompConsoleTag)
 BF2_CONSOLE_PROPERTY(detonation.explosionSoldierLineOfSightTimer, float, activeDetonation(), setExplosionSoldierLineOfSightTimer, getExplosionSoldierLineOfSightTimer, kProjectileCompConsoleTag)

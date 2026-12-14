@@ -4,6 +4,7 @@
 // ..0x82759CF and cross-checked against the Win32 PE.
 
 #include "LPTargetComp.h"
+#include "../../../GameLogic/SmokeScreens.h"
 
 #include <cfloat>
 #include <cmath>
@@ -468,20 +469,20 @@ void LPTargetComp::updateTargetObject(Vec3 start, Vec3 end)
     }
 
     Vec3 chosen = { 0.0f, 0.0f, 0.0f };
+    IObject* vehicle = 0;
     if (hitObject)
     {
         chosen = objectHit;
-        setTargetObject(target, lockCandidate, getRootParent(hitObject));
+        vehicle = getRootParent(hitObject);
     }
     else if (hitTerrain)
     {
         chosen = terrainHit;
-        setTargetObject(target, lockCandidate, 0);
     }
     else if (!m_targetTemplate->getSetTargetAtMaxDistance())
     {
         // Retail still writes the zero-initialized local to the target after clearing the lock.
-        setTargetObject(target, false, 0);
+        lockCandidate = false;
     }
     else
     {
@@ -490,9 +491,16 @@ void LPTargetComp::updateTargetObject(Vec3 start, Vec3 end)
             targetDistance = projectile->getMaxTargetDistance();
         chosen = addScaled(start, direction,
                            targetDistance - weaponRoot->getPhysicBoundingRadius());
-        setTargetObject(target, lockCandidate, 0);
     }
 
+    // [CHOSEN, not recovered] Check only as far as the designated point.
+    // Keep manual controls and the existing unlock notification path intact.
+    if (lockCandidate && smokeScreens.blocks(start, chosen) && getTargetSystem() == TSLaserGuided)
+    {
+        setTargetObject(target, false, 0);
+        return;
+    }
+    setTargetObject(target, lockCandidate, vehicle);
     if (getTargetObject())
         getTargetObject()->setAbsolutePosition(chosen);
 }

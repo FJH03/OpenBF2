@@ -40,6 +40,8 @@ extern ClassManager* classManager;
 
 namespace ai {
 
+AISettings::InfantrySprint AISettings::infantrySprint;
+
 // Returns whether AI configuration overrides the game menu settings.
 // ELF 0x3C1530.
 bool AISettings::overrideMenuSettings() const
@@ -625,6 +627,8 @@ AISettings::AISettings()
     , m_overrideMenuSettings(false)
     , m_drawBotStats(true)
 {
+    infantrySprint = InfantrySprint{};
+
     // Defect 1: m_nullPattern is deliberately not initialised here. See above.
 
     // Both arrays are indexed [side - 1]; the constructor nulls all four words.
@@ -808,6 +812,7 @@ void AISettings::setOverrideMenuSettings(bool override_)
 // ELF 0x3C02A0. Resets only the shipped subset of settings and registries.
 bool AISettings::reset()
 {
+    infantrySprint = InfantrySprint{};
     if (AIRadio::m_instance)
         AIRadio::m_instance->reset();
     // shipped defect: deleted entries stay in their vectors and can be deleted again.

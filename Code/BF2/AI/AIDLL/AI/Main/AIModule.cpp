@@ -3,6 +3,8 @@
 
 #include "AIModule.h"
 
+#include <cmath>
+#include <cstdio>
 #include <ios>
 #include <list>
 #include <sstream>
@@ -156,9 +158,40 @@ std::ios_base::Init consoleStreamInit;
 
 // The one list every generated binding of this file appends itself to; init registers it.
 // static init: ELF 0x3EEE90; list cleanup __tcf_112 0x40A890 releases nodes, not their pointers.
-ConsoleObjects::ConsoleObjectList aiList;
+// [CHOSEN, not recovered] Share one registration list with the additional mod command.
+const char* const kAIConsoleTag = "AIModule";
+ConsoleObjects::ConsoleObjectList& aiList = consoleBindingList(kAIConsoleTag);
 
 #include "AIModuleConsole.inc"
+
+// Read all four values before committing them. A malformed line must not mix a
+// previous console invocation's values with the new settings.
+void setInfantrySprint(const std::string& startDistance, const std::string& stopDistance,
+                       const std::string& startPercent, const std::string& stopPercent)
+{
+    auto read = [](const std::string& text, float& value) {
+        std::istringstream input(text);
+        return (input >> value) && input.eof() && std::isfinite(value);
+    };
+    AISettings::InfantrySprint settings;
+    if (!read(startDistance, settings.startDistance) || !read(stopDistance, settings.stopDistance)
+        || !read(startPercent, settings.startStamina) || !read(stopPercent, settings.stopStamina)
+        || settings.stopDistance < 0 || settings.startDistance < settings.stopDistance
+        || settings.stopStamina < 0 || settings.startStamina < settings.stopStamina
+        || settings.startStamina >= 100)
+    {
+        std::fprintf(stderr, "aiSettings.setInfantrySprint expects start/stop metres and start/stop "
+                             "percent (0 <= stop <= start, start percent < 100). Settings unchanged.\n");
+        return;
+    }
+    settings.startStamina /= 100.0f;
+    settings.stopStamina /= 100.0f;
+    AISettings::infantrySprint = settings;
+}
+
+BF2_CONSOLE_OBJECT("aiSettings", 2, 0)
+BF2_CONSOLE_METHOD_4_STATIC_ACTIVE(setInfantrySprint, setInfantrySprint, getAISettings() != 0,
+                                   std::string, std::string, std::string, std::string, kAIConsoleTag)
 
 } // anonymous namespace
 
